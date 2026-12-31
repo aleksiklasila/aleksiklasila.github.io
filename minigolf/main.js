@@ -151,7 +151,7 @@ const stale = () => { for (const s of seats) s.dirty = true }
 
 // Practice: one hole of a kind, as often as one likes.
 function practise(kind, not) {
-  const h = one(set.place, set.level, set.long, kind, not, records.seen)
+  const h = one(set.place, set.level, set.long, kind, not, records)
   if (h) start({ place: h.place, level: h.level, count: 1, long: h.long, seed: h.seed, hole: h }, round?.players || [{ name: called(0) }])
 }
 function start(c, players) {
@@ -177,7 +177,7 @@ function load(h, no = 0) {
 }
 function tee() {
   load(plans[round.hole], course.hole ? 0 : round.hole + 1)
-  records.met(plans[round.hole]); keepRecords()
+  { const h = plans[round.hole]; records.met(h, holes(h.place, h.level, h.long)) } keepRecords()
   const best = records.best(plans[round.hole])
   for (const s of seats) s.tee()
   for (const c of screens) { c.no.textContent = course.no !== undefined ? `Level ${course.no + 1}` : course.hole ? 'Practice' : `Hole ${round.hole + 1}`; c.par.textContent = `Par ${hole.par}${best ? `, best ${best}` : ''}`; Object.assign(c.eye, { pitch: .4, free: null, path: [], pts: [], hides: 0, open: 0 }); c.watch = null }
@@ -478,7 +478,7 @@ function card(next = false) {
   play('over')
   open(!many ? `${top[0].total} strokes, ${signed(top[0].versus)}` : first.length > 1 ? 'A draw' : n === 'You' ? 'You win' : `${n} wins`, quit, width(), table(),
     el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : !fair() && round.players.some(p => !p.bot) ? 'With easier rules a round does not count as a record. ' : '', `Code of this course: ${codeOf(course)}`),
-    el('div', { className: 'stack' }, button('New course', () => start(fresh(course, records.seen), round.players), true), button('Same course again', () => start(course, round.players)), button('Menu', quit)))
+    el('div', { className: 'stack' }, button('New course', () => start(fresh(course, records), round.players), true), button('Same course again', () => start(course, round.players)), button('Menu', quit)))
 }
 function pause() {
   if (sheet || !round) return
@@ -512,8 +512,8 @@ function home() {
     el('div', { className: 'two' }, count('Players', 'people', set.bots ? 0 : 1, 6), count('Computer players', 'bots', 0, 3)),
     set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
     set.people + set.bots > 1 ? el('div', { className: 'row' }, pick('Turns', TURNS, set.turns, turns => change({ turns })), set.turns === 'all' && set.people > 1 ? el('p', { className: 'about' }, set.people > MOST ? `At once at most ${MOST} can play here, so everyone takes turns.` : 'Everyone has a part of the screen: with a controller each, on the screen itself, or two on the keys.') : null) : null,
-    el('div', { className: 'acts' }, button('Play', () => start(fresh({ place: set.place, level: set.level, count: set.count, long: set.long }, records.seen)), true), button('Levels', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
-    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once before any comes again`)
+    el('div', { className: 'acts' }, button('Play', () => start(fresh({ place: set.place, level: set.level, count: set.count, long: set.long }, records)), true), button('Levels', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
+    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once, then they are shuffled`)
   )
 }
 function rules() {

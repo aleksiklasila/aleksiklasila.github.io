@@ -20,35 +20,36 @@ export const anySeed = () => Math.random() * 36 ** 4 | 0
 const known = {}
 export const holes = (place, level, long) => known[place + level + long] ||= pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, h.tier, h.seed) }))
 const placeAt = ({ place, count }, i) => place === TOUR ? SPOTS[Math.floor(i * SPOTS.length / count) % SPOTS.length] : place
-// Like from a pile of cards: whatever was not there yet comes first, and only when
-// there is nothing new does the oldest come again. l: holes, seen: the names of
-// those that were there, the latest first.
-function draw(l, seen, rnd) {
-  const unseen = l.filter(h => !seen.has(idOf(h)))
-  if (unseen.length) return unseen[rnd() * unseen.length | 0]
-  const old = [...l].sort((a, b) => seen.get(idOf(b)) - seen.get(idOf(a)))
-  return old[rnd() * Math.ceil(old.length / 5) | 0]
+// Like from a pile of cards: what was not there yet since it was last shuffled, and
+// of that first what does not have to wait. deck: { seen, late }, names of holes in
+// the order they came, see records.js.
+const NEW = { seen: [], late: [] }
+function pickOf(l, { seen, late }) {
+  for (const no of [new Set([...seen, ...late]), new Set(seen)]) { const left = l.filter(h => !no.has(idOf(h))); if (left.length) return left }
+  // The pile ends within a round: on with the half that came first.
+  const when = new Map(seen.map((id, i) => [id, i]))
+  return [...l].sort((a, b) => when.get(idOf(a)) - when.get(idOf(b))).slice(0, Math.ceil(l.length / 2))
 }
-function deal(c, seen, rnd) {
-  const { level, count, long } = c, out = [], when = new Map(seen.map((id, i) => [id, i]))
+function deal(c, deck, rnd) {
+  const { level, count, long } = c, out = []
   // Mixed ones: each length equally often, in any order.
   const longs = Array.from({ length: count }, (_, i) => long === MIXED ? i % MIXED : long)
   if (long === MIXED) { if (count < MIXED) longs.forEach((_, i) => longs[i] = Math.floor((i + rnd()) * MIXED / count)); for (let i = count - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [longs[i], longs[j]] = [longs[j], longs[i]] } }
   for (let i = 0; i < count; i++) {
     const kinds = new Set(out.map(h => h.kind)), left = holes(placeAt(c, i), level, longs[i]).filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind)))
     // Of what is new, rather another idea than one that this round already has.
-    const unseen = left.filter(h => !when.has(idOf(h))), l = unseen.length ? unseen : left, other = l.filter(h => !kinds.has(h.kind))
+    const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
     // The carousel is mostly luck, so it is not in a hurry.
-    const calm = other.filter(h => h.kind !== 'carousel')
-    out.push(draw(calm.length && rnd() < .85 ? calm : other.length ? other : l, when, rnd))
+    const calm = other.filter(h => h.kind !== 'carousel'), from = calm.length && rnd() < .85 ? calm : other.length ? other : l
+    out.push(from[rnd() * from.length | 0])
   }
   return out
 }
 // Which holes, with their pars. c has a list of them, or a seed to deal by.
-export const plan = c => c.list ? c.list.map(([n, i], k) => holes(placeAt(c, k), c.level, n)[i]) : deal(c, [], dice(c.seed * 40503 + c.level * 97 + spots.indexOf(c.place) * 11 + c.long * 6151))
+export const plan = c => c.list ? c.list.map(([n, i], k) => holes(placeAt(c, k), c.level, n)[i]) : deal(c, NEW, dice(c.seed * 40503 + c.level * 97 + spots.indexOf(c.place) * 11 + c.long * 6151))
 const listed = (c, l) => ({ ...c, list: l.map(h => [h.long, holes(h.place, h.level, h.long).indexOf(h)]) })
 // A new course, of holes that were not there yet as long as there are any.
-export const fresh = (c, seen) => listed(c, deal(c, seen, Math.random))
+export const fresh = (c, deck = NEW) => listed(c, deal(c, deck, Math.random))
 
 // The code: the place, level, number and length, and then one number for all holes.
 export function codeOf(c) {
@@ -65,11 +66,11 @@ export function courseOf(code) {
 }
 // Some hole of one kind, to try it. not: the seed it had before. Not every kind
 // is there at each difficulty, as a labyrinth is never easy: then the nearest.
-export function one(place, level, long, kind, not, seen = []) {
+export function one(place, level, long, kind, not, deck = NEW) {
   const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, n = long === MIXED ? Math.random() * MIXED | 0 : long
   for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
-    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
-    if (all.length) return draw(all, new Map(seen.map((id, i) => [id, i])), Math.random)
+    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = pickOf(some.length ? some : l, deck)
+    if (all.length) return all[Math.random() * all.length | 0]
   }
   return null
 }
