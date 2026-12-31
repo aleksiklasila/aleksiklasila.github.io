@@ -202,23 +202,45 @@ export const period = m => TAU / Math.abs(m.w) / (m.arms || 1)
 
 // ---- tracks
 
-// A way through the air that holds the ball: a loop, or a rail over a gap. Only
-// the speed counts on it. pts: places of the middle of the ball, evenly apart.
-// ups: which way is away from the track there.
+// A channel through the air with a lip on both sides: a loop, or a rail over a
+// gap. It is only a surface: the ball has to press on it to stay on it. pts:
+// places of the middle of a ball that lies on it, ups: which way is away from it
+// there, w: from its middle to a lip.
+export const LIP = .07
 export function track(pts, ups, o = {}) {
+  const n = pts.length, dirs = [], sides = [], tops = []
   let long = 0
-  const at = [0]
-  for (let i = 1; i < pts.length; i++) at.push(long += len(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]))
-  return { pts, ups, at, long, catch: .17, loop: 0, ...o }
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], d = [0, 1, 2].map(j => b[j] - a[j]), l = len(...d), u = ups[i]
+    if (i) long += len(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2])
+    for (let j = 0; j < 3; j++) d[j] /= l
+    // Upright on the way it goes.
+    const k = u[0] * d[0] + u[1] * d[1] + u[2] * d[2], t = u.map((v, j) => v - d[j] * k), m = len(...t); for (let j = 0; j < 3; j++) t[j] /= m
+    dirs.push(d); tops.push(t); sides.push([d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]])
+  }
+  const w = o.w || .11, box = [0, 1, 2].flatMap(j => [Math.min(...pts.map(p => p[j])) - w - .15, Math.max(...pts.map(p => p[j])) + w + .15])
+  return { pts, ups: tops, sides, long, gap: Math.max(...pts.slice(1).map((p, i) => len(p[0] - pts[i][0], p[1] - pts[i][1], p[2] - pts[i][2]))), box, w, loop: 0, ...o }
 }
-export function on(k, u, out) {
-  const { pts, at } = k
-  let i = clamp(Math.floor(u / k.long * (pts.length - 1)), 0, pts.length - 2)
-  while (i > 0 && at[i] > u) i--
-  while (i < pts.length - 2 && at[i + 1] < u) i++
-  const l = at[i + 1] - at[i], f = (u - at[i]) / l, a = pts[i], b = pts[i + 1]
-  out.x = a[0] + (b[0] - a[0]) * f; out.y = a[1] + (b[1] - a[1]) * f; out.z = a[2] + (b[2] - a[2]) * f
-  out.dx = (b[0] - a[0]) / l; out.dy = (b[1] - a[1]) / l; out.dz = (b[2] - a[2]) / l
-  out.up = k.ups[i][1]
-  return out
+// Where a place is on a track: h over it, t to its side, n and m those two
+// directions. The nearest part counts, as a loop passes close to itself.
+export function on(k, x, y, z, out) {
+  const { pts, ups, sides, box: b } = k
+  if (x < b[0] || x > b[1] || y < b[2] || y > b[3] || z < b[4] || z > b[5]) return false
+  let best = 1e9
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p = pts[i], q = pts[i + 1], ax = x - p[0], ay = y - p[1], az = z - p[2]
+    const far = ax * ax + ay * ay + az * az
+    // From far away the next ones cannot be near either.
+    if (far > .09) { i += Math.max(0, (Math.sqrt(far) - .3) / k.gap - 1 | 0); continue }
+    const ex = q[0] - p[0], ey = q[1] - p[1], ez = q[2] - p[2], u = (ax * ex + ay * ey + az * ez) / (ex * ex + ey * ey + ez * ez)
+    if (u < -.12 || u > 1.12) continue
+    const c = clamp(u, 0, 1), A = ups[i], B = ups[i + 1], C = sides[i], D = sides[i + 1]
+    let nx = A[0] + (B[0] - A[0]) * c, ny = A[1] + (B[1] - A[1]) * c, nz = A[2] + (B[2] - A[2]) * c, mx = C[0] + (D[0] - C[0]) * c, my = C[1] + (D[1] - C[1]) * c, mz = C[2] + (D[2] - C[2]) * c
+    const l = len(nx, ny, nz), m = len(mx, my, mz), dx = ax - ex * u, dy = ay - ey * u, dz = az - ez * u
+    nx /= l; ny /= l; nz /= l; mx /= m; my /= m; mz /= m
+    const h = dx * nx + dy * ny + dz * nz, t = dx * mx + dy * my + dz * mz
+    if (Math.abs(t) > k.w || Math.abs(h) >= best || h < -BALL * 2 || h > LIP) continue
+    best = Math.abs(h); out.h = h; out.t = t; out.nx = nx; out.ny = ny; out.nz = nz; out.mx = mx; out.my = my; out.mz = mz
+  }
+  return best < 1e9
 }

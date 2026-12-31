@@ -68,6 +68,24 @@ test('a loop carries a fast ball over, and drops one that is too slow', () => {
   const s = top(4.3); assert.ok(s.seen.has('drop') && s.x < 5.5, JSON.stringify(s)); assert.equal(s.state, 'still')
   const w = top(3.4); assert.ok(w.y < .5 && w.state === 'still')
 })
+test('nothing but its speed holds the ball in a loop', () => {
+  // What it loses on the way up is what the height costs, and a little drag.
+  for (const v of [5, 6, 7.5]) { const b = at(looped(), 3.5).strike(0, v); let y = 0, top = 0; while (b.state === 'rolls') { b.step(0); if (b.y > y) { y = b.y; top = b.speed } } const ideal = Math.sqrt(v * v - 4 * 9.81 * .4); assert.ok(y > .84 && top < ideal && top > ideal * .85, `${v}: ${top} ${ideal}`) }
+  // It needs about the root of 5 g r at the bottom to get around, and beside the loop it does nothing.
+  const round = v => { const b = at(looped(), 3.5).strike(0, v); let y = 0; while (b.state === 'rolls') { b.step(0); y = Math.max(y, b.y) } return y > .84 }
+  assert.ok(!round(4.2) && round(5)); let y = 0; const b = at(looped(), 3.5, -.6).strike(0, 5); while (b.state === 'rolls') { b.step(0); y = Math.max(y, b.y) } assert.ok(y < .06)
+})
+test('over a rail it rolls like over a hill, and flies off when it is too fast', () => {
+  const rail = v => { const h = new Hole(), p = new Patch({ kind: 'line', L: 2, w: .5 }), q = new Patch({ kind: 'line', x: 4.5, L: 20, w: 2 }), pts = [], ups = []; h.patches.push(p, q); h.cup = { x: 50, y: 0, z: 0, r: .14 }; h.low = -.5
+    for (let i = 0; i <= 60; i++) { const u = i / 60; pts.push([1.98 + u * 2.6, BALL + .5 * Math.sin(u * Math.PI) ** 2, 0]); ups.push([0, 1, 0]) } h.tracks.push(track(pts, ups, { rail: true }))
+    const b = at(h).strike(0, v); let y = 0; while (b.state === 'rolls') { b.step(0); y = Math.max(y, b.y) } return { x: b.x, y, state: b.state } }
+  const slow = rail(2.9), good = rail(4.2), fast = rail(8)
+  assert.ok(slow.x < 2 && slow.y < .5, JSON.stringify(slow)); assert.ok(good.state === 'still' && good.x > 4.6 && good.y < .56, JSON.stringify(good)); assert.ok(fast.y > .6, JSON.stringify(fast))
+})
+test('a pipe lets the ball out faster the further it fell', () => {
+  const out = H => { const h = lane({ L: 3 }); h.pipes.push({ x: 2, y: 0, z: 0, r: .18, out: 0, path: [[2, -.06, 0], [2, -H, 0], [4, -H, 0]] }); h.low = -9; const b = at(h).strike(0, 1.8); while (!b.pipe && b.state === 'rolls') b.step(0); while (b.pipe) b.step(0); return b.speed }
+  assert.ok(out(1.5) > out(.4) && out(.4) >= .8, `${out(1.5)} ${out(.4)}`)
+})
 test('a spring throws it up, a belt takes it along, wind blows it aside', () => {
   const on = (type, o) => { const h = lane(); h.patches[0].zones.push({ type, s: 3, t: 0, rs: .4, rt: 1, box: true, ...o }); return h }
   const b = at(on('spring', { v: 2.75 })).strike(0, 4); let y = 0; while (b.state === 'rolls') { b.step(0); y = Math.max(y, b.y) } assert.ok(y > .3 && y < .6, y)

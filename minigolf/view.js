@@ -12,16 +12,20 @@ const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
 export class View {
   constructor(canvas) {
     this.canvas = canvas
-    const r = this.r = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
+    const r = this.r = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance',
+      // Without an own alpha, or what is half see-through would show the page.
+      context: canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }) || undefined })
+    // With several samples for each dot, what is in the way fades smoothly.
+    this.multi = r.getContext().getParameter(r.getContext().SAMPLES) > 1
     r.outputColorSpace = SRGBColorSpace
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap
-    this.scene = new Scene(); this.cam = new PerspectiveCamera(50, 1, .05, 200)
+    this.scene = new Scene(); this.cam = new PerspectiveCamera(50, 1, .2, 170)
     this.hemi = new HemisphereLight(); this.sun = new DirectionalLight(); this.sun.castShadow = true
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0012; this.sun.shadow.normalBias = .03
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, ahead: { value: new Vector3(0, 999, 0) }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -41,8 +45,9 @@ export class View {
 
   material(o) {
     const { turf, sand, flat, ...more } = o, m = new MeshLambertMaterial({ vertexColors: !o.color, flatShading: !!flat, ...more }), { u } = this
+    if (this.multi) m.alphaToCoverage = true
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { uBall: u.ball, uHoles: u.holes, uWide: u.wide })
+      Object.assign(s.uniforms, { uBall: u.ball, uAhead: u.ahead, uHoles: u.holes, uWide: u.wide })
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', `#include <project_vertex>
         vec4 at4 = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
@@ -50,12 +55,27 @@ export class View {
         #endif
         vAt = (modelMatrix * at4).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall; uniform vec3 uHoles[8]; uniform float uWide[8];`)
+        varying vec3 vAt; uniform vec3 uBall, uAhead; float seen = 1.; uniform vec3 uHoles[8]; uniform float uWide[8];`)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = seen;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
-          vec3 l = uBall - cameraPosition; float n = length(l); l /= n; float k = dot(vAt - cameraPosition, l);
-          float off = length(vAt - cameraPosition - l * k);
-          if (k < n - .16 && off < .42 && vAt.y > uBall.y + .12 && fract(dot(floor(gl_FragCoord.xy), vec2(.5, .25))) < (off < .3 ? .8 : .5)) discard;
+          // What is between the eye and the ball makes way, and so does what is
+          // right before the eye. Each place is looked at where it lies on the
+          // screen, against a line from the ball to a bit ahead of it: high things
+          // open a wide window, low ones only one around the ball itself.
+          vec3 eye = vAt - cameraPosition, l = uBall - cameraPosition; float n = length(l); l /= n;
+          float k = dot(eye, l), lift = vAt.y - uBall.y;
+          if (uBall.y < 900.) {
+            vec3 p = eye * n / max(k, .01), b = l * n, a = uAhead - cameraPosition; a = a * n / max(dot(a, l), .01) - b;
+            float high = smoothstep(.12, .5, lift), u = clamp(dot(p - b, a) / max(dot(a, a), 1e-4), 0., 1.) * high, off = length(p - b - a * u);
+            float R = mix(.13, .62, high), open = 1. - smoothstep(R * .55, R * 1.35, off);
+            open *= smoothstep(.03, .16, n - k) * smoothstep(-.03, .03, lift);
+            seen = 1. - open * mix(.8, .93, high);
+          }
+          seen *= mix(.05, 1., smoothstep(.45, 1.15, length(eye)));
+          // Dots in an even noise, fine enough to look like glass.
+          float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+          ${this.multi ? 'if (seen < .999) seen = clamp(seen + (dots - .5) * .25, 0., 1.);' : 'if (seen < .999 && seen < dots) discard;'}
           ${turf ? `for (int i = 0; i < 8; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
           vec2 q = vAt.xz * 2.; float fade = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * 3., 0., 1.);
           ${sand ? '' : 'diffuseColor.rgb *= 1. + (mod(floor(q.x) + floor(q.y), 2.) - .5) * .13 * fade;'}
@@ -63,7 +83,7 @@ export class View {
           diffuseColor.rgb *= 1. + (grain - .5) * .12 * clamp(1.5 - fwidth(vAt.x) * 120., 0., 1.);` : ''}
         }`)
     }
-    m.customProgramCacheKey = () => `${turf ? 't' : ''}${sand ? 's' : ''}`
+    m.customProgramCacheKey = () => `${this.multi ? 'm' : ''}${turf ? 't' : ''}${sand ? 's' : ''}`
     return m
   }
 
@@ -251,11 +271,11 @@ export class View {
     for (const i in this.eye) this.eye[i] = i[0] === 't' ? lerp(start[i], end[i], ease(k)) : (1 - k) ** 2 * start[i] + 2 * k * (1 - k) * (i === 'y' ? top.y * .9 : top[i]) + k * k * end[i]
   }
 
-  frame(t, clock, dt, ball) {
+  frame(t, clock, dt, ball, way = 0) {
     const { eye, cam, now } = this
     cam.position.set(eye.x, Math.max(eye.y, now.low + .25), eye.z); cam.lookAt(eye.tx, eye.ty, eye.tz)
     this.dome.position.copy(cam.position)
-    if (ball) this.u.ball.value.set(ball.x, ball.y, ball.z)
+    if (ball) { this.u.ball.value.set(ball.x, ball.y, ball.z); this.u.ahead.value.set(ball.x + Math.cos(way) * 1.3, ball.y, ball.z + Math.sin(way) * 1.3) }
     now.movers.forEach((m, i) => {
       const g = this.movers[i]
       if (g.beast) {
