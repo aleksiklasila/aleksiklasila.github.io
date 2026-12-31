@@ -15,7 +15,7 @@ export class View {
     const r = this.r = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     r.outputColorSpace = SRGBColorSpace
     r.shadowMap.enabled = true; r.shadowMap.type = PCFShadowMap
-    this.scene = new Scene(); this.cam = new PerspectiveCamera(50, 1, .05, 90)
+    this.scene = new Scene(); this.cam = new PerspectiveCamera(50, 1, .05, 200)
     this.hemi = new HemisphereLight(); this.sun = new DirectionalLight(); this.sun.castShadow = true
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -.0012; this.sun.shadow.normalBias = .03
     this.scene.add(this.hemi, this.sun, this.sun.target)
@@ -28,7 +28,7 @@ export class View {
     this.dots = new InstancedMesh(new SphereGeometry(.017, 8, 6), new MeshBasicMaterial({ color: '#fff' }), 90); this.dots.count = 0; this.dots.frustumCulled = false
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array([-.07, 0, .04, .09, 0, 0, -.07, 0, -.04]), 3))
-    this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .38, depthWrite: false }), 900); this.arrows.count = 0; this.arrows.frustumCulled = false
+    this.arrows = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, transparent: true, opacity: .38, depthWrite: false }), 2600); this.arrows.count = 0; this.arrows.frustumCulled = false
     this.scene.add(this.dots, this.arrows)
     // Where the ball has been, and bits that fly about.
     this.tail = new InstancedMesh(new SphereGeometry(.022, 6, 5), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .35, depthWrite: false }), 36); this.tail.count = 0; this.tail.frustumCulled = false; this.path = []
@@ -90,7 +90,7 @@ export class View {
     // Water, or what there is in its place.
     this.water = new (look.glow || look.deep ? MeshBasicMaterial : MeshLambertMaterial)({ color: look.water })
     for (const p of hole.pools) {
-      const m = new Mesh(new PlaneGeometry(p.l, p.w), this.water)
+      const m = new Mesh(p.round ? new CircleGeometry(p.round, 32) : new PlaneGeometry(p.l, p.w), this.water)
       m.rotation.set(-Math.PI / 2, 0, -p.a); m.position.set(p.x, p.inner ? p.y : hole.low + .06, p.z); m.receiveShadow = true
       g.add(m)
       if (!p.inner) for (const [l, w, s, t] of [[p.l + .2, .1, 0, p.w / 2 + .05], [p.l + .2, .1, 0, -p.w / 2 - .05]]) { const r = new Mesh(new CylinderGeometry(.06, .06, l, 6), mat({ color: look.side })); r.position.set(p.x + Math.cos(p.a) * s - Math.sin(p.a) * t, hole.low + .07, p.z + Math.sin(p.a) * s + Math.cos(p.a) * t); r.rotation.set(0, -p.a, Math.PI / 2, 'YXZ'); g.add(r) }
@@ -104,22 +104,33 @@ export class View {
     f.add(pole, cloth); f.position.set(hole.cup.x, hole.cup.y - .1, hole.cup.z); g.add(f)
     const tee = new Mesh(new CircleGeometry(.11, 24), new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .4, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 })); tee.rotation.x = -Math.PI / 2; tee.position.set(hole.tee.x, hole.tee.y - BALL + .006, hole.tee.z); g.add(tee)
     // The sky, and what is in the air.
-    const a = new Color(look.sky[0]), b = new Color(look.sky[1]), dome = new SphereGeometry(70, 24, 16), q = dome.attributes.position, c = new Float32Array(q.count * 3)
-    for (let i = 0; i < q.count; i++) { const k = b.clone().lerp(a, clamp(q.getY(i) / 40, 0, 1) ** .7); c.set([k.r, k.g, k.b], i * 3) }
+    const a = new Color(look.sky[0]), b = new Color(look.sky[1]), dome = new SphereGeometry(150, 24, 16), q = dome.attributes.position, c = new Float32Array(q.count * 3)
+    for (let i = 0; i < q.count; i++) { const k = b.clone().lerp(a, clamp(q.getY(i) / 86, 0, 1) ** .7); c.set([k.r, k.g, k.b], i * 3) }
     dome.setAttribute('color', new BufferAttribute(c, 3))
     this.dome = new Mesh(dome, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false })); this.dome.renderOrder = -1; g.add(this.dome)
     this.scene.background = b; this.scene.fog = new Fog(look.sky[1], 20, 60)
+    this.wide = Math.hypot(size.x2 - size.x1, size.z2 - size.z1) / 2 + 2
     this.air = null
     if (look.air) { this.air = new InstancedMesh(new SphereGeometry(.014, 5, 4), new MeshBasicMaterial({ color: look.air }), 220); this.air.frustumCulled = false; g.add(this.air) }
     this.hemi.color.set(look.sky2[0]); this.hemi.groundColor.set(look.sky2[1]); this.hemi.intensity = look.sky2[2]
     this.sun.color.set(look.sun[0]); this.sun.intensity = look.sun[1]
-    const mx = (size.x1 + size.x2) / 2, mz = (size.z1 + size.z2) / 2, R = Math.hypot(size.x2 - size.x1, size.z2 - size.z1) / 2 + 2, s = this.sun.shadow.camera
-    this.sun.target.position.set(mx, 0, mz); const d = new Vector3(...look.sun[2]).normalize().multiplyScalar(R + 8); this.sun.position.set(mx + d.x, d.y, mz + d.z)
-    Object.assign(s, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 2 + 12 }); s.updateProjectionMatrix()
+    this.shade = ''
     this.scene.add(g)
     this.arrowsFor(hole)
   }
 
+  // Shadows and fog. On a large hole only what is near gets shadows, or they
+  // would be coarse; from high above it is everything.
+  light() {
+    const { size } = this.now, e = this.eye, far = Math.hypot(e.x - e.tx, e.y - e.ty, e.z - e.tz), all = this.wide < 10 || far > 9, R = all ? this.wide : 10
+    this.scene.fog.near = Math.max(20, far * 1.1); this.scene.fog.far = Math.max(60, far * 2.2 + 25)
+    const x = all ? (size.x1 + size.x2) / 2 : Math.round(e.tx / 2) * 2, z = all ? (size.z1 + size.z2) / 2 : Math.round(e.tz / 2) * 2, key = `${x} ${z} ${R}`
+    if (key === this.shade) return
+    this.shade = key
+    const s = this.sun.shadow.camera, d = new Vector3(...this.look2.sun[2]).normalize().multiplyScalar(R + 8)
+    this.sun.target.position.set(x, 0, z); this.sun.position.set(x + d.x, d.y, z + d.z)
+    Object.assign(s, { left: -R, right: R, top: R, bottom: -R, near: 1, far: R * 2 + 12 }); s.updateProjectionMatrix()
+  }
   // Arrows that run on belts, and streaks in the wind.
   moving(hole, g) {
     this.runs = []
@@ -170,7 +181,7 @@ export class View {
     const m = new Matrix4(), q = new Quaternion(), up = new Vector3(0, 1, 0), n = new Vector3(), a = new Vector3(), one = new Vector3(), at = new Vector3(), f = {}
     let i = 0
     for (let x = hole.size.x1; x < hole.size.x2; x += .27) for (let z = hole.size.z1; z < hole.size.z2; z += .27) for (const p of hole.patches) {
-      if (p.level || i >= 900) continue
+      if (p.level || i >= 2600) continue
       const l = p.local(x, z, {}), y = p.inside(l.s, l.t, -.06) && p.h(l.s, l.t)
       if (y === false || !hole.floor(x, z, y + .001, f, .001) || f.p !== p) continue
       const s = Math.hypot(f.gx, f.gz)
@@ -280,10 +291,17 @@ export class View {
       for (let i = 0; i < 220; i++) { const h = ((i * .618 + t * rise * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; m.setPosition(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t + i) * .3, now.low + h, eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 + i) * .3); this.air.setMatrixAt(i, m) }
       this.air.instanceMatrix.needsUpdate = true
     }
+    this.light()
     this.arrows.count = this.reads ? this.many : 0
     this.r.render(this.scene, cam)
   }
   // Fewer dots when the device cannot keep up.
+  // how: 'auto', 'high' or 'low'.
+  quality(how, shadows) {
+    const s = how === 'low' ? .6 : 1
+    if (how !== this.how || s !== this.sharp && how !== 'auto') { this.how = how; this.sharp = s; this.slow = 0; this.size() }
+    this.sun.castShadow = shadows
+  }
   pace(dt, auto) {
     if (!auto || dt > .25) return
     this.slow = lerp(this.slow, dt, .03)

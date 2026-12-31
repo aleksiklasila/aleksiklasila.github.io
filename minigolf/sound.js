@@ -1,7 +1,7 @@
 // Every sound is made on the spot, there are no files.
 import { clamp } from './shared.js'
-let ctx = null, out = null, hiss = null, rolls = null, air = null
-export const sound = { on: true, level: .8 }
+let ctx = null, out = null, near = null, far = null, hiss = null, rolls = null, air = null
+export const sound = { on: true, level: .8, effects: 1, around: .5 }
 
 export function unlock() {
   try {
@@ -9,12 +9,14 @@ export function unlock() {
       ctx = new (window.AudioContext || window.webkitAudioContext)()
       const press = ctx.createDynamicsCompressor()
       out = ctx.createGain(); out.connect(press).connect(ctx.destination)
+      // What the game does, and what is around it.
+      near = ctx.createGain(); near.connect(out); far = ctx.createGain(); far.connect(out)
       hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
       const d = hiss.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
       // A ball that rolls, and some wind. Both are always there, mostly silent.
-      const loop = (type, f, q) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = hiss; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(out); s.start(); return { b, g } }
-      rolls = loop('bandpass', 260, 1.2); air = loop('lowpass', 380, .5)
+      const loop = (type, f, q, to) => { const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = hiss; s.loop = true; b.type = type; b.frequency.value = f; b.Q.value = q; g.gain.value = 0; s.connect(b).connect(g).connect(to); s.start(); return { b, g } }
+      rolls = loop('bandpass', 260, 1.2, near); air = loop('lowpass', 380, .5, far)
     }
     if (ctx.state !== 'running') ctx.resume()
   } catch { }
@@ -24,11 +26,13 @@ export function rolling(v, ground) {
   if (!ctx) return
   const t = ctx.currentTime
   out.gain.setTargetAtTime(sound.on ? sound.level : 0, t, .05)
+  near.gain.setTargetAtTime(sound.effects, t, .05); far.gain.setTargetAtTime(sound.around, t, .05)
   rolls.g.gain.setTargetAtTime(clamp(v / 7, 0, 1) ** .8 * (ground === 'sand' ? .3 : .15), t, .04)
   rolls.b.frequency.setTargetAtTime((ground === 'rail' ? 1300 : ground === 'ice' ? 900 : ground === 'sand' ? 1700 : 210) + v * 70, t, .05)
-  air.g.gain.setTargetAtTime(.012, t, .5)
+  // The wind comes and goes.
+  air.g.gain.setTargetAtTime(.05 + .025 * Math.sin(t * .31) * Math.sin(t * .13), t, .5); air.b.frequency.setTargetAtTime(420 + 160 * Math.sin(t * .19), t, .5)
 }
-function fade(v, time, late) { const g = ctx.createGain(), t = ctx.currentTime + late; g.gain.setValueAtTime(Math.max(.0009, v), t); g.gain.exponentialRampToValueAtTime(.0008, t + time); g.connect(out); return g }
+function fade(v, time, late) { const g = ctx.createGain(), t = ctx.currentTime + late; g.gain.setValueAtTime(Math.max(.0009, v), t); g.gain.exponentialRampToValueAtTime(.0008, t + time); g.connect(near); return g }
 function tone(type, from, end, time, v, late = 0) { const o = ctx.createOscillator(), t = ctx.currentTime + late; o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(end, t + time); o.connect(fade(v, time, late)); o.start(t); o.stop(t + time) }
 function noise(type, from, end, time, v, late = 0, q = 1) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), t = ctx.currentTime + late; s.buffer = hiss; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(end, t + time); s.connect(f).connect(fade(v, time, late)); s.start(t, Math.random()); s.stop(t + time) }
 const tune = (l, gap, v) => l.forEach((f, i) => tone('triangle', f, f, .32, v * .3, i * gap))

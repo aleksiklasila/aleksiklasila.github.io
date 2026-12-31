@@ -84,3 +84,5 @@ table.how{border-collapse:collapse;width:100%;font-size:14px}
 .kinds button{text-align:left;font-weight:700;height:auto;padding:10px 12px}
 #pop{position:absolute;left:0;top:0;margin:0;opacity:0;white-space:nowrap;font-size:clamp(24px,5vmin,38px);font-weight:850;line-height:1;text-shadow:0 2px 0 #0006,0 0 10px #0005}
 #pop.under{color:#ffe08a}#pop.over{color:#ffc2b5}#pop.ace{color:#ffd23f;font-size:clamp(34px,8vmin,60px)}
+.part{display:grid;gap:4px}.part+.part{border-top:1px solid var(--line);padding-top:12px}
+.part h3{margin:0;font-size:16px;font-weight:800}

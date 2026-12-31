@@ -144,6 +144,8 @@ export class Input {
   }
   get fast() { return this.quick || !!this.held }
 }
-export function shake(strong, ms) {
+// kind: what one plays with. A phone in the hands shakes itself, if it can.
+export function shake(strong, ms, kind) {
+  if (kind === 'touch') { try { navigator.vibrate?.(Math.round(ms * clamp(.3 + strong, .3, 1))) } catch { } return }
   for (const p of pads()) try { p.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: Math.min(1, strong * 1.4) })?.catch?.(() => { }) } catch { }
 }

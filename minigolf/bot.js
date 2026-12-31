@@ -28,19 +28,22 @@ export class Flow {
     // From the cup backwards: up a slope costs more, over an edge it only goes down.
     const heap = open
     while (heap.length) {
-      let b = 0
-      for (let i = 1; i < heap.length; i++) if (nodes[heap[i]].d < nodes[heap[b]].d) b = i
-      const n = nodes[heap[b]]
-      heap[b] = heap.at(-1); heap.pop()
+      const n = nodes[heap[0]], last = heap.pop()
+      if (heap.length) {
+        let i = 0
+        for (;;) { let c = 2 * i + 1; if (c >= heap.length) break; if (c + 1 < heap.length && nodes[heap[c + 1]].d < nodes[heap[c]].d) c++; if (nodes[heap[c]].d >= nodes[last].d) break; heap[i] = heap[c]; i = c }
+        heap[i] = last
+      }
       if (n.done) continue
       n.done = true
-      const go = (i, much) => { const m = nodes[i]; if (!m.done && n.d + much < m.d) { m.d = n.d + much; m.next = n; heap.push(i) } }
+      const go = (i, much) => { const m = nodes[i]; if (!m.done && n.d + much < m.d) { m.d = n.d + much; m.next = n; let k = heap.push(i) - 1; while (k) { const u = k - 1 >> 1; if (nodes[heap[u]].d <= m.d) break; heap[k] = heap[u]; k = u } heap[k] = i } }
       for (const i of this.around(n.x, n.z)) {
         const m = nodes[i], l = Math.hypot(m.x - n.x, m.z - n.z)
         if (m.done || l > gap * 1.65 || n.y - m.y > .06 + l * .75 || m.y - n.y > 1.6 || !this.clear(m, n)) continue
         go(i, l + (m.y - n.y > .35 ? 2.5 : 0) + Math.max(0, n.y - m.y) * 1.5 + (m.sand ? l : 0))
       }
       for (const p of hole.pipes) { const e = p.path.at(-1); if (Math.hypot(n.x - e[0], n.z - e[2]) < .3 && Math.abs(n.y - e[1]) < .2) for (const i of this.around(p.x, p.z)) if (Math.hypot(nodes[i].x - p.x, nodes[i].z - p.z) < .35 && Math.abs(nodes[i].y - p.y) < .15) go(i, .3) }
+      for (const { a, b } of hole.hops) if (Math.hypot(n.x - b[0], n.z - b[2]) < .5 && Math.abs(n.y - b[1]) < .1) for (const i of this.around(a[0], a[2])) if (Math.hypot(nodes[i].x - a[0], nodes[i].z - a[2]) < .5 && Math.abs(nodes[i].y - a[1]) < .15) go(i, 1)
       for (const k of hole.tracks) { const e = k.pts.at(-1), p = k.pts[0]; if (Math.hypot(n.x - e[0], n.z - e[2]) < .3 && Math.abs(n.y - e[1]) < .15) for (const i of this.around(p[0], p[2])) if (Math.hypot(nodes[i].x - p[0], nodes[i].z - p[2]) < .3 && Math.abs(nodes[i].y - p[1]) < .15) go(i, k.long) }
     }
   }
@@ -98,25 +101,25 @@ export class Mind {
 
 // Plays a hole some times and says how it was.
 export function judge(hole, rounds = 5, tries = 90, rnd = dice(hole.seed * 31 + 7)) {
-  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z)
+  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0)
   if (way >= 99) return { bad: 'no way to the cup' }
   const mind = new Mind(hole, rnd, { a: .034, p: .07 }, flow), all = []
   let outs = 0
   for (let i = 0; i < rounds; i++) {
     const b = new Ball(hole, tee.x, tee.y, tee.z)
     let n = 0, t = rnd() * 9
-    while (b.state !== 'in' && n < LIMIT) {
+    while (b.state !== 'in' && n < limit) {
       const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(mind.best(from, t, tries))
       roll(b, s.a, speedOf(s.p), s.t); t = s.t + b.time; n++
       if (b.state === 'out') { n++; outs++; b.put(from.x, from.y, from.z) }
     }
-    all.push(b.state === 'in' ? n : LIMIT + 2)
+    all.push(b.state === 'in' ? n : limit + 2)
   }
   const mean = all.reduce((a, b) => a + b) / rounds
   // Whether it can be done with one stroke, and how likely by chance.
   let aces = 0
-  const N = 700, ghost = mind.ghost
+  const N = hole.long ? 240 : 700, ghost = mind.ghost
   for (let i = 0; i < N; i++) { const k = i % 3, a = k ? tee.a + bell(rnd) * (k === 1 ? .25 : .06) : rnd() * TAU; roll(ghost.put(tee.x, tee.y, tee.z), a, speedOf(.2 + rnd() * .8), rnd() * hole.period * 3); if (ghost.state === 'in') aces++ }
-  const par = clamp(Math.round(mean + .3), 2, 6)
-  return { way, mean, worst: Math.max(...all), outs, aces: aces / N, par, bad: Math.max(...all) > LIMIT ? 'not done' : mean > 6 ? 'too hard' : aces === 0 && Math.min(...all) >= par ? 'no way under par' : aces / N > .3 ? 'too easy' : '' }
+  const par = clamp(Math.round(mean + .3), 2, 9)
+  return { way, mean, worst: Math.max(...all), outs, aces: aces / N, par, bad: Math.max(...all) > limit ? 'not done' : mean > 6 + (hole.long || 0) ? 'too hard' : aces === 0 && Math.min(...all) >= par ? 'no way under par' : aces / N > .3 ? 'too easy' : '' }
 }

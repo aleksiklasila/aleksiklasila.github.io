@@ -1,5 +1,5 @@
 // The rules: whose turn it is, and what a stroke costs. Knows nothing of balls.
-import { LIMIT } from './shared.js'
+import { limitOf } from './shared.js'
 
 export class Round {
   // whole: everyone plays a hole to its end before the next one starts.
@@ -12,6 +12,7 @@ export class Round {
   }
   get now() { return this.order[this.turn] }
   get par() { return this.pars[this.hole] }
+  get limit() { return limitOf(this.par) }
   // On to the next hole. Who did best on the last one starts, as is custom.
   next() {
     if (this.hole + 1 >= this.pars.length) return false
@@ -24,8 +25,8 @@ export class Round {
   // how: 'in', 'still' or 'out', which costs one more.
   stroke(how) {
     const i = this.now
-    this.strokes[i] = Math.min(LIMIT, this.strokes[i] + (how === 'out' ? 2 : 1))
-    if (how === 'in' || this.strokes[i] >= LIMIT) { this.done[i] = true; this.cards[i][this.hole] = this.strokes[i] }
+    this.strokes[i] = Math.min(this.limit, this.strokes[i] + (how === 'out' ? 2 : 1))
+    if (how === 'in' || this.strokes[i] >= this.limit) { this.done[i] = true; this.cards[i][this.hole] = this.strokes[i] }
     const over = this.done.every(Boolean)
     if (!over && (this.done[i] || !this.whole)) do this.turn = (this.turn + 1) % this.order.length; while (this.done[this.now])
     return { player: i, done: this.done[i], picked: this.done[i] && how !== 'in', over, end: over && this.hole + 1 >= this.pars.length }

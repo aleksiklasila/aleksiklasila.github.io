@@ -85,3 +85,9 @@ test('no ball goes on for ever between bumpers', () => {
   const h = lane({ L: 5 }); h.posts.push({ x: 2, z: 0, r: .12, y0: -.1, y1: .2, kick: 1.6, e: .8 }, { x: 3, z: 0, r: .12, y0: -.1, y1: .2, kick: 1.6, e: .8 })
   const b = roll(at(h, 2.5), 0, 3, 0); assert.equal(b.state, 'still'); assert.ok(b.time < 12, b.time)
 })
+test('a ball falls into a round hole, and is out once it is under the water', () => {
+  // High above the ground, so that it would fall far.
+  const h = lane({ keys: [[0, 2], [30, 2]] }), p = h.patches[0]; p.voids.push({ s: 3, t: 0, r: .3, s0: 2.7, s1: 3.3, t0: -.3, t1: .3 }); p.wall('round', .3, 0, Math.PI * 2, -.012, 3, 3, 0); h.pools.push({ x: 3, z: 0, a: 0, l: .6, w: .6, y: 1.87, inner: true })
+  const b = roll(at(h, 1, 0, 2 + BALL), 0, 2.5, 0); assert.equal(b.state, 'out'); assert.ok(b.y > 1.6, b.y); assert.ok(b.over())
+  assert.equal(roll(at(h, 1, .5, 2 + BALL), 0, 4, 0).state, 'still')
+})

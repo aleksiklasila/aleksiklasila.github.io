@@ -26,5 +26,6 @@ test('off the course costs one more, and there is an end to it', () => {
   let o; for (let i = 0; i < 20 && !o?.done; i++) o = r.stroke('out')
   assert.equal(o.picked, true); assert.equal(r.cards[0][0], LIMIT)
 })
+test('a hole with a high par allows more strokes', () => { const r = new Round(['a'], [9]); for (let i = 0; i < 17; i++) assert.equal(r.stroke('still').done, false); assert.equal(r.stroke('still').picked, true) })
 test('names of results', () => { assert.equal(term(1, 3), 'Hole in one!'); assert.equal(term(2, 3), 'Birdie!'); assert.equal(term(3, 3), 'Par') })
 test('strokes against par', () => { assert.equal(signed(0), 'E'); assert.equal(signed(2), '+2') })

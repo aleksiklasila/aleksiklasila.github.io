@@ -44,7 +44,7 @@ export class Patch {
   way(s) { return this.kind === 'arc' ? this.a + this.q * s / this.R : this.a }
   inside(s, t, m = .002) {
     if (this.kind === 'disc') { if (s * s + t * t > (this.R + m) ** 2) return false } else if (s < -m || s > this.L + m || t < -this.w / 2 - m || t > this.w / 2 + m) return false
-    for (const v of this.voids) if (s > v.s0 && s < v.s1 && t > v.t0 && t < v.t1) return false
+    for (const v of this.voids) if (v.r ? (s - v.s) ** 2 + (t - v.t) ** 2 < v.r * v.r : s > v.s0 && s < v.s1 && t > v.t0 && t < v.t1) return false
     return true
   }
   profile(s) {
@@ -68,25 +68,40 @@ export class Patch {
   }
   get flat() { return !this.bank && !this.bumps.length && this.keys.every(k => k[1] === this.keys[0][1]) }
   // A wall or just an edge. k: 'side' at one t, 'end' at one s, 'round' at the
-  // rim of a disc, from a to b. up: how far it stands over the floor, down: how
+  // rim of a disc or of a round hole, whose middle is cs, ct, from a to b. up: how far it stands over the floor, down: how
   // far it goes below.
-  wall(k, at, a, b, up = WALL, down = this.thin ? .1 : 3) { if (b - a > 1e-3) this.walls.push({ k, at, a, b, up, down }); return this }
+  wall(k, at, a, b, up = WALL, down = this.thin ? .1 : 3, cs = 0, ct = 0) { if (b - a > 1e-3) this.walls.push({ k, at, a, b, up, down, cs, ct }); return this }
 }
 
 // A drawbridge: how far it is up at a time, from 0 to 1. One can roll over it
 // as long as it is down.
 export const lifted = (m, t) => t === undefined || Number.isNaN(t) ? 0 : clamp((-Math.sin(m.w * t + m.f) - .1) * 2.4, 0, 1)
 
-const L = { s: 0, t: 0 }
+const L = { s: 0, t: 0 }, CELL = .5, NONE = { patches: [], segs: [], posts: [] }
 export class Hole {
-  constructor() { Object.assign(this, { patches: [], segs: [], posts: [], boxes: [], movers: [], pipes: [], tracks: [], pools: [], deco: [], cup: null, tee: null }) }
+  constructor() { Object.assign(this, { patches: [], segs: [], posts: [], boxes: [], movers: [], pipes: [], tracks: [], pools: [], deco: [], hops: [], cup: null, tee: null }) }
 
+  // What is close to a place, from a grid that is made when it is first asked for.
+  by(x, z) {
+    const { patches, segs, posts } = this, n = patches.length + segs.length + posts.length
+    if (this.count !== n) {
+      const all = [...patches, ...segs.map(g => ({ x1: Math.min(g.ax, g.bx) - .4, x2: Math.max(g.ax, g.bx) + .4, z1: Math.min(g.az, g.bz) - .4, z2: Math.max(g.az, g.bz) + .4 })), ...posts.map(o => ({ x1: o.x - o.r - .4, x2: o.x + o.r + .4, z1: o.z - o.r - .4, z2: o.z + o.r + .4 }))]
+      const x1 = this.gx = Math.min(...all.map(o => o.x1)), z1 = this.gz = Math.min(...all.map(o => o.z1)), wide = this.gn = Math.floor((Math.max(...all.map(o => o.x2)) - x1) / CELL) + 1, high = this.gm = Math.floor((Math.max(...all.map(o => o.z2)) - z1) / CELL) + 1
+      this.cells = Array.from({ length: wide * high }, (_, i) => {
+        const a = x1 + i % wide * CELL, b = z1 + Math.floor(i / wide) * CELL, on = (o, k) => all[k].x1 <= a + CELL && all[k].x2 >= a && all[k].z1 <= b + CELL && all[k].z2 >= b
+        return { patches: patches.filter(on), segs: segs.filter((o, k) => on(o, k + patches.length)), posts: posts.filter((o, k) => on(o, k + patches.length + segs.length)) }
+      })
+      this.count = n
+    }
+    const i = Math.floor((x - this.gx) / CELL), j = Math.floor((z - this.gz) / CELL)
+    return i < 0 || j < 0 || i >= this.gn || j >= this.gm ? NONE : this.cells[j * this.gn + i]
+  }
   // What a ball with its lowest point at feet would lie on. Gives false or
   // fills out: the height, the slope, and the piece.
   floor(x, z, feet, out, tol = .05) {
     out.p = null
     let best = -1e9
-    for (const p of this.patches) {
+    for (const p of this.by(x, z).patches) {
       if (x < p.x1 || x > p.x2 || z < p.z1 || z > p.z2) continue
       if (p.timed && lifted(p.timed, this.time) > .04) continue
       p.local(x, z, L)
@@ -109,7 +124,8 @@ export class Hole {
   // For everything that stands still and that a ball at this place would touch:
   // hit(x, y, z, thing), with the point of it that is closest.
   near(x, y, z, r, hit) {
-    for (const p of this.patches) {
+    const by = this.by(x, z)
+    for (const p of by.patches) {
       if (!p.walls.length || x < p.x1 || x > p.x2 || z < p.z1 || z > p.z2) continue
       p.local(x, z, L)
       const s = L.s, t = L.t
@@ -118,11 +134,11 @@ export class Hole {
         if (w.k === 'side') { if (Math.abs(t - w.at) > r) continue; wt = w.at; ws = clamp(s, w.a, w.b) }
         else if (w.k === 'end') { if (Math.abs(s - w.at) > r) continue; ws = w.at; wt = clamp(t, w.a, w.b) }
         else {
-          const d = len(s, t)
+          const ds = s - w.cs, dt = t - w.ct, d = len(ds, dt)
           if (Math.abs(d - w.at) > r) continue
-          let g = wrap(Math.atan2(t, s) - w.a)
+          let g = wrap(Math.atan2(dt, ds) - w.a)
           if (g > w.b - w.a) g = g - (w.b - w.a) < TAU - g ? w.b - w.a : 0
-          ws = Math.cos(w.a + g) * w.at; wt = Math.sin(w.a + g) * w.at
+          ws = w.cs + Math.cos(w.a + g) * w.at; wt = w.ct + Math.sin(w.a + g) * w.at
         }
         const q = p.world(ws, wt), dx = x - q[0], dz = z - q[1]
         if (dx * dx + dz * dz > r * r) continue
@@ -130,11 +146,11 @@ export class Hole {
         hit(q[0], clamp(y, h - w.down, h + w.up), q[1], w)
       }
     }
-    for (const g of this.segs) {
+    for (const g of by.segs) {
       const ex = g.bx - g.ax, ez = g.bz - g.az, u = clamp(((x - g.ax) * ex + (z - g.az) * ez) / (ex * ex + ez * ez), 0, 1), qx = g.ax + ex * u, qz = g.az + ez * u
       if ((x - qx) ** 2 + (z - qz) ** 2 < r * r) hit(qx, clamp(y, g.y0, g.y1), qz, g)
     }
-    for (const o of this.posts) {
+    for (const o of by.posts) {
       const dx = x - o.x, dz = z - o.z, d = len(dx, dz)
       if (d < o.r + r) hit(d > 1e-6 ? o.x + dx / d * o.r : o.x, clamp(y, o.y0, o.y1), d > 1e-6 ? o.z + dz / d * o.r : o.z, o)
     }

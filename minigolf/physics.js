@@ -112,14 +112,17 @@ export class Ball {
         if (this.rest > wait + .12) this.end('still')
       }
     } else { this.rest = 0; this.air += dt }
-    if (this.y - BALL < hole.low) { says?.('out', this.speed, this.over()); this.end('out') }
+    if (this.y - BALL < hole.low || this.air > .05 && this.sunk()) { says?.('out', this.speed, this.over()); this.end('out') }
     // Nothing rolls for ever.
     if (this.time > 28 && this.on) this.end('still')
     if (this.time > 40) this.end('out')
   }
   end(s) { this.state = s; this.vx = this.vy = this.vz = 0 }
+  // Whether it is under the water of a hole in the floor, which may lie high up.
+  sunk() { for (const p of this.hole.pools) if (p.inner && this.y < p.y && this.y > p.y - .3 && this.in(p, 0)) return true; return false }
+  in(p, m) { const dx = this.x - p.x, dz = this.z - p.z, c = Math.cos(p.a), n = Math.sin(p.a); return Math.abs(dx * c + dz * n) < p.l / 2 + m && Math.abs(-dx * n + dz * c) < p.w / 2 + m }
   // Whether there is water where it went out.
-  over() { return this.hole.pools.some(p => { const dx = this.x - p.x, dz = this.z - p.z, c = Math.cos(p.a), n = Math.sin(p.a); return Math.abs(dx * c + dz * n) < p.l / 2 + .1 && Math.abs(-dx * n + dz * c) < p.w / 2 + .1 }) }
+  over() { return this.hole.pools.some(p => this.in(p, .1)) }
 
   // 0: not there, 1: over the hole in the floor, 2: in.
   cups(c, says) {

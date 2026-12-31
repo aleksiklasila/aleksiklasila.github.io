@@ -44,7 +44,7 @@ function turf(heap, p, look) {
   const base = col(look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
   const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
   if (p.kind === 'disc') {
-    const rings = steps(0, p.R, p.level ? p.R : .1), n = 56
+    const rings = steps(p.voids[0]?.r || 0, p.R, p.level ? p.R : .1), n = 56
     for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) {
       const at = (r, k) => [Math.cos(k / n * TAU) * r, Math.sin(k / n * TAU) * r]
       put(at(rings[i], j), at(rings[i + 1], j), at(rings[i + 1], j + 1))
@@ -56,7 +56,13 @@ function turf(heap, p, look) {
   for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < T.length - 1; j++) {
     const s = (S[i] + S[i + 1]) / 2, t = (T[j] + T[j + 1]) / 2
     if (!p.inside(s, t)) continue
+    if (p.voids.some(v => v.r && s > v.s0 && s < v.s1 && t > v.t0 && t < v.t1)) continue
     put([S[i], T[j]], [S[i + 1], T[j]], [S[i + 1], T[j + 1]]); put([S[i], T[j]], [S[i + 1], T[j + 1]], [S[i], T[j + 1]])
+  }
+  // The corners around a round hole.
+  for (const v of p.voids) if (v.r) for (let i = 0; i < 32; i++) {
+    const at = (k, out) => { const a = k / 32 * TAU, c = Math.cos(a), n = Math.sin(a), l = v.r / (out ? Math.max(Math.abs(c), Math.abs(n)) : 1); return [v.s + c * l, v.t + n * l] }
+    put(at(i, 0), at(i, 1), at(i + 1, 1)); put(at(i, 0), at(i + 1, 1), at(i + 1, 0))
   }
 }
 
@@ -66,7 +72,7 @@ function edges(heap, p, look, low, hole) {
     const straight = p.level && (w.k === 'end' || p.kind === 'line'), l = w.k === 'round' ? steps(w.a, w.b, .09) : steps(w.a, w.b, straight ? 99 : .1)
     // Which way is out, and whether this is a wall inside of a piece.
     const out = w.k === 'round' ? 1 : w.k === 'side' ? Math.sign(w.at) : w.at > p.L / 2 ? 1 : -1, border = w.k === 'round' || (w.k === 'side' ? Math.abs(Math.abs(w.at) - p.w / 2) < 1e-6 : w.at === 0 || Math.abs(w.at - p.L) < 1e-6)
-    const at = (v, d) => w.k === 'round' ? [Math.cos(v) * (w.at + d), Math.sin(v) * (w.at + d)] : w.k === 'side' ? [v, w.at + d * out] : [w.at + d * out, v]
+    const at = (v, d) => w.k === 'round' ? [w.cs + Math.cos(v) * (w.at + d), w.ct + Math.sin(v) * (w.at + d)] : w.k === 'side' ? [v, w.at + d * out] : [w.at + d * out, v]
     // An end reaches around the corners.
     const wide = v => w.k === 'end' && w.up > 0 && border && Math.abs(Math.abs(v) - p.w / 2) < 1e-6 ? v + Math.sign(v) * THICK : v
     for (let i = 0; i < l.length - 1; i++) {
@@ -311,7 +317,7 @@ export function around(hole, mat, low, free) {
   const ground = heap.mesh(mat({}))
   ground.castShadow = false
   group.add(ground)
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < Math.min(700, X * Z * .19); i++) {
     const x = size.x1 - M + (size.x2 - size.x1 + M * 2) * rnd(), z = size.z1 - M + (size.z2 - size.z1 + M * 2) * rnd(), d = free(x, z), kind = look.grow[rnd() * look.grow.length | 0]
     const big = { tree: 1.5, pine: 1.4, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8 }[kind] || .55
     if (d < big || rnd() * 14 < d - 3) continue
