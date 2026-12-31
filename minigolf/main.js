@@ -24,7 +24,7 @@ const LINES = [{ name: 'Long', far: 6.5, hits: 3 }, { name: 'Medium', far: 3.5, 
 const BOTS = [{ name: 'Weak', a: .075, p: .16 }, { name: 'Fair', a: .05, p: .11 }, { name: 'Good', a: .032, p: .075 }, { name: 'Strong', a: .018, p: .042 }]
 
 // What the page with settings has. Vibration only for who wants it.
-const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: true, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
+const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
 const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 1, bots: 0, turns: 'one', hit: false, limit: 'normal', out: 1, shot: 0, back: 0, score: 'strokes', who: [], paint: [], best: {}, aces: 0, told: 0 }
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
