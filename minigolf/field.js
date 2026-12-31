@@ -188,6 +188,10 @@ export function parts(m, t, out = []) {
   }
   // Goes around in a circle, or across when it is flat.
   else if (m.kind === 'walk') { const u = Math.cos(f) * m.far * m.flat, v = Math.sin(f) * m.far, c = Math.cos(m.a), n = Math.sin(m.a), x = m.x + c * u - n * v, z = m.z + n * u + c * v; out.push([x, m.y, z, x, m.y, z, m.r]) }
+  // A bar across the lane that goes up and down again.
+  else if (m.kind === 'lift') { const u = clamp(Math.sin(f) * 1.7 + .5, 0, 1), y = m.y + u * u * (3 - 2 * u) * .4, nx = -Math.sin(m.a), nz = Math.cos(m.a); out.push([m.x - nx * m.len, y, m.z - nz * m.len, m.x + nx * m.len, y, m.z + nz * m.len, m.r]) }
+  // Comes out of a wall, along its own heading, and goes back.
+  else if (m.kind === 'ram') { const u = clamp(Math.sin(f) * 1.6 + .5, 0, 1), d = u * u * (3 - 2 * u) * m.len - m.r, c = Math.cos(m.a), n = Math.sin(m.a); out.push([m.x + c * (d - m.len), m.y, m.z + n * (d - m.len), m.x + c * d, m.y, m.z + n * d, m.r]) }
   // Comes out of the ground and goes back.
   else if (m.kind === 'pop') { const u = clamp(Math.sin(f) * 1.6 + .5, 0, 1), y = m.y - m.r - .03 + u * u * (3 - 2 * u) * (.2 + m.r * .5); out.push([m.x, y - .4, m.z, m.x, y, m.z, m.r]) }
   return out

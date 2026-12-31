@@ -99,10 +99,16 @@ export class Ball {
         const a = f.p.way(f.s) + z.a, ex = Math.cos(a) * z.v - this.vx, ez = Math.sin(a) * z.v - this.vz, e = len(ex, ez), k = Math.min(1, 6 * dt / (e || 1))
         this.vx += ex * k; this.vz += ez * k
       }
+      // A turntable takes it around, and slowly outwards.
+      else if (g === 'table') {
+        const s = f.s - z.s, t = f.t - z.t, d = len(s, t) || 1e-6, a = f.p.way(f.s), c = Math.cos(a), n = Math.sin(a), u = -t * z.v + s / d * .4, w = s * z.v + t / d * .4
+        const ex = u * c - w * n - this.vx, ez = u * n + w * c - this.vz, e = len(ex, ez), k = Math.min(1, 3.2 * dt / (e || 1))
+        this.vx += ex * k; this.vz += ez * k
+      }
       this.pushed = g === 'boost'
       for (const k of hole.tracks) if (this.enter(k, says)) return
       if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
-      const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' ? .15 : 1) * dt
+      const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
       if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
       // It lies still, unless something comes by that would sweep it away.
       if (this.rest > .12) {

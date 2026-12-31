@@ -91,3 +91,15 @@ test('a ball falls into a round hole, and is out once it is under the water', ()
   const b = roll(at(h, 1, 0, 2 + BALL), 0, 2.5, 0); assert.equal(b.state, 'out'); assert.ok(b.y > 1.6, b.y); assert.ok(b.over())
   assert.equal(roll(at(h, 1, .5, 2 + BALL), 0, 4, 0).state, 'still')
 })
+test('a turntable takes the ball around, and lets go of it again', () => {
+  const h = lane(); h.patches[0].zones.push({ type: 'table', s: 3, t: 0, rs: .8, rt: .8, v: 1.8 })
+  const b = at(h, 1, -.3).strike(0, 2.6); let side = 0; while (b.state === 'rolls') { b.step(0); side = Math.max(side, b.z) }
+  assert.ok(side > .1, side); assert.equal(b.state, 'still'); assert.ok(Math.hypot(b.x - 3, b.z) > .79); assert.ok(b.time < 20, b.time)
+})
+test('a barrier stops the ball only while it is down, and a ram pushes it', () => {
+  const bar = f => { const h = lane(); h.movers.push({ kind: 'lift', x: 3, y: .07, z: 0, a: 0, w: 1e-6, f, r: .04, len: .97 }); return roll(at(h), 0, 4, 0).x }
+  assert.ok(bar(-Math.PI / 2) < 3 && bar(Math.PI / 2) > 5)
+  const h = lane(); h.movers.push({ kind: 'ram', x: 3, y: .08, z: 1, a: -Math.PI / 2, w: 1.5, f: -Math.PI / 2, r: .075, len: 1 })
+  // Slow enough to be in front of it when it comes out.
+  const b = at(h, 2.9, .5).strike(0, .3); while (b.time < 3) b.step(b.time); assert.ok(b.z < .3, b.z)
+})

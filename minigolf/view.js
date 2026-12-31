@@ -21,7 +21,7 @@ export class View {
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, holes: { value: Array.from({ length: 4 }, () => new Vector3(0, -99, 0)) }, wide: { value: [0, 0, 0, 0] } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, holes: { value: Array.from({ length: 8 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(8).fill(0) } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -50,13 +50,13 @@ export class View {
         #endif
         vAt = (modelMatrix * at4).xyz;`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall; uniform vec3 uHoles[4]; uniform float uWide[4];`)
+        varying vec3 vAt; uniform vec3 uBall; uniform vec3 uHoles[8]; uniform float uWide[8];`)
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
           vec3 l = uBall - cameraPosition; float n = length(l); l /= n; float k = dot(vAt - cameraPosition, l);
           float off = length(vAt - cameraPosition - l * k);
           if (k < n - .16 && off < .42 && vAt.y > uBall.y + .12 && fract(dot(floor(gl_FragCoord.xy), vec2(.5, .25))) < (off < .3 ? .8 : .5)) discard;
-          ${turf ? `for (int i = 0; i < 4; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
+          ${turf ? `for (int i = 0; i < 8; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
           vec2 q = vAt.xz * 2.; float fade = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * 3., 0., 1.);
           ${sand ? '' : 'diffuseColor.rgb *= 1. + (mod(floor(q.x) + floor(q.y), 2.) - .5) * .13 * fade;'}
           vec2 g = floor(vAt.xz * 90.); float grain = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
@@ -74,7 +74,7 @@ export class View {
     const look = LOOKS[hole.place], g = this.group = new Group(), mat = o => this.material(o), { size } = hole
     this.look2 = look
     ;[hole.cup, ...hole.pipes].forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
-    for (let i = 1 + hole.pipes.length; i < 4; i++) this.u.wide.value[i] = 0
+    for (let i = 1 + hole.pipes.length; i < 8; i++) this.u.wide.value[i] = 0
     const made = course(hole, mat); g.add(made); this.fans = made.fans || []
     this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o)
       // Lights at both sides, as at a crossing.
@@ -133,7 +133,17 @@ export class View {
   }
   // Arrows that run on belts, and streaks in the wind.
   moving(hole, g) {
-    this.runs = []
+    this.runs = []; this.tables = []
+    // Arrows that go around on a turntable.
+    for (const p of hole.patches) for (const z of p.zones) if (z.type === 'table') {
+      const box = new Group(), [x, w] = p.world(z.s, z.t), way = Math.sign(z.v)
+      for (const [r, n] of [[z.rs * .82, 8], [z.rs * .5, 5]]) for (let i = 0; i < n; i++) {
+        const at = (k, d) => { const a = i / n * TAU + way * k / r; return [Math.cos(a) * (r + d), 0, Math.sin(a) * (r + d)] }, q = new BufferGeometry(), h = z.rs * .1
+        q.setAttribute('position', new BufferAttribute(new Float32Array([...at(-.07, -h), ...at(.09, 0), ...at(0, 0), ...at(-.07, h), ...at(.09, 0), ...at(0, 0)]), 3))
+        box.add(new Mesh(q, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 })))
+      }
+      box.position.set(x, p.h(z.s, z.t) + .014, w); box.v = z.v; g.add(box); this.tables.push(box)
+    }
     for (const p of hole.patches) for (const z of p.zones) if (z.type === 'belt' || z.type === 'wind') {
       const wind = z.type === 'wind', along = Math.abs(Math.cos(z.a)) > .5 ? z.rs : z.rt, across = Math.abs(Math.cos(z.a)) > .5 ? z.rt : z.rs, box = new Group(), [x, w] = p.world(z.s, z.t), a = p.way(z.s) + z.a, list = [], n = wind ? 7 : Math.max(3, Math.round(along * 2 / .3))
       box.position.set(x, 0, w); box.rotation.y = -a
@@ -273,6 +283,7 @@ export class View {
         if (g.rope) lay(g.rope, [m.x, m.y, m.z], [p[0], p[1], p[2]])
       })
     })
+    for (const o of this.tables) o.rotation.y = -clock * o.v
     for (const f of this.fans) f.rotation.x = t * 14
     for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15; b.light.color.set(u > .04 ? '#ff3b30' : lifted(b.timed, clock + 1.1) > .04 ? Math.sin(clock * 18) > 0 ? '#ffb020' : '#5a3c08' : '#3ddc5a') }
     for (const r of this.runs) r.list.forEach((m, i) => { const u = ((clock * r.v / (r.along * 2) + i / r.list.length) % 1 + 1) % 1; m.position.x = (u * 2 - 1) * (r.along - .08); m.position.y = r.y(m.position.x, i); const k = Math.min(1, u * 5, (1 - u) * 5); r.wind ? m.scale.setX(k) : m.scale.set(k, 1, 1) })

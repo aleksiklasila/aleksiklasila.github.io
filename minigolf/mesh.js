@@ -92,7 +92,7 @@ function edges(heap, p, look, low, hole) {
   }
 }
 
-const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046' }
+const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046', table: '#7a5a94' }
 function zones(heap, p) {
   for (const z of p.zones) {
     // Wind has no ground of its own.
@@ -187,6 +187,11 @@ export function course(hole, mat) {
       const hub = solid(new CylinderGeometry(.06, .06, .3, 12), roof, -.27, .84, 0); hub.rotation.z = Math.PI / 2; g.add(hub)
     }
     if (d.kind === 'pillar') g.add(solid(new CylinderGeometry(.035, .05, d.h + .3, 8), mat({ color: look.side }), 0, d.h / 2 - .15, 0))
+    // Posts and an arch, in the colours of the place, every other one lighter.
+    if (d.kind === 'hoop') {
+      const m = mat({ color: d.i % 2 ? look.edge : look.block }), t = solid(new TorusGeometry(d.r, .032, 7, 22, Math.PI), m, 0, .22, 0); t.rotation.y = Math.PI / 2; t.scale.y = .62; g.add(t)
+      for (const q of [-1, 1]) g.add(solid(new CylinderGeometry(.032, .032, .5, 8), m, 0, -.03, q * d.r))
+    }
     if (d.kind === 'fan') {
       const metal = mat({ color: '#dfe5ea' }), blades = new Group(), h = d.y - hole.low + .05
       g.add(solid(new CylinderGeometry(.03, .05, h, 10), mat({ color: look.block }), 0, -h / 2 + .05, 0), solid(new CylinderGeometry(.06, .06, .14, 12), metal, 0, .2, 0))
@@ -208,6 +213,16 @@ export function mover(m, look, mat) {
   const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
+  if (m.kind === 'lift') {
+    // A barrier in two posts.
+    const L = m.len * 2, bar = new Group(); bar.add(solid(new CylinderGeometry(m.r, m.r, L, 12), red, 0, 0, 0)); for (let i = 0; i < 5; i++) bar.add(solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, L * .09, 12), dark, 0, (i - 2) * L * .2, 0))
+    for (const q of [-1, 1]) g.add(solid(new BoxGeometry(.07, .66, .07), dark, m.x - Math.sin(m.a) * q * (m.len + .07), m.y + .25, m.z + Math.cos(m.a) * q * (m.len + .07)))
+    g.add(bar); g.rods = [bar]; return g
+  }
+  if (m.kind === 'ram') {
+    const rod = new Group(), box = solid(new BoxGeometry(.12, .24, .26), dark, m.x - Math.cos(m.a) * .05, m.y + .02, m.z - Math.sin(m.a) * .05); box.rotation.y = -m.a
+    rod.add(solid(new CapsuleGeometry(m.r, m.len, 6, 14), red, 0, 0, 0), solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, .05, 14), dark, 0, m.len * .38, 0)); g.add(rod, box); g.rods = [rod]; return g
+  }
   const n = m.arms || 1
   for (let i = 0; i < n; i++) {
     const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : red, 0, 0, 0)
