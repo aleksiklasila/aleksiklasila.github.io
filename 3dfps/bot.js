@@ -18,7 +18,7 @@ export const NAMES = ['Kelpo', 'Rusty', 'Bolt', 'Gasket', 'Viper', 'Diesel', 'Ha
 const between = (g, [a, b]) => a + g.dice() * (b - a)
 
 // How many of a hundred bots take it.
-const LIKES = { mako: 20, ridge: 12, kestrel: 10, talon: 8, trident: 7, wasp: 11, hornet: 7, tug: 7, breaker: 5, squall: 3, longline: 6, harpoon: 3, marlin: 5, drum: 1.5, barge: 1.5 }
+const LIKES = { mako: 20, ridge: 12, kestrel: 10, talon: 8, trident: 7, wasp: 11, hornet: 7, tug: 7, breaker: 5, squall: 3, longline: 6, harpoon: 3, marlin: 5, drum: 1.5, barge: 1.5, barb: 2, salamander: 1.2 }
 export function botKit(dice) {
   let r = dice() * 100, key = 'mako'
   for (const k in LIKES) if ((r -= LIKES[k]) < 0) { key = k; break }
@@ -196,7 +196,7 @@ export class Brain {
       if (p.held === 0 && !gun.mag && !gun.spare) want.swap = 1
       else if (foe && p.held === 0 && !gun.mag && p.guns[1]?.mag && p.guns[1].key !== 'knife' && Math.hypot(foe.x - p.x, foe.z - p.z) < 18) want.swap = 1
       // A shotgun is for close by: the pistol until then.
-      else if (foe && p.held === 0 && w.pellets > 1 && p.guns[1]?.mag && WEAPONS[p.guns[1].key].pellets < 2 && !WEAPONS[p.guns[1].key].melee && Math.hypot(foe.x - p.x, foe.z - p.z) > 18) want.swap = 1
+      else if (foe && p.held === 0 && (w.pellets > 1 || w.lob && Math.hypot(foe.x - p.x, foe.z - p.z) < 5) && p.guns[1]?.mag && WEAPONS[p.guns[1].key].pellets < 2 && !WEAPONS[p.guns[1].key].melee && (w.lob || Math.hypot(foe.x - p.x, foe.z - p.z) > 18)) want.swap = 1
       else if (foe && p.held === 1 && p.guns[0].mag && WEAPONS[p.guns[0].key].pellets > 1 && Math.hypot(foe.x - p.x, foe.z - p.z) < 13) want.swap = 0
       else if (p.held !== 0 && !foe && (p.guns[0].mag || p.guns[0].spare)) want.swap = 0
       else if (p.held === 1 && !gun.mag && !gun.spare && p.guns[2]) want.swap = 2
@@ -210,14 +210,14 @@ export class Brain {
       this.ex = this.ex * calm + (g.dice() - .5) * e * .35
       this.ey = this.ey * calm + (g.dice() - .5) * e * .2
       const lag = .11 - .02 * s.settle, ax = dx + (foe.vx || 0) * -lag * .6, az = dz + (foe.vz || 0) * -lag * .6
-      const h = tall(foe), dy = foe.y + h * (this.bias === 1 ? .9 : .62) - (p.y + eye(p))
+      const h = tall(foe), dy = foe.y + h * (w.lob ? .2 : this.bias === 1 ? .9 : .62) - (p.y + eye(p)) + (w.lob ? d * d * 7.5 / w.lob ** 2 : 0)
       this.goYaw = yawTo(ax, az) + this.ex
       this.goPitch = Math.atan2(dy, d) + this.ey - p.ky * .6
       speed *= 1.3
       const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)) * Math.cos(p.pitch), p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2(w.pellets > 1 ? .9 : .45, d)
       want.aim = !w.melee && w.pellets === 1 && d > (w.scope ? 5 : 11)
-      const range = w.melee ? w.reach - .2 : w.pellets > 1 ? w.far[1] * .62 : w.far[1] < 45 ? 45 : 200
-      if (this.seen > s.react && this.lost < .25 && d < range && off < size * 1.5 + .012 && (!w.scope || p.aim > .9)) {
+      const range = w.melee ? w.reach - .2 : w.limit ? w.limit - 1 : w.lob ? 38 : w.pellets > 1 ? w.far[1] * .62 : w.far[1] < 45 ? 45 : 200
+      if (this.seen > s.react && this.lost < .25 && d < range && off < size * 1.5 + .012 && !(w.lob && d < 5) && (!w.scope || p.aim > .9)) {
         if (w.auto) {
           if (this.burst > 0 || d < 9) { this.burst -= STEP; want.fire = true; if (this.burst <= 0) this.rest = between(g, s.rest) * Math.min(1, d / 22) }
           else if ((this.rest -= STEP) <= 0) this.burst = between(g, s.burst)

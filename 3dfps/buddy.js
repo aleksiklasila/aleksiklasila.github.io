@@ -88,7 +88,7 @@ export class Buddy extends Brain {
       const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)), p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2((head ? .2 : .32) * foe.size, d)
       want.aim = !w.melee && d > 7 && w.pellets === 1
       want.sprint = false
-      const range = w.melee ? w.reach - .1 : w.pellets > 1 ? 11 : 60
+      const range = w.melee ? w.reach - .1 : w.limit ? w.limit - .5 : w.pellets > 1 ? 11 : 60
       if (this.seen > s.react * .6 && d < range && off < size * 1.3 + (w.pellets > 1 ? .05 : .01)) { if (w.auto) want.fire = true; else if ((this.rest -= STEP) <= 0) { want.fire = true; this.rest = .09 } }
       if (w.melee && d > 1.5) { const t = turn(p.yaw, yawTo(dx, dz)); want.x = -Math.sin(t); want.z = Math.cos(t) }
       if (gun && !gun.mag && gun.spare) want.load = true

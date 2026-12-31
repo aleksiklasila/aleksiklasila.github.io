@@ -366,7 +366,18 @@ export class View {
     }
     if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
-    const away = new Group(), haze = new Color(this.mood.haze), gray = new MeshBasicMaterial({ color: haze.clone().multiplyScalar(.8), fog: false })
+    const away = new Group(), haze = new Color(this.mood.haze), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps } },
+      vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      // A side in the sun and one that is not, paler at its foot, and rows of windows on
+      // a town: some of them lit at night.
+      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform float town, lamps;
+        void main() { vec3 n = normalize(cross(dFdx(at), dFdy(at))), c = ink * (dot(n, sunAt) > .12 ? 1.13 : n.y > .6 ? 1.05 : .84);
+          if (town > .5 && abs(n.y) < .5) {
+            float u = dot(at.xz, vec2(-n.z, n.x)); vec2 g = vec2(u / 3.6, at.y / 3.9), i = floor(g), k = fract(g), e = fwidth(g); float r = fract(sin(dot(i, vec2(12.99, 78.23))) * 43758.5);
+            float w = smoothstep(.24 - e.x, .24 + e.x, k.x) * smoothstep(.8 + e.x, .8 - e.x, k.x) * smoothstep(.3 - e.y, .3 + e.y, k.y) * smoothstep(.78 + e.y, .78 - e.y, k.y) * smoothstep(1.1, .5, max(e.x, e.y));
+            c = mix(c, r < min(lamps, 1.) * .12 ? vec3(1., .72, .34) * .8 : c * .74, w);
+          }
+          gl_FragColor = vec4(mix(c, haze, .62 * exp(-max(at.y, 0.) / 13.)), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
     if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
     else if (map.site === 'rig') {
@@ -403,7 +414,10 @@ export class View {
       const r = dice(map.seed + 5)
       for (let i = 0; i < 22; i++) { const a = (i + r() * .7) / 22 * 6.283, d = 300 + r() * 160, h = 26 + r() * 46, w = 34 + r() * 60, m = new Mesh(new CylinderGeometry(w * .72, w * 1.25, h, 9), gray); m.scale.z = .6 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 2, Math.cos(a) * d); away.add(m); if (r() < .5) { const t = new Mesh(new CylinderGeometry(w * .3, w * .5, h * .5, 8), gray); t.position.set(m.position.x, h * 1.2, m.position.z); away.add(t) } }
     } else {
-      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2; far(Math.sin(a) * d, Math.cos(a) * d, [[0, h / 2, 0, 18 + 14 * Math.abs(Math.sin(i * 9)), h, 18]], 0) }
+      for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2, w = 18 + 14 * Math.abs(Math.sin(i * 9)), k = Math.abs(Math.sin(i * 5.3 + map.seed)), l = [[0, h / 2, 0, w, h, 18], [0, h + .5, 0, w + 1.2, 1, 19.2]]
+        // No two roofs alike: steps, a tank on legs, a mast, a hut.
+        if (h > 34) l.push([0, h + 5, 0, w * .62, 10, 11], [w * .1, h + 17, 0, .7, 16, .7]); else if (k < .35) l.push([w * .2, h + 5.4, 2, 5.4, 5, 5.4], [w * .2 - 2, h + 2, 0, .5, 4, .5], [w * .2 + 2, h + 2, 0, .5, 4, .5], [w * .2 - 2, h + 2, 4, .5, 4, .5]); else if (k < .7) l.push([-w * .24, h + 2.4, 0, 6, 3.8, 7], [w * .3, h + 5, 3, .5, 9, .5], [w * .3, h + 8, 3, 3.4, .4, .4]); else l.push([-w * .7, h * .3, 2, w * .5, h * .6, 14])
+        far(Math.sin(a) * d, Math.cos(a) * d, l, 0) }
     }
     if (map.site !== 'bridge') own(melt(away, gray))
   }
@@ -430,11 +444,14 @@ export class View {
 
   // A picture of a gun from the side, for the menu.
   portrait(key) {
-    const w = 320, h = 92, scene = new Scene(), look = this.ink.hands(), at = lined(gunMesh(key, look), this.ink.handLine()), long = -at.at.muzzle[2] + (at.at.small ? .12 : .4), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
+    const w = 320, h = 104, scene = new Scene(), look = this.ink.hands(), at = lined(gunMesh(key, look), this.ink.handLine()), cam = new PerspectiveCamera(20, w / h, .1, 20), t = new WebGLRenderTarget(w, h, { samples: 4 }), sun = new DirectionalLight('#fff0dc', 3.4)
     sun.position.set(2, 4, 3)
     scene.add(at); Ink.hold(look, sun, new HemisphereLight('#dfeaf2', '#8a8f8a', 3.2)); look.uniforms.sunAt.value.set(.35, .8, .5).normalize()
     at.rotation.y = -Math.PI / 2
-    cam.position.set((-at.at.muzzle[2] - (at.at.small ? .06 : .36)) / 2, .02, Math.max(long / 2 / Math.tan(.176) / (w / h) * 1.1, .75))
+    // Turned, its z is x here. All of it is in the picture.
+    const b = [1e9, 1e9, -1e9, -1e9]
+    for (const k of ['body', 'mag', 'bolt']) if (at.at[k]) { at.at[k].computeBoundingBox(); const { min, max } = at.at[k].boundingBox; b[0] = Math.min(b[0], -max.z); b[1] = Math.min(b[1], min.y); b[2] = Math.max(b[2], -min.z); b[3] = Math.max(b[3], max.y) }
+    cam.position.set((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max((b[2] - b[0]) / 2 / (w / h), (b[3] - b[1]) / 2) / .1763 * 1.06 + .05); cam.position.z = Math.max(cam.position.z, .8)
     const r = this.renderer, px = new Uint8Array(w * h * 4), c = document.createElement('canvas')
     r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.render(scene, cam)
     r.readRenderTargetPixels(t, 0, 0, w, h, px)
@@ -660,8 +677,10 @@ export class View {
       const p = f.find(e.p), me = this.cams.find(c => c.me === p), s = this.people.get(e.p)
       let from = e.o
       if (me) { const a = f.gun(p).scope && p.aim > .9; const r = ahead(p.yaw - Math.PI / 2, 0); from = a ? e.o : [e.o[0] + r[0] * .12 * (1 - p.aim), e.o[1] - .1, e.o[2] + r[2] * .12 * (1 - p.aim)] }
-      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; fx.flash(m.x, m.y, m.z, WEAPONS[e.w]?.pellets > 1 || WEAPONS[e.w]?.scope ? 1.7 : 1) }
+      else if (s?.gun && s.body.visible) { const m = s.muzzle(this.v); from = [m.x, m.y, m.z]; if (!WEAPONS[e.w]?.limit) fx.flash(m.x, m.y, m.z, WEAPONS[e.w]?.pellets > 1 || WEAPONS[e.w]?.scope ? 1.7 : 1) }
+      const w = WEAPONS[e.w]
       for (const [x, y, z, kind] of e.h) {
+        if (w?.limit) { fx.flame(from, [x, y, z]); continue }
         fx.ray(from, [x, y, z], !!me)
         if (kind === 2) {
           fx.blood(x, y, z)

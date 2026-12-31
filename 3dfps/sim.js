@@ -205,7 +205,13 @@ export class Field {
 
   common() {
     this.time += STEP
-    for (const n of this.nades) { n.left -= STEP; n.hit = 0; fly(this.world, n, STEP); if (n.hit > 1.5) this.say({ e: 'tink', x: n.x, y: n.y, z: n.z }) }
+    for (const n of this.nades) { n.left -= STEP; n.hit = 0; fly(this.world, n, STEP)
+      if (n.snap) {
+        if (n.hit) { n.vx = n.vy = n.vz = 0; n.left = 0; continue }
+        const by = this.find(n.by)
+        if (by && this.soldiers.some(q => q.alive && q !== by && this.foes(by, q) && Math.hypot(q.x - n.x, q.z - n.z) < .55 * (q.size || 1) && n.y > q.y - .1 && n.y < q.y + tall(q) * (q.size || 1) + .15)) n.left = 0
+      }
+      if (n.hit > 1.5) this.say({ e: 'tink', x: n.x, y: n.y, z: n.z }) }
   }
 }
 
@@ -364,11 +370,17 @@ export class Game extends Field {
 
   // at: the time that the shooter's picture was from.
   shoot(p, w, o, dirs, at) {
-    const ends = [], hits = new Map()
+    const ends = [], hits = new Map(), max = w.limit || 220
     p.safe = 0
+    if (w.lob) {
+      const [d] = dirs, n = this.toss(p, [0, 1, 2].map(i => o[i] + d[i] * .45 - (i === 1 ? .06 : 0)), d.map(v => v * w.lob), 0, true)
+      Object.assign(n, { left: 4, radius: w.radius, dmg: w.dmg, w: w.key })
+      this.say({ e: 'shot', p: p.id, w: w.key, o, h: ends }); this.noise(p, 60)
+      return
+    }
     for (const d of dirs) {
-      const far = this.world.ray(...o, ...d, 220), m = this.meets(p, o, d, far, at), t = m ? m.t : far
-      ends.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < 220 ? 1 : 0])
+      const far = this.world.ray(...o, ...d, max), m = this.meets(p, o, d, far, at), t = m ? m.t : far
+      ends.push([o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < max ? 1 : 0])
       if (!m) continue
       const h = hits.get(m.p) || { sum: 0, head: false }
       h.sum += damage(w, m.t) * (m.head ? w.head : m.low ? .8 : 1) * this.soft(m.p, m.head, w)
@@ -376,7 +388,7 @@ export class Game extends Field {
       hits.set(m.p, h)
     }
     this.say({ e: 'shot', p: p.id, w: w.key, o, h: ends })
-    this.noise(p, w.key === 'wasp' ? 38 : 60)
+    this.noise(p, w.hush || (w.key === 'wasp' ? 38 : 60))
     for (const [q, h] of hits) this.hurt(q, h.sum, p, w.key, h.head)
   }
 
@@ -398,23 +410,24 @@ export class Game extends Field {
     this.hurt(best, best.zed ? w.dmg * 1.5 : a[0] * b[0] + a[2] * b[2] > .4 ? 150 : w.dmg, p, 'knife', false)
   }
 
-  toss(p, o, v, acid = 0) {
+  // snap: goes off at the first thing it meets.
+  toss(p, o, v, acid = 0, snap = false) {
     p.safe = 0
-    const n = { id: ++this.nadeId, by: p.id, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], left: NADE.fuse, acid }
+    const n = { id: ++this.nadeId, by: p.id, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], left: NADE.fuse, acid, snap }
     this.nades.push(n)
-    this.say({ e: 'nade', id: n.id, p: p.id, o, v, left: n.left, ...acid && { acid } })
+    this.say({ e: 'nade', id: n.id, p: p.id, o, v, left: n.left, ...acid && { acid }, ...snap && { snap } })
     return n
   }
 
   boom(n) {
-    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z, ...n.radius && (n.big ? { big: 1 } : { acid: n.acid || 1 }) })
+    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z, ...n.radius && !n.w && (n.big ? { big: 1 } : { acid: n.acid || 1 }) })
     if (n.acid === 2) webs(this.soldiers, n)
     const by = this.find(n.by), R = n.radius || NADE.radius
     for (const p of this.soldiers) {
       if (!p.alive || p !== by && by && !this.foes(by, p) || p === by && p.zed) continue
       const d = Math.hypot(p.x - n.x, p.y + .9 - n.y, p.z - n.z)
       if (d > R || !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1, p.z) && !this.world.sees(n.x, n.y + .15, n.z, p.x, p.y + 1.6, p.z)) continue
-      this.hurt(p, (n.dmg || NADE.dmg) * (1 - d / R) ** .8 * (p === by ? .6 : 1), by || p, n.big ? 'bomb' : 'nade', false)
+      this.hurt(p, (n.dmg || NADE.dmg) * (1 - d / R) ** .8 * (p === by ? .6 : 1), by || p, n.w || (n.big ? 'bomb' : 'nade'), false)
     }
   }
 

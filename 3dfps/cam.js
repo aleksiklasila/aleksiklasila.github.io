@@ -64,7 +64,7 @@ export class Cam {
     if (p.shots !== this.shots) {
       this.shots = p.shots
       this.kick = Math.min(1.5, this.kick + (w.melee ? 0 : .55 + w.kick[0] * .3))
-      if (!w.melee) { this.flashFor = .045; this.flash.material.rotation = Math.random() * 6; this.flash.scale.setScalar((w.pellets > 1 || w.scope ? .5 : .32) * (.8 + Math.random() * .4)) }
+      if (!w.melee && !w.limit && !w.hush) { this.flashFor = .045; this.flash.material.rotation = Math.random() * 6; this.flash.scale.setScalar((w.pellets > 1 || w.scope ? .5 : .32) * (.8 + Math.random() * .4)) }
       this.shotFor = 0; this.rounds++
       if (at.out && !at.pump && !at.turn) this.eject(at)
     }

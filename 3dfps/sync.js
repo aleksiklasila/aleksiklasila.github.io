@@ -16,7 +16,7 @@ export const EVERY = 3
 const LATE = .1, KEYS = Object.keys(WEAPONS)
 const ALIVE = 1, LOW = 2, RUNS = 4, GROUND = 8, AIMS = 16, LOADS = 32, CLIMBS = 64, SAFE = 128
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000
-const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag', 'point', 'tag', 'hill'])
+const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'slam', 'quake', 'spit', 'phase', 'bomb', 'turn', 'flag', 'point', 'tag', 'hill'])
 
 // ---- the host
 
@@ -176,7 +176,7 @@ export class Mirror extends Field {
     } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big, what: e.what })
     else if (e.e === 'hold') this.holds = e.t
     else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big, this.arms) }
-    else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left, acid: e.acid }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
+    else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left, acid: e.acid, snap: e.snap }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
     else if (e.e === 'boom') { this.nades = this.nades.filter(n => n.id !== e.id); if (e.acid === 2) webs(this.mine, e) }
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
     this.guest?.happened(this, e)
@@ -230,9 +230,9 @@ export class Mirror extends Field {
   // Shown at once, but whether it hit is for the host to say.
   shoot(p, w, o, dirs) {
     this.tell(p, { t: 'f', life: p.life, w: w.key, o: o.map(r3), d: dirs.map(d => d.map(v => Math.round(v * 1e5) / 1e5)), k: r3(this.seen) })
-    this.say({ e: 'shot', p: p.id, w: w.key, o, h: dirs.map(d => {
-      const far = this.world.ray(...o, ...d, 220), m = this.meets(p, o, d, far), t = m ? m.t : far
-      return [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < 220 ? 1 : 0]
+    this.say({ e: 'shot', p: p.id, w: w.key, o, h: w.lob ? [] : dirs.map(d => {
+      const max = w.limit || 220, far = this.world.ray(...o, ...d, max), m = this.meets(p, o, d, far), t = m ? m.t : far
+      return [o[0] + d[0] * t, o[1] + d[1] * t, o[2] + d[2] * t, m ? 2 : far < max ? 1 : 0]
     }) })
   }
   stab(p) { this.tell(p, { t: 'm', life: p.life, k: r3(this.seen) }); this.say({ e: 'stab', p: p.id, hit: 0 }) }

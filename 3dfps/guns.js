@@ -3,7 +3,7 @@
 import { Group, Mesh } from './lib/three.js'
 import { Clay, GLOSS } from './models.js'
 
-const BLACK = '#26292b', GUN = '#33383c', IRON = '#454b50', WORN = '#6b7176', LIGHT = '#9aa0a3', WOOD = '#7b4a28', PLUM = '#5a2f22', TAN = '#9a8765', OLIVE = '#5b6442', BRASS = '#c9973e', GRIP = '#1f2122', GLASS = '#5a86a8'
+const BLACK = '#26292b', GUN = '#33383c', IRON = '#454b50', WORN = '#6b7176', LIGHT = '#9aa0a3', WOOD = '#7b4a28', PLUM = '#5a2f22', TAN = '#9a8765', OLIVE = '#5b6442', BRASS = '#c9973e', GRIP = '#1f2122', GLASS = '#5a86a8', ORANGE = '#c4582a'
 Object.assign(GLOSS, { [BLACK]: .3, [GUN]: .6, [IRON]: .75, [WORN]: .9, [LIGHT]: 1, [WOOD]: .35, [PLUM]: .45, [TAN]: .2, [OLIVE]: .18, [BRASS]: 1, [GRIP]: .1, [GLASS]: 1 })
 
 // Where the finger is.
@@ -237,6 +237,49 @@ const GUNS = {
     b.box(0, .077, -.1, .004, .009, .01, BLACK).box(-.006, .078, .042, .005, .01, .008, BLACK).box(.006, .078, .042, .005, .01, .008, BLACK).box(.0138, .06, -.02, .003, .012, .034, LIGHT)
     m.side([[.044, -.088], [.008, -.096], [.022, -.17], [.058, -.162]], .021, IRON, { cut: .002 }).side([[.03, -.02], [.002, -.02], [.01, -.095], [.042, -.09]], .017, WORN)
     return { muzzle: [0, .05, -.215], sight: .0835, eye: .4, left: [-.004, -.045, .015], small: true, out: [.02, .06, -.02], slide: .032 }
+  },
+  // A bow across the end of a rifle, and what draws it under the rail.
+  barb(g, m, b) {
+    g.side([[.08, -.006], [.08, .034], [-.36, .034], [-.44, .024], [-.44, .004], [-.2, -.012]], .04, BLACK, { cut: .009 }).side([[.07, .03], [.07, .052], [-.1, .052], [-.12, .034]], .036, GUN)
+    for (const s of [-1, 1]) g.box(s * .0125, .044, -.29, .009, .02, .33, IRON).side([[.09, .034], [.24, .03], [.33, .03], [.34, -.075], [.31, -.08], [.24, -.012], [.09, -.004]], .02, WOOD, { x: s * .011, cut: .009 })
+    g.box(0, -.024, .338, .044, .115, .014, GRIP).box(0, .02, -.45, .07, .045, .05, IRON, { cut: .3 })
+    // The bow, in three pieces a side, and its wheels.
+    for (const s of [-1, 1]) {
+      const l = [[.03, -.455], [.13, -.475], [.215, -.44], [.262, -.375]]
+      for (let i = 0; i < 3; i++) for (const y of [.013, .027]) g.limb([s * l[i][0], y, l[i][1]], [s * l[i + 1][0], y, l[i + 1][1]], .0085 - i * .0016, .0075 - i * .0016, i ? ORANGE : BLACK, 6)
+      g.rod(s * .262, .02, -.372, .019, .018, WORN, { rx: 1.5708, sides: 12 }).limb([s * .262, .036, -.36], [s * .008, .046, -.13], .0022, .0022, LIGHT, 4)
+    }
+    grip(g); trigger(g); reflex(g, -.05, .118); g.box(0, .062, -.05, .024, .024, .05, BLACK); screws(g, [[.05, .012], [-.2, .012]], .0205)
+    for (let i = 0; i < 5; i++) g.box(0, -.004, -.24 - i * .026, .044, .026, .008, GRIP, { cut: .3 })
+    // The bolt.
+    m.rod(0, .052, -.31, .0052, .37, WORN, { sides: 8 }).rod(0, .052, -.512, .011, .04, LIGHT, { r2: .001, sides: 4 }); for (const a of [.5, 2.6, 4.7]) m.box(Math.cos(a) * .011, .052 + Math.sin(a) * .011, -.155, .003, .018, .05, ORANGE, { rz: a + 1.57 })
+    b.box(.0185, .046, .02, .004, .014, .05, LIGHT)
+    return { muzzle: [0, .052, -.53], sight: .118, eye: .32, left: [0, .012, -.28], hole: [0, .118, -.05], slide: .05 }
+  },
+  // Six short, wide barrels that turn, and one more in front of them.
+  urchin(g, m, b) {
+    g.side([[.08, -.004], [.08, .05], [.06, .07], [-.075, .072], [-.08, -.02], [-.02, -.012]], .046, GUN, { cut: .009 }).box(0, .098, -.13, .024, .018, .22, BLACK).rail(-.23, .05, .11, .021, GUN)
+    g.rod(0, .068, -.4, .029, .3, IRON, { sides: 16 }).rod(0, .068, -.545, .034, .035, BLACK, { sides: 16 }).rod(0, .068, -.5635, .0225, .002, GRIP, { sides: 14 }).box(0, .02, -.248, .06, .13, .016, GUN, { cut: .25 }).rod(0, .015, -.33, .012, .16, GUN)
+    g.side([[-.3, .012], [-.3, -.01], [-.335, -.1], [-.365, -.1], [-.375, -.01], [-.375, .012]], .032, GRIP, { cut: .009 })
+    for (const s of [-1, 1]) g.rod(s * .018, .044, .17, .0068, .19, IRON); g.side([[.258, .07], [.258, -.06], [.284, -.066], [.284, .076]], .042, BLACK, { cut: .008 })
+    grip(g); trigger(g); reflex(g, -.05, .152); screws(g, [[.05, .02], [-.055, .02]], .0235)
+    for (let i = 0; i < 6; i++) { const a = i / 6 * 6.2832 + .5236, x = Math.cos(a) * .041, y = .015 + Math.sin(a) * .041; m.rod(x, y, -.16, .0235, .15, OLIVE, { sides: 12 }).rod(x, y, -.236, .0195, .004, GRIP, { sides: 10 }).rod(x, y, -.083, .021, .006, BRASS, { sides: 10 }) }
+    m.rod(0, .015, -.16, .03, .148, BLACK, { sides: 12 })
+    b.box(.024, .05, .02, .004, .016, .05, LIGHT)
+    return { muzzle: [0, .068, -.58], sight: .152, eye: .3, left: [0, -.03, -.335], hole: [0, .152, -.05], slide: .03 }
+  },
+  // Two bottles under a long pipe, with a small flame at its end.
+  salamander(g, m, b) {
+    g.side([[.085, -.004], [.085, .044], [.06, .062], [-.2, .062], [-.215, .04], [-.215, .0], [-.1, -.012]], .046, ORANGE, { cut: .01 }).box(0, .066, -.07, .028, .014, .16, BLACK)
+    g.rod(0, .04, -.42, .0165, .44, IRON, { sides: 14 }).rod(0, .04, -.33, .0285, .2, GUN, { sides: 14 }); for (let i = 0; i < 5; i++) g.rod(0, .04, -.255 - i * .036, .0315, .012, BLACK, { sides: 14 })
+    g.rod(0, .04, -.65, .0205, .05, BLACK, { r2: .031, sides: 14 }).rod(0, .04, -.6755, .024, .002, GRIP, { sides: 14 }).limb([0, .006, -.24], [0, .004, -.6], .0052, .0052, BRASS, 7).limb([0, .004, -.6], [0, .014, -.665], .0052, .0038, BRASS, 7).lump(0, .021, -.682, .012, .022, .014, '#ff9a2a')
+    g.side([[-.24, .012], [-.24, -.008], [-.262, -.085], [-.292, -.085], [-.3, -.006], [-.3, .012]], .03, GRIP, { cut: .009 })
+    for (const s of [-1, 1]) g.rod(s * .018, .03, .16, .0068, .18, IRON); g.side([[.242, .055], [.242, -.065], [.268, -.07], [.268, .06]], .042, BLACK, { cut: .008 }).rod(.0245, .034, -.02, .017, .006, LIGHT, { ry: 1.5708, sides: 14 }).box(.0285, .038, -.02, .002, .012, .003, '#b8302a')
+    grip(g); trigger(g); screws(g, [[.06, .01], [-.19, .012]], .0235); g.side([[-.2, .06], [-.225, .06], [-.22, .1], [-.21, .1]], .008, BLACK)
+    for (const s of [-1, 1]) m.rod(s * .033, -.052, -.13, .0305, .15, s > 0 ? OLIVE : WORN, { sides: 14 }).lump(s * .033, -.052, -.212, .058, .058, .034, s > 0 ? OLIVE : WORN).lump(s * .033, -.052, -.05, .058, .058, .034, s > 0 ? OLIVE : WORN).rod(s * .033, -.052, -.105, .0318, .014, ORANGE, { sides: 14 })
+    m.box(0, -.02, -.13, .05, .03, .05, BLACK)
+    b.box(.0245, .046, .045, .004, .012, .03, LIGHT)
+    return { muzzle: [0, .04, -.69], sight: .104, eye: .32, left: [0, -.03, -.27], slide: .0 }
   },
   // Two short barrels side by side.
   snub(g, m, b) {

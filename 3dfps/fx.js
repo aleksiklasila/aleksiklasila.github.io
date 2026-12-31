@@ -103,6 +103,13 @@ export class Fx {
     if (this.rays.length >= LINES) this.rays.shift()
     this.rays.push({ a, d: d.map(v => v / len), len, at: own ? 1.5 : 0, own })
   }
+  // A tongue of the flamethrower, as far as it gets.
+  flame(a, b) {
+    const s = Math.random() * .35; a = a.map((q, i) => q + (b[i] - q) * s)
+    const d = [0, 1, 2].map(i => b[i] - a[i]), l = Math.hypot(...d) || 1, v = rnd(17, 22), n = d.map(q => q / l * v)
+    this.dot({ x: a[0] + n[0] * .02, y: a[1] + n[1] * .02, z: a[2] + n[2] * .02, vx: n[0], vy: n[1] + rnd(0, .8), vz: n[2], r: 1, g: rnd(.26, .44), b: .06, size: .05 + s * .4, grow: rnd(.9, 1.5), life: Math.max(.08, l / v), spin: rnd(-6, 6), art: FLAME })
+    if (Math.random() < .12) this.dot({ x: b[0], y: b[1] + .1, z: b[2], vy: 1.4, r: .24, g: .23, b: .25, size: .14, grow: .4, life: .7, art: PUFF })
+  }
   boom(x, y, z) {
     this.dot({ x, y: y + .4, z, r: 1, g: .8, b: .5, size: 3, grow: 14, life: .13, glow: 1 })
     this.dot({ x, y: y + .5, z, r: 1, g: .6, b: .1, size: 1.5, grow: 9, life: .09, art: STAR })

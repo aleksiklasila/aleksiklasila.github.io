@@ -21,6 +21,11 @@ export const WEAPONS = {
   marlin: gun({ name: 'Marlin', kind: 'Marksman rifle', dmg: 49, head: 2.1, rpm: 300, auto: false, mag: 15, spare: 75, reload: 2.3, far: [60, 120], least: .8, hip: 2.6, ads: .05, kick: [1.15, .25], zoom: 2.2, slow: .94, bloom: .5, sight: .25, about: 'Three taps, two with the head' }),
   drum: gun({ name: 'Drum', kind: 'Machine gun', dmg: 28, rpm: 640, mag: 80, spare: 160, reload: 4.2, far: [35, 80], least: .7, hip: 2.7, ads: .25, kick: [.4, .24], zoom: 1.35, slow: .85, sight: .36, draw: .8, about: 'Eighty bullets, heavy to carry' }),
   barge: gun({ name: 'Barge', kind: 'Machine gun', dmg: 32, rpm: 580, mag: 45, spare: 135, reload: 3, far: [38, 90], least: .7, hip: 2.5, ads: .18, kick: [.56, .28], zoom: 1.45, slow: .9, sight: .3, draw: .65, about: 'Half a machine gun, half a rifle' }),
+  // lob: thrown in an arc, this fast, and goes off where it lands. limit: no further
+  // than this. hush: how far bots hear it.
+  barb: gun({ name: 'Barb', kind: 'Crossbow', dmg: 104, head: 2.2, rpm: 60, auto: false, mag: 1, spare: 26, reload: 1.3, far: [26, 80], least: .8, hip: 2.2, ads: .03, kick: [.9, .15], zoom: 1.9, slow: 1, bloom: 0, sight: .26, draw: .5, hush: 9, about: 'One bolt at a time, and nobody hears it' }),
+  urchin: gun({ name: 'Urchin', kind: 'Grenade launcher', dmg: 92, lob: 30, radius: 4.4, rpm: 72, auto: false, mag: 6, spare: 12, reload: 3.6, far: [30, 60], least: 1, hip: 1.4, ads: .5, kick: [2, .4], zoom: 1.25, slow: .9, bloom: 0, sight: .3, draw: .7, about: 'Six grenades. Mind your own feet' }),
+  salamander: gun({ name: 'Salamander', kind: 'Flamethrower', dmg: 7.4, pellets: 4, head: 1, limit: 11, rpm: 600, mag: 100, spare: 200, reload: 3.2, far: [5, 11], least: .5, hip: 6, ads: 4.6, kick: [.06, .06], zoom: 1.1, slow: .9, bloom: 0, sight: .3, draw: .7, hush: 30, about: 'Burns all that is near, and nothing else' }),
   stub: gun({ slot: 1, name: 'Stub', kind: 'Pistol', dmg: 27, rpm: 400, auto: false, mag: 14, spare: 70, reload: 1.4, far: [16, 45], least: .55, hip: 1.2, ads: .3, kick: [.7, .2], zoom: 1.2, slow: 1.05, sight: .13, draw: .28, about: 'Quick to draw' }),
   anvil: gun({ slot: 1, name: 'Anvil', kind: 'Revolver', dmg: 56, rpm: 150, auto: false, mag: 6, spare: 36, reload: 2.4, far: [22, 60], hip: 1.8, ads: .2, kick: [2.2, .5], zoom: 1.25, slow: 1.02, sight: .18, draw: .4, about: 'Two hits' }),
   sprat: gun({ slot: 1, name: 'Sprat', kind: 'Machine pistol', dmg: 17, rpm: 980, mag: 20, spare: 80, reload: 1.7, far: [10, 30], least: .45, hip: 2, ads: .6, kick: [.55, .4], zoom: 1.15, slow: 1.04, bloom: .3, sight: .14, draw: .3, about: 'Empties itself in a second' }),
@@ -43,6 +48,7 @@ export const ARMS = {
   smg: { name: 'Submachine guns', main: of('Submachine gun'), side: SIDE },
   shotgun: { name: 'Shotguns only', main: of('Shotgun'), side: [] },
   heavy: { name: 'Machine guns', main: of('Machine gun'), side: [] },
+  odd: { name: 'Odd guns only', main: ['barb', 'urchin', 'salamander'], side: SIDE.slice(0, 1) },
   pistol: { name: 'Pistols only', main: [], side: SIDE.filter(k => WEAPONS[k].pellets < 2) },
   knife: { name: 'Knives only', main: [], side: [] },
   calm: { name: 'No grenades', main: PRIMARY, side: SIDE }

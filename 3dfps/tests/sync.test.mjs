@@ -127,3 +127,11 @@ test('two at the screen of one guest each move and shoot on their own', () => {
   assert.deepEqual([all[0].shots, own], [0, 0])
   assert.ok(all[1].shots > 0 && b.shots === all[1].shots)
 })
+
+test('guests are told of all that happens', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'), at = new URL('../', import.meta.url)
+  const code = Object.fromEntries(readdirSync(at).filter(f => f.endsWith('.js')).map(f => [f, readFileSync(new URL(f, at), 'utf8')])), told = code['sync.js'].match(/const TOLD = .*/)[0]
+  // These only matter to whose hands they are, or each one makes them for itself.
+  const own = ['load', 'loaded', 'stop', 'dry', 'swap', 'tink'], said = new Set(Object.values(code).flatMap(s => [...s.matchAll(/say\(\{ e: '(\w+)'/g)].map(m => m[1])))
+  assert.deepEqual([...said].filter(e => !told.includes(`'${e}'`) && !own.includes(e)), [])
+})
