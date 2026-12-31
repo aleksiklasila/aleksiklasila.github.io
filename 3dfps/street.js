@@ -7,9 +7,9 @@ import { cover, weigh } from './props.js'
 const S = 18, GRID = 5, BLOCKS = 20
 // walls, what the blocks are, and what stands around.
 export const STREETS = {
-  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['planks', '#93897a'], ['brick', '#8d6a62']], ground: ['gravel', '#8d8a84'], blocks: [['road', 5], ['square', 3], ['park', 3], ['hall', 2], ['works', 2]], l: [['car', 5], ['barrier', 2], ['pallets', 1], ['crates', 2], ['barrels', 1], ['bags', 1], ['skip', 1]], boss: ['The Mayor', 'The Bell Ringer'] },
-  docks: { name: 'Harbour quarter', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], ground: ['concrete', '#9a9a94'], blocks: [['road', 3], ['stacks', 5], ['hall', 3], ['works', 3]], l: [['container', 3], ['crates', 4], ['pallets', 2], ['fork', 2], ['reel', 1], ['barrels', 2], ['bags', 1]], boss: ['The Docker', 'The Harbour Master'] },
-  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], ground: ['concrete', '#83868a'], blocks: [['road', 4], ['garage', 3], ['square', 3], ['hall', 3], ['works', 1]], l: [['car', 6], ['cars', 1], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Commuter', 'The Colossus'] }
+  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['planks', '#93897a'], ['brick', '#8d6a62']], ground: ['gravel', '#8d8a84'], blocks: [['road', 5], ['square', 3], ['park', 3], ['hall', 2], ['works', 2]], l: [['car', 5], ['barrier', 2], ['pallets', 1], ['crates', 2], ['barrels', 1], ['bags', 1], ['skip', 1]], boss: ['Old Colossus', 'The Bell Breaker'] },
+  docks: { name: 'Harbour quarter', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], ground: ['concrete', '#9a9a94'], blocks: [['road', 3], ['stacks', 5], ['hall', 3], ['works', 3]], l: [['container', 3], ['crates', 4], ['pallets', 2], ['fork', 2], ['reel', 1], ['barrels', 2], ['bags', 1]], boss: ['The Quay Tyrant', 'Old Colossus'] },
+  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], ground: ['concrete', '#83868a'], blocks: [['road', 4], ['garage', 3], ['square', 3], ['hall', 3], ['works', 1]], l: [['car', 6], ['cars', 1], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
 }
 
 export function street(r, q, kind) {
@@ -45,7 +45,7 @@ export function street(r, q, kind) {
   for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) if (!used.has(i + j * GRID)) { const [m, c] = pick(q, P.walls), h = between(q, 8, 13); b.look(at(i) - S / 2, -.4, at(j) - S / 2, at(i) + S / 2, h, at(j) + S / 2, m, c) }
   for (const s of [-1, 1]) for (let i = -2; i <= 2; i++) for (const t of [0, 1]) { const d = (GRID / 2) * S + 5 + between(q, 0, 4), u = i * S + between(q, -3, 3), h = between(q, 7, 17), [m, c] = pick(q, P.walls), e = [u - 7, d - 4, u + 7, d + 4].map(v => v); t ? b.look(...(s > 0 ? [e[0], -.4, e[1], e[2], h, e[3]] : [e[0], -.4, -e[3], e[2], h, -e[1]]), m, c) : b.look(...(s > 0 ? [e[1], -.4, e[0], e[3], h, e[2]] : [-e[3], -.4, e[0], -e[1], h, e[2]]), m, c) }
   const L = GRID * S / 2 + 1
-  return { b, ...k.parts, plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 90, middle: { name: 'City', x: 6, z: 6 }, warn: 'This block is lost: go on!', foes: ['welder', 'spitter', 'hulk', 'boss'], boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 90, middle: { name: 'City', x: 6, z: 6 }, warn: 'This block is lost: go on!', foes: ['hound', 'raptor', 'hulk', 'boss'], cast: { army: .5, pests: ['rats'], boss: 'rex' }, boss: pick(r, P.boss) }
 }
 
 // What makes a wall the front of a house, and only that. Which house has what comes

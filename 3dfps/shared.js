@@ -26,19 +26,19 @@ export function dice(seed) {
 export const STEP = 1 / 60
 export const MOST = 12
 export const MODES = {
-  tdm: { name: 'Team deathmatch', short: 'TDM', teams: true, kills: true, goals: [20, 40, 60, 100], goal: 40, unit: 'kills', about: 'Two teams, each from its own end. The first one to the kills wins.' },
-  ffa: { name: 'Free for all', short: 'FFA', teams: false, kills: true, goals: [10, 20, 30, 50], goal: 20, unit: 'kills', about: 'Everyone for themselves. First to the kills wins.' },
-  hold: { name: 'Hold the middle', short: 'Hold', teams: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'A point for every second that only your team is in the middle. Kills help, but do not count.' },
-  point: { name: 'Domination', short: 'Points', teams: true, points: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'Three places. Stand at one to make it yours: each gives your team points as long as you have it.' },
-  tags: { name: 'Kill confirmed', short: 'Tags', teams: true, goals: [15, 30, 50], goal: 30, unit: 'tags', about: 'Who falls leaves a tag. Pick up those of the others for a point, and your own so that they get none.' },
-  hill: { name: 'Hardpoint', short: 'Hill', teams: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'One place at a time: a point for every second that only your team is in it. After 45 seconds it is somewhere else.' },
-  flag: { name: 'Capture the flag', short: 'Flag', teams: true, goals: [3, 5, 7], goal: 3, unit: 'flags', about: 'Take the flag of the others and bring it to your own, which has to be at home.' },
-  bomb: { name: 'Search and destroy', short: 'Bomb', teams: true, rounds: true, freeze: true, wait: 4, time: 105, goals: [3, 5, 7], goal: 5, unit: 'rounds', about: 'One life. One side sets a bomb at A or B, the other one stops it. Then the sides change.' },
-  last: { name: 'Last stand', short: 'Stand', teams: true, rounds: true, freeze: true, wait: 4, time: 100, goals: [3, 5, 7], goal: 5, unit: 'rounds', about: 'Two teams, and one life in each round. The side that is left wins it.' },
-  quarantine: { name: 'Quarantine', short: 'Virus', teams: true, single: true, rounds: true, wait: 10, time: 120, goals: [4, 7, 10], goal: 7, unit: 'rounds', about: 'One of you is infected, and whoever they get is too. Hold out until the time is up. They heal when they stand still.' },
-  one: { name: 'One in the chamber', short: 'One', teams: false, bare: true, goals: [3, 5, 7], goal: 5, unit: 'lives', asks: 'Lives', about: 'One bullet and a knife. Every hit kills, and a kill gives the bullet back. The last one with a life left wins.' },
-  race: { name: 'Gun race', short: 'Race', bare: true, teams: false, goals: [], goal: 0, unit: 'guns', about: 'Every kill gives the next gun. The one who wins with the last one, the knife, wins it all.' },
-  horde: { name: 'Survival', short: 'Survival', teams: true, horde: true, goals: [10, 15, 20], goal: 10, unit: 'rounds', about: 'Together against the dead. Every round there are more of them, every fifth one brings something worse, and the place opens up as you go.' }
+  tdm: { name: 'Crew War', short: 'Crews', teams: true, kills: true, goals: [20, 40, 60, 100], goal: 40, unit: 'kills', about: 'Team deathmatch: two teams, each from its own end. The first one to the kills wins.' },
+  ffa: { name: 'Every Hand', short: 'Solo', teams: false, kills: true, goals: [10, 20, 30, 50], goal: 20, unit: 'kills', about: 'Free for all: everyone for themselves. First to the kills wins.' },
+  hold: { name: 'Core Hold', short: 'Hold', teams: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'A point for every second that only your team is in the middle. Kills help, but do not count.' },
+  point: { name: 'Three Valves', short: 'Valves', teams: true, points: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'Three places. Stand at one to make it yours: each gives your team points as long as you have it.' },
+  tags: { name: 'Tag Haul', short: 'Tags', teams: true, goals: [15, 30, 50], goal: 30, unit: 'tags', about: 'Who falls leaves a tag. Pick up those of the others for a point, and your own so that they get none.' },
+  hill: { name: 'Moving Shift', short: 'Shift', teams: true, goals: [60, 100, 150], goal: 100, unit: 'points', about: 'One place at a time: a point for every second that only your team is in it. After 45 seconds it is somewhere else.' },
+  flag: { name: 'Flag Run', short: 'Flag', teams: true, goals: [3, 5, 7], goal: 3, unit: 'flags', about: 'Take the flag of the others and bring it to your own, which has to be at home.' },
+  bomb: { name: 'Blast Crew', short: 'Blast', teams: true, rounds: true, freeze: true, wait: 4, time: 105, goals: [3, 5, 7], goal: 5, unit: 'rounds', about: 'One life. One side sets a bomb at A or B, the other one stops it. Then the sides change.' },
+  last: { name: 'Last Crew', short: 'Crew', teams: true, rounds: true, freeze: true, wait: 4, time: 100, goals: [3, 5, 7], goal: 5, unit: 'rounds', about: 'Two teams, and one life in each round. The side that is left wins it.' },
+  quarantine: { name: 'Blight', short: 'Blight', teams: true, single: true, rounds: true, wait: 10, time: 120, goals: [4, 7, 10], goal: 7, unit: 'rounds', about: 'One of you is infected, and whoever they get is too. Hold out until the time is up. They heal when they stand still.' },
+  one: { name: 'Single Round', short: 'Single', teams: false, bare: true, goals: [3, 5, 7], goal: 5, unit: 'lives', asks: 'Lives', about: 'One bullet and a knife. Every hit kills, and a kill gives the bullet back. The last one with a life left wins.' },
+  race: { name: 'Rack Run', short: 'Rack', bare: true, teams: false, goals: [], goal: 0, unit: 'guns', about: 'Every kill gives the next gun. The one who wins with the last one, the knife, wins it all.' },
+  horde: { name: 'Night Shift', short: 'Night', teams: true, horde: true, goals: [10, 15, 20], goal: 10, unit: 'rounds', about: 'Together against what comes at night: soldiers that fell, and what lives where you are. Every round there are more of them, every fifth one brings something worse, and the place opens up as you go.' }
 }
 // Whether it is a side that wins, not one person.
 export const sided = r => r.teams && !r.single

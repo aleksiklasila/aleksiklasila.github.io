@@ -19,17 +19,17 @@ import { ways, trial } from './trial.js'
 export const SITES = {
   // stand: how much more the infected of a Quarantine stand, where they are shot at
   // from afar.
-  yard: { name: 'Yard', stand: .58, size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
-  rig: { name: 'Oil rig', stand: .9, size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
-  bridge: { name: 'Bridge', size: 'Large', make: bridge, stand: 1.5, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
-  dune: { name: 'Desert town', size: 'Medium', make: dune, stand: 1.2, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
-  missile: { name: 'Missile base', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
+  yard: { name: 'Rustyard', stand: .58, size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
+  rig: { name: 'Derrick Nine', stand: .9, size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
+  bridge: { name: 'Longspan', size: 'Large', make: bridge, stand: 1.5, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
+  dune: { name: 'Claytown', size: 'Medium', make: dune, stand: 1.2, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
+  missile: { name: 'Silo Wood', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
   // For a survival, see horde.js: these have stages.
-  house: { name: 'Shelter', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
-  street: { name: 'City', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
-  tunnel: { name: 'Tunnels', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Hall after hall under the ground, and a lift into something older' },
-  cube: { name: 'Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'Twenty rooms, each with something of its own. Behind the last one is the outer wall' },
-  ferry: { name: 'Sinking ship', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
+  house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
+  street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
+  tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Hall after hall under the ground, and a lift into something older' },
+  cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'Twenty rooms, each with something of its own. Behind the last one is the outer wall' },
+  ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
 }
 // The places that a mode is played at.
 export const sitesFor = mode => Object.keys(SITES).filter(k => !!SITES[k].horde === (mode === 'horde'))

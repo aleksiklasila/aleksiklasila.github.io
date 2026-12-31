@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Horde, advice, gives } from '../horde.js'
 import { Buddy } from '../buddy.js'
-import { ZEDS, summon } from '../zeds.js'
+import { ZEDS, ballsOf, giant, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
 import { Mirror, welcome, state, told } from '../sync.js'
 import { WEAPONS } from '../weapons.js'
@@ -61,12 +61,27 @@ test('more people have more to do, but each of them less than alone', () => {
   assert.ok(b / 2 < a && d / 4 < b / 2)
 })
 
-test('a mask stops bullets, a hulk has to be shot in the head', () => {
+test('armour and shells stop bullets, but not at the head', () => {
   const g = game('cube')
-  const p = g.people[0], took = (kind, head) => { const z = summon(g, kind, free(g, p)), was = z.hp, w = WEAPONS.mako, at = z.y + (head ? 1.72 : 1.1) * z.size, o = [z.x, at, z.z + 1.2]; g.shoot(p, w, o, [[0, 0, -1]]); const d = was - z.hp; g.remove(z); return d }
+  const p = g.people[0], took = (kind, head) => { const z = summon(g, kind, free(g, p)), was = z.hp, w = WEAPONS.mako, l = ballsOf(z), at = l ? l.find(b => !!b[4] === head) : [0, head ? 1.72 : 1.1, 0], c = Math.cos(z.yaw), s = Math.sin(z.yaw), o = [z.x + at[2] * s * z.size - s * 1.2, z.y + at[1] * z.size, z.z + at[2] * c * z.size - c * 1.2]; g.shoot(p, w, o, [[s, 0, c]]); const d = was - z.hp; g.remove(z); return d }
   assert.ok(took('walker', true) > took('walker', false))
-  assert.ok(took('welder', true) < took('welder', false) / 3)
+  assert.ok(took('crab', true) > took('crab', false) * 3)
+  assert.ok(took('raptor', true) > took('raptor', false))
   assert.ok(took('hulk', true) > took('hulk', false) * 3)
+})
+
+test('a brood leaves small ones, and these can be shot', () => {
+  const g = game('tunnel'), p = g.people[0], z = summon(g, 'brood', free(g, p))
+  g.rests = 99
+  g.fall(z, p, 'mako', false)
+  g.step(STILL)
+  const l = g.soldiers.filter(q => q.zed === 'crawler' && q.alive)
+  assert.ok(l.length > 2)
+  for (const q of l) { g.hurt(q, 999, p, 'mako', false); assert.ok(!q.alive) }
+})
+
+test('each place has its own crowd, that is made of kinds there are', () => {
+  for (const site of sitesFor('horde')) { const { cast, foes } = prepare(site, seeds(site)[0]); for (const k of [...cast.pests, ...foes]) assert.ok(ZEDS[k], k); assert.ok(giant(cast.boss).look >= 0) }
 })
 
 test('who falls is back in the next round, and nobody can get them up before', () => {

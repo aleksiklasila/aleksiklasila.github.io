@@ -13,6 +13,8 @@ import { Soldier, muster } from './soldier.js'
 import { BONES } from './body.js'
 import { Marks } from './marks.js'
 import { Undead, ready, infected } from './undead.js'
+import { Beast, beast, breed } from './beasts.js'
+import { formOf } from './zeds.js'
 import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
@@ -209,7 +211,7 @@ export class View {
     this.sheet.visible = !map.inside
     this.gated = (map.gates || []).map(g => ({ g, on: shut(g, 1, 99), list: group.children.filter(m => m.userData.gate === g.id) }))
     for (const o of this.gated) this.swing(o)
-    if (map.foes) ready(map)
+    if (map.foes) { ready(map); breed([...map.cast.pests, ...map.foes, ...map.foes.includes('brood') ? ['crawler'] : [], map.cast.boss]) }
     if (first) await this.warm()
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
     if (!mine) return
@@ -556,7 +558,7 @@ export class View {
     let s = this.people.get(p.id)
     if (s && s.team === p.team && s.look === p.look && s.zed === p.zed) return s
     if (s) this.drop(s)
-    s = p.zed ? new Undead(p, this.cloth(), this.map.site) : new Soldier(p, this.cloth())
+    s = p.zed && beast(formOf(p.zed, p.look)) ? new Beast(p, this.cloth()) : p.zed ? new Undead(p, this.cloth(), this.map.site) : new Soldier(p, this.cloth())
     Object.assign(s, { team: p.team, look: p.look, zed: p.zed, gone: 0 })
     this.scene.add(s.body)
     if (f.rules.teams && !p.zed) {

@@ -36,7 +36,7 @@ export function cube(r, q, kind) {
     if (what !== 'dark') b.lamp(x, H - .02, z, 2.6); else b.lamp(x, H - .02, z, .45)
   })
   const L = GRID * S / 2 + 1
-  return { b, ...k.parts, plan: {}, sea: -30, drowned: -5, long: L, wide: L, levels: [0], least: 75, much: .7, inside: true, middle: { name: 'Cube', x: 6, z: 6 }, warn: 'The room is shut: go on!', foes: shuffle(r, ['welder', 'hulk', 'bloater']).concat('boss').sort((a, c) => (c === 'welder') - (a === 'welder') || (a === 'boss') - (c === 'boss')), boss: pick(r, ['The Architect', 'Number Zero']) }
+  return { b, ...k.parts, plan: {}, sea: -30, drowned: -5, long: L, wide: L, levels: [0], least: 75, much: .7, inside: true, middle: { name: 'Cube', x: 6, z: 6 }, warn: 'The room is shut: go on!', foes: shuffle(r, ['spider', 'hulk', 'spitter']).concat('boss').sort((a, c) => (c === 'spider') - (a === 'spider') || (a === 'boss') - (c === 'boss')), cast: { army: .15, pests: ['crawler', 'raptor'], boss: 'boss', mix: { crawler: .2, raptor: .1 } }, boss: pick(r, ['The First Subject', 'Number Zero']) }
 }
 
 // One wall, with a hatch in it. way: to the next room, hatch: they come out

@@ -20,6 +20,7 @@ const REST = [JOINT.hips, JOINT.chest, JOINT.head, ...['thigh', 'knee', 'foot', 
 export function follows(x, y, z, { tag }) {
   const i = x > 0 ? 1 : 0, u = Math.abs(x)
   if (tag === 'head') return [HEAD, HEAD, 0]
+  if (tag === 'neck') return [CHEST, HEAD, ease(1.47, 1.56, y)]
   if (tag === 'arm') return y > 1.25 ? [CHEST, ARM + i, ease(.13, .2, u)] : [ARM + i, FORE + i, ease(1.18, 1.09, y)]
   if (tag === 'foot') return [SHIN + i, FOOT + i, ease(.17, .08, y)]
   if (tag === 'leg' && y < .66) return y < .3 ? [SHIN + i, FOOT + i, ease(.14, .07, y)] : [THIGH + i, SHIN + i, ease(.56, .42, y)]

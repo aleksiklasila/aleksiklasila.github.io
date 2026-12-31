@@ -10,17 +10,31 @@ import { VAULT, LEAP, LIFT } from './nav.js'
 // know when one aims at it. does: what else it can do.
 export const ZEDS = {
   walker: { name: 'Walker', hp: 58, up: 4.6, pace: [.34, .7], claw: 13, body: 1, head: 1, size: 1 },
-  runner: { name: 'Runner', hp: 42, up: 3, pace: [.92, 1.05], claw: 10, body: 1, head: 1, size: .95 },
-  welder: { name: 'Welder', tell: 'its mask stops bullets', hp: 80, up: 4, pace: [.88, 1], claw: 15, body: 1, head: .06, size: 1 },
+  gasser: { name: 'Gas trooper', tell: 'it throws from far away', hp: 105, up: 5, pace: [.5, .65], claw: 12, body: 1, head: 1, size: 1.02, does: ['spit'], every: 4.5 },
   hulk: { name: 'Hulk', tell: 'aim for the head', hp: 320, up: 14, pace: [.5, .6], claw: 34, body: .32, head: 1.15, size: 1.24, slow: 1.35 },
-  bloater: { name: 'Bloater', tell: 'keep away when it bursts', hp: 190, up: 8, pace: [.48, .6], claw: 14, body: 1, head: .8, size: 1.12, bursts: { dmg: 62, radius: 4 } },
-  spitter: { name: 'Spitter', tell: 'it spits from far away', hp: 105, up: 5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: 1.02, does: ['spit'], every: 4.5 },
+  // Animals, see beasts.js. high: up to where one can hit them. balls: where, as
+  // [x, y, z, how large, is it the head], the head at -z.
+  rats: { name: 'Rat swarm', tell: 'one shot does not get them all', hp: 40, up: 2.8, pace: [.86, 1], claw: 8, body: 1, head: 1, size: 1, high: .42, balls: [[0, .16, 0, .34], [0, .15, .42, .27], [0, .15, -.36, .24]] },
+  hound: { name: 'Hound', hp: 46, up: 3.2, pace: [1, 1.12], claw: 10, body: 1, head: 1, size: 1.08, does: ['pounce'], every: 5, high: 1, balls: [[0, .64, .26, .19], [0, .66, -.14, .22], [0, .86, -.55, .15, 1], [0, .3, 0, .22]] },
+  crawler: { name: 'Crawler', hp: 20, up: 1.2, pace: [.74, .9], claw: 6, body: 1, head: 1, size: .62, slow: 1.2, high: .8, balls: [[0, .42, -.12, .27, 1], [0, .5, .36, .28]] },
+  spider: { name: 'Cave spider', tell: 'it jumps', hp: 86, up: 4, pace: [.84, .96], claw: 14, body: 1, head: 1, size: 1.12, does: ['pounce'], every: 4, high: .85, balls: [[0, .42, -.12, .25, 1], [0, .5, .4, .29]] },
+  brood: { name: 'Brood spider', tell: 'there is more in it', hp: 180, up: 7, pace: [.46, .56], claw: 15, body: 1, head: .8, size: 1.3, litter: 'crawler', high: 1, balls: [[0, .42, -.14, .24, 1], [0, .58, .5, .42]] },
+  raptor: { name: 'Raptor', tell: 'it jumps', hp: 88, up: 4.2, pace: [1, 1.12], claw: 16, body: 1, head: 1, size: 1.02, does: ['pounce'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.74, .16, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
+  spitter: { name: 'Spitter', tell: 'it spits from far away', hp: 105, up: 5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: .98, does: ['spit'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.72, .17, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
+  crab: { name: 'Shell crab', tell: 'its shell stops bullets, not its eyes', hp: 150, up: 7, pace: [.6, .72], claw: 20, body: .34, head: 1.3, size: 1.25, slow: 1.2, high: .75, balls: [[0, .44, .03, .33], [0, .62, -.24, .15, 1]] },
   // Those of a quarantine: people play them, see rounds.js.
   sick: { name: 'Infected', hp: 520, size: 1, body: 1, head: 1 },
   host: { name: 'The first infected', hp: 1500, size: 1.08, body: 1, head: 1 },
-  // The one at the end. Every map has its own name for it.
+  // The one at the end. Every map has its own, with its own name: see GIANTS.
   boss: { name: 'The Red One', hp: 2600, up: 60, pace: [.72, .8], claw: 40, body: .8, head: .9, size: 1.38, slow: 1.2, does: ['charge', 'call', 'spit'], every: 5, boss: true }
 }
+// What the one at the end is made of, and how large. Its place in this list is what
+// guests are told, as its look.
+const GIANTS = [['boss', 1.38], ['rex', 1.62, 1.72, [[0, .96, .12, .29], [0, 1, -.3, .28], [0, 1.44, -.82, .24, 1], [0, .5, .02, .24], [0, .98, .6, .16]]], ['queen', 1.75, 1, ZEDS.brood.balls], ['king', 1.8, .75, [[0, .44, .03, .35], [0, .63, -.24, .16, 1]]]]
+export const giant = form => { const look = GIANTS.findIndex(g => g[0] === form); return { look, size: GIANTS[look][1] } }
+export const formOf = (zed, look) => zed === 'boss' ? GIANTS[look]?.[0] || 'boss' : zed
+export const ballsOf = p => p.zed === 'boss' ? GIANTS[p.look]?.[3] : ZEDS[p.zed]?.balls
+export const highOf = p => (p.zed === 'boss' ? GIANTS[p.look]?.[2] : ZEDS[p.zed]?.high) || 0
 const REACH = 1.45, HIT = .38, AGAIN = 1
 
 // Puts one into the match. where: { at }, more: what differs from its kind.
@@ -29,6 +43,7 @@ export function summon(g, kind, [x, y, z], { round = 1, hard = 1, many = 1, ...m
   g.place(p, x, y, z, g.dice() * 6.28)
   Object.assign(p, { life: 1, safe: 0, hp: Math.round((k.hp + k.up * round) * hard * (k.boss ? .55 + .45 * many : 1)), pace: (k.pace[0] + g.dice() * (k.pace[1] - k.pace[0])) * (kind === 'walker' ? 1 + round * .012 : 1), claws: k.claw * (.75 + .25 * hard) })
   p.most = p.hp
+  p.high = highOf(p)
   p.brain = new Dead(p, g.map.nav)
   g.say({ e: 'spawn', p: p.id, x, y, z, yaw: p.yaw, life: 1, rank: 0 })
   return p
@@ -154,14 +169,16 @@ export class Dead {
   // Gives how much faster it is for it.
   tricks(g, q, d) {
     const { p, k } = this, sees = () => g.world.sees(p.x, p.y + 1.6 * p.size, p.z, q.x, q.y + 1.2, q.z)
-    if (this.roar > 0) { this.roar -= STEP; if (this.roar <= 0) this.rush = 1.3; return .1 }
-    if (this.rush > 0) { this.rush -= STEP; return 2.7 }
+    if (this.roar > 0) { this.roar -= STEP; if (this.roar <= 0) { this.rush = this.hops ? .55 : 1.3; if (this.hops && p.ground) { p.vy = 4.4; p.ground = false } } return .1 }
+    if (this.rush > 0) { this.rush -= STEP; return this.hops ? 2.1 : 2.7 }
     if ((this.cool -= STEP) > 0) return 1
-    const l = k.does.filter(t => t === 'charge' ? d > 4 && d < 15 && this.straight : t === 'spit' ? d > 5 && d < 24 && sees() : g.called !== undefined && g.calls())
+    const l = k.does.filter(t => t === 'pounce' ? d > 2.6 && d < 7 && this.straight && p.ground : t === 'charge' ? d > 4 && d < 15 && this.straight : t === 'spit' ? d > 5 && d < 24 && sees() : g.called !== undefined && g.calls())
     if (!l.length) { this.cool = .5; return 1 }
     this.cool = k.every * (.8 + g.dice() * .5)
     const t = l[g.dice() * l.length | 0]
-    if (t === 'charge') { this.roar = .75; g.say({ e: 'roar', p: p.id }) }
+    this.hops = t === 'pounce'
+    if (t === 'pounce') { this.roar = .34; g.say({ e: 'roar', p: p.id }) }
+    else if (t === 'charge') { this.roar = .75; g.say({ e: 'roar', p: p.id }) }
     else if (t === 'call') { g.called = 4; g.say({ e: 'roar', p: p.id }) }
     else {
       const y = p.y + 1.55 * p.size, v = 13, s = d / v, n = g.toss(p, [p.x, y, p.z], [(q.x - p.x) / s, (q.y + .4 - y) / s + 7.5 * s, (q.z - p.z) / s], 1)

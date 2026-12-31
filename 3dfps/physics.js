@@ -84,7 +84,9 @@ export class World {
 
 const RUN = 5.2, SLIDE = 9, SLIDES = .7, REACH = 1.5, SPRINT = 1.42, CROUCH = .5, AIM = .55, GRAVITY = 19, JUMP = 6.4, CLIMB = 3.6
 
-export const tall = p => TALL - (TALL - LOW) * p.low
+const upright = p => TALL - (TALL - LOW) * p.low
+// How high one can be hit: animals have a height of their own, see zeds.js.
+export const tall = p => p.high || upright(p)
 export const eye = p => 1.62 - .56 * p.low
 
 function side(world, p, axis, by, h) {
@@ -121,7 +123,7 @@ export function walk(world, p, want, dt, pace = 1) {
   p.running = !!want.sprint && wz > .55 && !want.low && !want.aim && len > .7
   const was = p.low
   p.low = want.low ? Math.min(1, p.low + dt * 7) : Math.max(0, p.low - dt * 7)
-  if (p.low < was && !world.free(p.x, p.y, p.z, tall(p))) p.low = was
+  if (p.low < was && !world.free(p.x, p.y, p.z, upright(p))) p.low = was
   // Down while running: a slide, that goes on by itself for a moment.
   p.slid = Math.max(0, (p.slid || 0) - dt)
   if (want.low && !p.wasLow && p.ran && p.ground && p.slid <= 0) {
@@ -166,7 +168,7 @@ export function walk(world, p, want, dt, pace = 1) {
     }
   } else p.pulls = 0
 
-  const h = tall(p)
+  const h = upright(p)
   if (p.vx) side(world, p, 'x', p.vx * dt, h)
   if (p.vz) side(world, p, 'z', p.vz * dt, h)
 

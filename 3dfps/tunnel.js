@@ -14,10 +14,10 @@ const LOOKS = {
   sewer: { m: 'brick', c: '#8a9079', floor: ['concrete', '#80836f'], roof: ['brick', '#6f7566'], hole: ['brick', '#5d6354'], l: [['pipes', 3], ['pump', 2], ['barrels', 2], ['block', 1], ['boiler', 1]], dress: sewer }
 }
 export const TUNNELS = {
-  mine: { name: 'Metro and old mine', from: 'metro', to: 'mine', boss: ['The Foreman', 'The Digger'] },
-  bunker: { name: 'Metro and bunker', from: 'metro', to: 'bunker', boss: ['The Colonel', 'The Engineer'] },
-  sewer: { name: 'Sewers and bunker', from: 'sewer', to: 'bunker', boss: ['The Drowned One', 'The Plumber'] },
-  deep: { name: 'Mine and sewers', from: 'mine', to: 'sewer', boss: ['The Foreman', 'The Mole'] }
+  mine: { name: 'Metro and old mine', from: 'metro', to: 'mine', boss: ['The Weaver', 'Shaft Mother'] },
+  bunker: { name: 'Metro and bunker', from: 'metro', to: 'bunker', boss: ['The Weaver', 'Mother of Eight'] },
+  sewer: { name: 'Sewers and bunker', from: 'sewer', to: 'bunker', boss: ['Drain Mother', 'The Weaver'] },
+  deep: { name: 'Mine and sewers', from: 'mine', to: 'sewer', boss: ['Shaft Mother', 'The Pale Weaver'] }
 }
 
 export function tunnel(r, q, kind) {
@@ -52,7 +52,7 @@ export function tunnel(r, q, kind) {
   })
   k.lift(...cabins, 1.5, { from: OPEN[LIFT], gate: b.gates.find(g => g.lift)?.id })
   const long = GRID * SX / 2 + 1, wide = GRID * SZ / 2 + 1
-  return { b, ...k.parts, plan: { up }, sea: -40, drowned: -30, long, wide, levels: up > 0 ? [0, up] : [up, 0], least: 70, much: .82, inside: true, middle: { name: 'Tunnels', x: 6, z: 6 }, warn: 'It falls in: go on!', foes: ['hulk', 'welder', pick(r, ['bloater', 'spitter']), 'boss'], boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: { up }, sea: -40, drowned: -30, long, wide, levels: up > 0 ? [0, up] : [up, 0], least: 70, much: .82, inside: true, middle: { name: 'Tunnels', x: 6, z: 6 }, warn: 'It falls in: go on!', foes: ['spider', 'spitter', pick(r, ['brood', 'brood']), 'boss'], cast: { army: .2, pests: ['rats', 'crawler'], boss: 'queen', mix: { rats: .26, spider: .17 } }, boss: pick(r, P.boss) }
 
   // From a hall to the edge of its square, where the next one begins.
   function passage(k, f, x, z, y, u, w, d, look) {

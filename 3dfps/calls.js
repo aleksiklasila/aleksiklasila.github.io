@@ -1,6 +1,6 @@
 // What a survival says and sounds like: the texts and noises for all that only
 // it has. main.js hands over what happened, with who sits at this screen.
-import { ZEDS } from './zeds.js'
+import { ZEDS, formOf } from './zeds.js'
 import { caught } from './brief.js'
 import { GRACE } from './stage.js'
 
@@ -24,7 +24,7 @@ export function called(g, e, { all, play, own }) {
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200); s.hud.call('Round over', lift ? 'The lift works now' : opens ? 'The way on is open' : 'All bullets are back'); if (lost) s.hud.news(`This part is lost in ${GRACE} seconds: go on`, 5200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
   else if (e.e === 'claw') play('claw', .8, p)
-  else if (e.e === 'roar') play('roar', 1.5, p)
+  else if (e.e === 'roar') play(ZEDS[p?.zed]?.boss ? 'roar' : VOICE[p?.zed] || 'roar', 1.5, p)
   else if (e.e === 'spit') play('spit', 1, p)
   else if (e.e === 'boom' && e.acid) play('burst', 1.3, e)
   else if (e.e === 'took' && e.what) all((s, me) => { if (me === p) { play('take'); s.hud.news({ heal: 'Health', few: 'Bullets for this gun', all: 'All bullets and grenades' }[e.what], 1200) } })
@@ -39,12 +39,13 @@ export function called(g, e, { all, play, own }) {
   } else return false
   return true
 }
+const VOICE = { rats: 'squeak', hound: 'growl', crawler: 'click', spider: 'click', brood: 'click', crab: 'click', raptor: 'shriek', spitter: 'hiss' }
 // Now and then one of them is heard.
 let next = 0
 export function moans(g, ears, play) {
   if (g.time < next && next - g.time < 3) return
   next = g.time + .35 + Math.random() * .8
   const l = g.soldiers.filter(p => p.zed && p.alive && ears.some(e => Math.hypot(p.x - e.x, p.z - e.z) < 22))
-  if (l.length) { const p = l[Math.random() * l.length | 0]; play(p.zed === 'runner' || p.zed === 'welder' ? 'shriek' : 'groan', p.size > 1.2 ? 1.2 : .7, p) }
+  if (l.length) { const p = l[Math.random() * l.length | 0]; play(VOICE[p.zed === 'boss' ? { rex: 'raptor', queen: 'spider', king: 'crab' }[formOf(p.zed, p.look)] || 'hulk' : p.zed] || 'groan', p.size > 1.2 ? 1.2 : .7, p) }
 }
 export const ended = (g, team) => g.over.team === team ? ['You made it', `All ${g.goal} rounds`] : [`Overrun in round ${g.round}`, '']

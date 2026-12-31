@@ -2,6 +2,7 @@
 import { build } from './forge.js'
 import './soldier.js'
 import './undead.js'
+import './beasts.js'
 import './arms.js'
 
 self.onmessage = ({ data: { id, name, args } }) => {

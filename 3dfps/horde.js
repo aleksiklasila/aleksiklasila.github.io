@@ -4,7 +4,7 @@
 import { Game } from './sim.js'
 import { settle } from './maps.js'
 import { Stage, move, has } from './stage.js'
-import { ZEDS, summon } from './zeds.js'
+import { ZEDS, summon, giant } from './zeds.js'
 import { WEAPONS, NADE } from './weapons.js'
 import { STEP } from './shared.js'
 
@@ -16,8 +16,9 @@ const SAFE = 2.5
 // room has less of them: map.much.
 const HARD = [[.6, .65, 60], [.68, .72, 45], [.72, .74, 35]]
 const hardOf = goal => HARD[goal > 15 ? 2 : goal > 10 ? 1 : 0]
-// Which kinds come how often, from the round on in which they were first there.
-const MIX = { runner: .2, welder: .16, hulk: .07, bloater: .1, spitter: .11 }
+// Which kinds come how often, from the round on in which they were first there. A
+// map may say otherwise, see cast in maps.js.
+const MIX = { rats: .24, crawler: .2, hound: .2, spider: .22, raptor: .2, crab: .16, hulk: .07, brood: .1, spitter: .12, gasser: .12 }
 
 export class Horde extends Game {
   constructor(o) {
@@ -100,6 +101,7 @@ export class Horde extends Game {
       if (!p.zed) { this.keeps(p); continue }
       if (p.alive) { p.brain.step(this); if (p.y < this.map.drowned) this.fall(p, p, 'sea', false); else if (p.brain.lost > 7) this.again(p); else if (this.map.traps && this.time > (p.burnt || 0) && stage.peril(p) === 'hot') { p.burnt = this.time + .5; this.hurt(p, 45, p, 'heat', false) } } else if ((p.gone = (p.gone || 0) + STEP) > 3) this.leaves = true
     }
+    if (this.litter) { this.litter.forEach(([z, x, y, zz], i) => { const p = summon(this, z, [x, y + .1, zz], { round: this.round, hard: this.hard[0], many: this.many }); p.vx = Math.cos(i * 1.7) * 3; p.vz = Math.sin(i * 1.7) * 3 }); this.litter = null }
     if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 3)) this.remove(p) }
     if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
   }
@@ -118,15 +120,15 @@ export class Horde extends Game {
     const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = this.hard, boss = n % 5 === 0
     let k = Math.round((7 + n * 1.3) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
     // The last round is always that of the red one.
-    const foe = n >= this.goal ? 'boss' : this.map.foes[n / 5 - 1], order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss')
+    const foe = n >= this.goal ? 'boss' : this.map.foes[n / 5 - 1], order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss'), { cast } = this.map
     this.queue = []
     while (k--) {
       let kind = 'walker', v = this.dice()
-      for (const z of [...n > 2 ? ['runner'] : [], ...known]) if ((v -= MIX[z] * (.55 + n * .02)) < 0) { kind = z; break }
+      for (const z of [...n > 1 ? cast.pests.slice(0, n > 3 ? 2 : 1) : [], ...known]) if ((v -= (cast.mix?.[z] ?? MIX[z]) * (.6 + n * .025)) < 0) { kind = z; break }
       this.queue.push(kind)
     }
     if (boss) {
-      const z = foe, l = z === 'boss' ? 1 : Math.round((z === 'hulk' ? 1 : 2) + many * (z === 'hulk' ? .5 : 1) + n / 12)
+      const z = foe, big = z === 'hulk' || z === 'brood', l = z === 'boss' ? 1 : Math.round((big ? 1 : 2) + many * (big ? .5 : 1) + n / 12)
       this.queue.splice(1, 0, ...Array(l).fill(z))
     }
     this.many = many
@@ -140,7 +142,7 @@ export class Horde extends Game {
     if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (2 + this.many * 4 + this.round * .4) * (this.map.much || 1))) return
     const at = this.hole()
     this.late = Math.max(.7, 2 - this.round * .06) / (.4 + .45 * this.many) / (this.map.much || 1) * (.6 + this.dice() * .8)
-    if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: this.hard[0], many: this.many, ...more }), at) }
+    if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss, ...giant(this.map.cast.boss) } : z === 'walker' ? { look: (this.dice() < this.map.cast.army ? 0 : 2) + (this.dice() * 2 | 0) } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: this.hard[0], many: this.many, ...more }), at) }
   }
   enter(p, h) { if (h.to) p.brain.leap({ over: h.over, b: h.to, time: h.time }, h.v) }
   // Where the next one comes from: near someone, but not in front of the eyes.
@@ -201,6 +203,8 @@ export class Horde extends Game {
       const b = ZEDS[p.zed].bursts
       if (b) this.boom({ id: 0, by: p.id, x: p.x, y: p.y + .8, z: p.z, ...b })
       this.drops(p, by)
+      const small = ZEDS[p.zed].litter
+      if (small) this.litter = [...this.litter || [], ...Array(this.many > 1 ? 4 : 3).fill([small, p.x, p.y, p.z])]
     } else { p.deaths++; p.back = Infinity }
     this.say({ e: 'kill', p: p.id, by: by.id, w, head, row: by.row, multi: by.multi, list: this.tally(), score: this.score.slice(), up: 0 })
     if (p.zed || this.people.some(q => q.alive || q.away)) return
@@ -208,7 +212,7 @@ export class Horde extends Game {
     this.finish()
   }
   drops(p, by) {
-    const big = ZEDS[p.zed].boss || p.zed === 'hulk' || p.zed === 'bloater', y = this.world.under(p.x, p.y, p.z, .4)
+    const big = ZEDS[p.zed].boss || p.zed === 'hulk' || p.zed === 'brood', y = this.world.under(p.x, p.y, p.z, .4)
     if (y < this.map.drowned + 1) return
     // Whoever has little left finds a little more.
     const l = this.soldiers.filter(q => q.alive && !q.zed), dry = l.reduce((m, q) => { const g = q.guns[0], w = WEAPONS[g?.key]; return w ? Math.min(m, (g.mag + g.spare) / (w.mag + w.spare)) : m }, 1), hurt = l.some(q => q.hp < 45)

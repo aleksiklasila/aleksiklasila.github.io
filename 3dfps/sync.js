@@ -3,6 +3,7 @@
 // answer, and see the others a tenth of a second late, so that they move evenly.
 // With every shot goes the time of the picture that it was aimed at, and the
 // host looks where the others were then.
+import { highOf } from './zeds.js'
 import { Field, sheet, refill, RESPAWN } from './sim.js'
 import { WEAPONS, NADE, PRIMARY, SIDE, RACE, given } from './weapons.js'
 import { MODES, STEP, clamp, turn, ahead } from './shared.js'
@@ -135,7 +136,7 @@ export class Mirror extends Field {
     const p = this.soldier(s.id, { name: String(s.name).slice(0, 16), bot: s.bot, zed: s.zed, size: s.size, team: s.team, kit: kitOf(s.kit), look: s.look })
     this.soldiers.push(p)
     p.turned = !!s.turned; if (s.most) p.most = s.most
-    if (s.zed) { this.arm(p); return p }
+    if (s.zed) { p.high = highOf(p); this.arm(p); return p }
     p.guns = given(this.arms, p.kit).map(key => ({ key, mag: WEAPONS[key].mag, spare: WEAPONS[key].spare }))
     return p
   }

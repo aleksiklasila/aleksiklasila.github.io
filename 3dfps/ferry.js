@@ -7,9 +7,9 @@ import { cover, furnish } from './props.js'
 // When each deck opens. There are three below, one open one, and the roof.
 const OPEN = [0, 5, 9, 13, 17], Y = [-3 * H, -2 * H, -H, 0, H], Z = 6.2
 export const SHIPS = {
-  ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: ['engine', 'cars', 'cabins'], deck: 'planks', boss: ['The Captain', 'The Purser'] },
-  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Bosun', 'The Captain'] },
-  liner: { name: 'Old liner', hull: '#2c343a', ink: '#a03a2c', decks: ['engine', 'cabins', 'saloon'], deck: 'planks', boss: ['The Captain', 'The Bandleader'] }
+  ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: ['engine', 'cars', 'cabins'], deck: 'planks', boss: ['Old Pincer', 'The Bilge King'] },
+  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'] },
+  liner: { name: 'Old liner', hull: '#2c343a', ink: '#a03a2c', decks: ['engine', 'cabins', 'saloon'], deck: 'planks', boss: ['The Bilge King', 'The Ballroom King'] }
 }
 const INSIDE = {
   engine: { l: [['machine', 4], ['boiler', 3], ['pump', 3], ['barrels', 1], ['tank', 1]], wall: ['panel', '#7f8f8c'], floor: ['grate', '#9aa3a6'], rooms: 1 },
@@ -32,7 +32,7 @@ export function ferry(r, q, kind) {
     open(k, r, P, X, holes, side)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)
-  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: [[1, -13.4], [OPEN[1] + 1, Y[0] + 2.6], [OPEN[2] + 1, Y[1] + 2.6], [OPEN[3] + 1, Y[2] + 2.6], [OPEN[4] + 1, Y[3] + 1.9]], long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['welder', 'bloater', 'hulk', 'boss'], boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: [[1, -13.4], [OPEN[1] + 1, Y[0] + 2.6], [OPEN[2] + 1, Y[1] + 2.6], [OPEN[3] + 1, Y[2] + 2.6], [OPEN[4] + 1, Y[3] + 1.9]], long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['crab', 'spitter', 'hulk', 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
 }
 
 // What is left of a wall from a to c between its doors, for what is fixed to it.

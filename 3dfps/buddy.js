@@ -2,7 +2,7 @@
 // never stands in a corner if it can help it. Built on the hands and feet of
 // the usual one.
 import { Brain } from './bot.js'
-import { ZEDS } from './zeds.js'
+import { ZEDS, ballsOf } from './zeds.js'
 import { eye, tall } from './physics.js'
 import { clamp, turn, yawTo, RAD, STEP } from './shared.js'
 
@@ -19,8 +19,7 @@ export class Buddy extends Brain {
       const d = Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z)
       if (d < 14) this.near.push(q)
       if (d > this.s.sight) continue
-      let v = d * (q === this.foe ? .7 : 1) * (q.zed === 'hulk' || q.zed === 'boss' ? 1.35 : 1) - (q.zed === 'spitter' || q.zed === 'bloater' ? 3 : 0)
-      if (q.zed === 'bloater' && d < 4) v += 6
+      let v = d * (q === this.foe ? .7 : 1) * (q.zed === 'hulk' || q.zed === 'boss' ? 1.35 : 1) - (q.zed === 'spitter' || q.zed === 'gasser' ? 3 : 0)
       if (v < top && (g.world.sees(p.x, y, p.z, q.x, q.y + tall(q) * .75 * q.size, q.z))) { top = v; best = q }
     }
     if (best !== this.foe) { this.foe = best; this.seen = 0; const e = this.s.error * RAD; this.ex = (g.dice() - .5) * e * 2; this.ey = (g.dice() - .5) * e }
@@ -83,7 +82,7 @@ export class Buddy extends Brain {
       this.seen += STEP
       const calm = Math.exp(-STEP * s.settle * 1.6), dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz), e = s.error * RAD * .3
       this.ex = this.ex * calm + (g.dice() - .5) * e * .35; this.ey = this.ey * calm + (g.dice() - .5) * e * .25
-      const k = ZEDS[foe.zed], head = k.head * w.head > k.body * 1.25 && (k.body < .5 || s.head > .2 && d < 14), h = tall(foe) * foe.size, dy = foe.y + (head ? h - .17 * foe.size : h * .56) - (p.y + eye(p))
+      const k = ZEDS[foe.zed], head = k.head * w.head > k.body * 1.25 && (k.body < .5 || s.head > .2 && d < 14), h = tall(foe) * foe.size, aim = head && ballsOf(foe)?.find(b => b[4]), dy = foe.y + (aim ? aim[1] * foe.size : head ? h - .17 * foe.size : h * .56) - (p.y + eye(p))
       this.goYaw = yawTo(dx, dz) + this.ex; this.goPitch = Math.atan2(dy, d) + this.ey - p.ky * .9
       const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)), p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2((head ? .2 : .32) * foe.size, d)
       want.aim = !w.melee && d > 7 && w.pellets === 1
