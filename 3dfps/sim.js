@@ -60,9 +60,10 @@ export class Field {
   arm(p) {
     if (p.turned) { p.guns = [{ key: 'claws', mag: Infinity, spare: 0 }]; p.held = p.last = p.nades = p.load = p.wait = p.aim = p.up = p.kx = p.ky = 0; return }
     if (p.zed) { p.guns = []; return }
-    const keys = this.mode === 'race' ? (RACE[p.rank] === 'knife' ? ['knife'] : [RACE[p.rank], 'knife']) : given(this.arms, p.kit)
+    const keys = this.mode === 'race' ? (RACE[p.rank] === 'knife' ? ['knife'] : [RACE[p.rank], 'knife']) : this.mode === 'one' ? ['stub', 'knife'] : given(this.arms, p.kit)
     p.guns = keys.map(key => ({ key, mag: WEAPONS[key].mag, spare: WEAPONS[key].spare }))
-    p.nades = this.mode === 'race' || !ARMS[this.arms].nades ? 0 : NADE.count
+    if (this.mode === 'one') p.guns[0].mag = 1, p.guns[0].spare = 0
+    p.nades = this.rules.bare || !ARMS[this.arms].nades ? 0 : NADE.count
     p.held = 0
     p.last = 1
     p.load = p.wait = p.aim = p.heat = p.kx = p.ky = 0
@@ -239,7 +240,7 @@ export class Game extends Field {
     // As far as one gets well again without help.
     this.heals = 100
     // Crates in the middle, on the ground and on another way.
-    if (this.mode !== 'race') for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
+    if (!this.rules.bare) for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
   }
 
   inside(p) { const m = this.map.middle; return p.alive && Math.abs(p.x) < m.x && Math.abs(p.z) < m.z && p.y > (m.low ?? -1) && p.y < 9 }
@@ -465,7 +466,7 @@ export function refill(p, mode, big, arms) {
   for (const g of p.guns) { const w = WEAPONS[g.key]; if (!w.melee) g.spare = Math.min(w.spare, g.spare + w.mag * (big ? 9 : 2)) }
   if (mode !== 'race' && (ARMS[arms] || ARMS.all).nades) p.nades = Math.min(NADE.count, p.nades + (big ? 2 : 1))
 }
-export const ranking = g => g.soldiers.filter(p => !p.zed || p.turned).toSorted((a, b) => g.mode === 'race' && b.rank - a.rank || b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
+export const ranking = g => g.soldiers.filter(p => !p.zed || p.turned).toSorted((a, b) => g.mode === 'race' && b.rank - a.rank || g.mode === 'one' && a.deaths - b.deaths || b.frags - a.frags || a.deaths - b.deaths || a.id - b.id)
 // What the others have to know about someone once.
 export const sheet = p => ({ id: p.id, name: p.name, bot: p.bot, team: p.team, look: p.look, kit: p.kit, ...p.zed && { zed: p.zed, size: p.size }, ...p.turned && { turned: true, most: p.most } })
 export { MOST, KEPT, RESPAWN }

@@ -41,16 +41,17 @@ export class Nav {
       const end = this.walks(this.x[a], y, this.z[a], this.x[a] + di, this.z[a] + dj)
       for (const b of near) {
         const dy = this.y[b] - y
-        if (end !== null && Math.abs(end - this.y[b]) < .1) links[a].push([b, dy < -.8 ? FALL : WALK, len + Math.max(0, -dy - .8) * .8])
+        // Falling is straight down: not past an edge and in under a roof.
+        if (end !== null && Math.abs(end - this.y[b]) < .1 && (dy > -.8 || world.free(this.x[b], this.y[b], this.z[b], TALL - dy, .2))) links[a].push([b, dy < -.8 ? FALL : WALK, len + Math.max(0, -dy - .8) * .8])
         else if (dy > .3 && dy <= HOP && !(di && dj) && world.free(this.x[a], y, this.z[a], TALL + dy) && world.free(this.x[a] + di * .5, this.y[b], this.z[a] + dj * .5, TALL, .3)) links[a].push([b, LEAP, len + 2.5])
       }
     }
     // Who drops past a ladder would grab it: that way is for climbing.
-    const by = (x, z, l) => Math.abs(x - l.x) < 1 && Math.abs(z - l.z) < 1
+    const by = (x, z, l) => Math.abs(x - l.x) < 1.3 && Math.abs(z - l.z) < 1.3
     for (let a = 0; a < n; a++) if (links[a].some(k => k[1] === FALL)) links[a] = links[a].filter(([b, kind]) => kind !== FALL || !map.ladders.some(l => (by(this.x[b], this.z[b], l) || by(this.x[a], this.z[a], l)) && this.y[a] > l.y1 + .5 && this.y[b] < l.y2 - .5))
     for (const l of map.ladders) {
       const low = this.closest(l.x - l.dx * .6, l.y1, l.z - l.dz * .6, 1.3), high = this.closest(l.x + l.dx * 1.2, l.y2, l.z + l.dz * 1.2, 1.6)
-      if (low < 0 || high < 0) { (this.lost ??= []).push(l); continue }
+      if (low < 0 || high < 0 || Math.abs(this.y[high] - l.y2) > .42) { (this.lost ??= []).push(l); continue }
       links[low].push([high, LADDER, (l.y2 - l.y1) * 1.6 + 1, l]); links[high].push([low, LADDER, (l.y2 - l.y1) * 1.6 + 2, l])
     }
     for (const v of map.vaults || []) { const a = this.closest(...v.a, 1.5), b = this.closest(...v.b, 1.5); if (a < 0 || b < 0) (this.lost ??= []).push(v); else links[a].push([b, VAULT, 4, v]) }

@@ -522,7 +522,7 @@ export class View {
         .replace('#include <beginnormal_vertex>', 'mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec3 objectNormal = mat3(own) * normal;').replace('#include <begin_vertex>', 'vec3 transformed = (own * vec4(position, 1.)).xyz;')
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float sunny, room; uniform vec3 skyLow;').replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         reflectedLight.directDiffuse *= sunny; reflectedLight.indirectDiffuse *= .42 + .58 * room; reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(1., .82, .58) * (1. - room) * .42;
-        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.05 + .13 * room);`)
+        float rim = pow(1. - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.), 3.); reflectedLight.indirectDiffuse += skyLow * rim * (.03 + .08 * room);`)
       this.feels(s)
     }
     m.customProgramCacheKey = () => 'cloth'

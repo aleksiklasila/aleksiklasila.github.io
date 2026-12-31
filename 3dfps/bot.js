@@ -109,11 +109,15 @@ export class Brain {
       to = pick(g, l, p)
     }
     if (g.mode === 'hold' && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > (m.low ?? -1)); if (l.length) to = pick(g, l, p) }
-    const a = nav.closest(p.x, p.y, p.z, 3), b = nav.closest(to.x, to.y, to.z, 3, true)
+    const a = nav.closest(p.x, p.y, p.z, 3)
+    let b = nav.closest(to.x, to.y, to.z, 3, true)
+    // Right next to somebody and still not in sight: there is a wall. Around it.
+    if (a === b && to.guns && !this.foe) { to = pick(g, g.map.spots, p); b = nav.closest(to.x, to.y, to.z, 3, true) }
     // Not all the same way: each time another lane, on the ground, over the
     // roofs or below, if there is some way to go.
     const far = Math.hypot(to.x - p.x, to.z - p.z) > 26, r = g.dice(), W = g.map.wide * .8, z = (g.dice() * 2 - 1) * W, L = g.map.levels, y = L[Math.min(L.length - 1, r < .18 ? 0 : r < .3 ? 1 : r < .72 ? L.indexOf(0) : L.indexOf(0) + 1)]
-    this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) : undefined)
+    const bad = this.bad?.till > this.tick ? this.bad : null, round = u => bad && Math.abs(nav.x[u] - bad.x) < .8 && Math.abs(nav.z[u] - bad.z) < .8 && Math.abs(nav.y[u] - bad.y) < 1 ? 25 : 0
+    this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) + round(u) : bad ? round : undefined)
     this.k = 0
     if (!this.way) { this.way = null; this.spot = null; return }
     this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : w.scope && !this.spot ? 4 + g.dice() * 6 : 0
@@ -150,11 +154,15 @@ export class Brain {
     }
     // On a ladder that is not the way: let go.
     if (p.climbs && q.kind !== LADDER && p.rung && p.y < p.rung.y2 - .5 && q.y < p.y + .5) want.jump = true
+    if (p.climbs && q.kind === FALL && q.y < p.y - 1) want.jump = true
     if (q.kind === LEAP && p.ground && Math.hypot(q.x - p.x, q.z - p.z) < 1.15) want.jump = true
     const a = yawTo(tx - p.x, tz - p.z), d = turn(p.yaw, a)
     // Slowly over the edge, onto the top of a ladder.
     const calm = q.kind === LADDER && q.y < p.y - 1 && p.y > q.ladder.y2 - .3 && Math.hypot(q.ladder.x - p.x, q.ladder.z - p.z) < 1.2 ? .38 : 1
-    want.x = -Math.sin(d) * calm; want.z = Math.cos(d) * calm
+    // Down through a gap: with care, or one is over it before one falls.
+    const over = q.kind === FALL && p.y > q.y + .7 ? Math.hypot(tx - p.x, tz - p.z) : 9, slow = over < 1.4 ? clamp(over * .8, .06, .45) : calm
+    if (over < 1.4) want.sprint = false
+    want.x = -Math.sin(d) * slow; want.z = Math.cos(d) * slow
     if (face) { this.goYaw = a; this.goPitch = q.kind === LADDER ? 0 : clamp((q.y - p.y) * .12, -.4, .4) }
 
     // No headway: jump, then look for another way.
@@ -163,7 +171,8 @@ export class Brain {
     else {
       this.stuck += STEP
       if (this.stuck > .7 && p.ground && this.tick % 30 === 0) want.jump = true
-      if (this.stuck > 1.8) { this.way = null; this.stuck = 0; if (!this.foe) this.spot = null }
+      // Not the same way again for a while.
+      if (this.stuck > 1.8) { this.bad = { x: q.x, y: q.y, z: q.z, till: this.tick + 1500 }; this.way = null; this.stuck = 0; if (!this.foe) this.spot = null }
     }
     return true
   }
@@ -223,7 +232,7 @@ export class Brain {
       // another way as they move.
       const grabs = p.turned && d < 3.5 && Math.abs(foe.y - p.y) < 1.3
       if (p.turned && !grabs && this.tick % 40 === this.id % 40) this.way = null
-      if (!grabs && (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p))) { if (this.way === null && (p.turned || this.tick % 12 === this.id % 12)) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30 && !p.turned) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
+      if (!grabs && (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p))) { if (this.way === null && (p.turned || this.tick % 12 === this.id % 12)) this.plan(g); if (this.way && !this.follow(g, want, false) && (this.camp -= STEP) <= 0) this.way = null; if (d > 30 && !p.turned) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
       else {
         this.way = null
         want.z = d < like - 5 ? -.8 : w.melee || d > like ? 1 : 0

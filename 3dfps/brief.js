@@ -1,6 +1,8 @@
 // What the modes with rounds, flags or the infected say and sound like. The rules
 // are in rounds.js and flags.js, survival has its own in calls.js.
 import { SET, HEALS } from './rounds.js'
+import { at } from './points.js'
+import { left } from './one.js'
 import { TEAMS } from './shared.js'
 
 const clock = s => `${s / 60 | 0}:${String(s % 60).padStart(2, '0')}`
@@ -15,6 +17,8 @@ export function intro(g, me) {
   if (g.mode === 'bomb') return `You are ${t}. ${me.team === g.raids ? 'Set the bomb at A or B' : 'Keep them away from A and B'}`
   if (g.mode === 'flag') return `You are ${t}. First to ${g.goal} flags`
   if (g.mode === 'hold') return `You are ${t}. Hold the ${g.map.middle.name.toLowerCase()}`
+  if (g.mode === 'point') return `You are ${t}. Take A, B and C, first to ${g.goal}`
+  if (g.mode === 'one') return `${g.goal} lives, one bullet. A kill gives it back`
   if (g.mode === 'race') return 'A kill gives the next gun'
   return g.rules.teams ? `You are ${t}. First team to ${g.goal}` : `First to ${g.goal}`
 }
@@ -42,6 +46,9 @@ export function briefed(g, e, { all, play, own }) {
   } else if (e.e === 'bomb') {
     if (e.do === 'set') { play('multi', .8); all((s, me) => s.hud.call(`Bomb at ${e.s}`, me.team === g.raids ? 'Keep them away from it' : 'Clear it')) }
     else if (e.do !== 'clear') play('load', .8, p)
+  } else if (e.e === 'point') {
+    play(e.t ? 'multi' : 'tap', .5)
+    all((s, me) => s.hud.news(!e.t ? me.team === e.by ? `${e.s} is nobody's now` : `You lost ${e.s}` : me.team === e.t ? `Your team has ${e.s}` : `${TEAMS[e.t].name} has ${e.s}`, 1800))
   } else if (e.e === 'flag') {
     const flag = me => me.team === e.t ? 'your flag' : 'their flag'
     if (e.do === 'take') { play('multi', .5); all((s, me) => s.hud.news(p === me ? 'You have it: bring it to your own flag' : `${p?.name} has ${flag(me)}`, 2600)) }
@@ -61,6 +68,10 @@ export function hint(g, me) {
     if (w?.p === me) return `${g.bomb ? 'Clearing' : 'Setting'} the bomb: ${Math.round(w.t * 100)} %`
     if (g.bomb ? me.team !== g.raids && gap(me, g.bomb) < 3 : me.team === g.raids && g.sites.some(s => gap(me, s) < 3)) return g.bomb ? 'Stand still at the bomb to clear it' : `Stand still here for ${SET} seconds to set the bomb`
   }
+  if (g.mode === 'point') {
+    const o = g.points.find(o => at(me, o))
+    if (o && o.team !== me.team) return g.soldiers.some(q => q.team !== me.team && at(q, o)) ? `They are at ${o.name} too` : `${o.team ? 'Clearing' : 'Taking'} ${o.name}: ${Math.round((o.by === me.team ? o.k : 0) * 100)} %`
+  }
   if (g.mode === 'flag') {
     const own = g.flags[me.team - 1]
     if (g.flags[2 - me.team].by === me.id) return own.away ? 'Your own flag has to be home first' : 'Bring it to your flag'
@@ -70,11 +81,12 @@ export function hint(g, me) {
 
 // The middle of the line on top: [class, text] for each part.
 export function headline(g, me) {
-  const left = Math.max(0, Math.ceil(g.till - g.time)), on = g.phase === 'on'
-  if (g.mode === 'quarantine') return [[`t1${me.turned ? '' : ' mine'}`, count(g, 1)], ['', `${on ? clock(left) : `Round ${g.round}`} · ${g.round} of ${g.goal}${g.score[1] + g.score[2] ? ` · ${me.frags} points` : ''}`], [`t2${me.turned ? ' mine' : ''}`, count(g, 2)]]
+  const rest = Math.max(0, Math.ceil(g.till - g.time)), on = g.phase === 'on'
+  if (g.mode === 'quarantine') return [[`t1${me.turned ? '' : ' mine'}`, count(g, 1)], ['', `${on ? clock(rest) : `Round ${g.round}`} · ${g.round} of ${g.goal}${g.score[1] + g.score[2] ? ` · ${me.frags} points` : ''}`], [`t2${me.turned ? ' mine' : ''}`, count(g, 2)]]
+  if (g.mode === 'one') { const n = g.soldiers.filter(p => !p.away && left(g, p)).length, m = left(g, me); return [['t1 mine', `${m} ${m === 1 ? 'life' : 'lives'}`], ['', `${n} still in · ${me.frags} kills`]] }
   if (!g.rules.rounds) return null
   const t = i => [`t${i}${me.team === i ? ' mine' : ''}`, g.score[i]]
-  return [t(1), ['', `${count(g, 1)} v ${count(g, 2)} · ${g.bomb ? `bomb ${Math.max(0, Math.ceil(g.bomb.at - g.time))}` : on ? clock(left) : `round ${g.round}`} · to ${g.goal}`], t(2)]
+  return [t(1), ['', `${count(g, 1)} v ${count(g, 2)} · ${g.bomb ? `bomb ${Math.max(0, Math.ceil(g.bomb.at - g.time))}` : on ? clock(rest) : `round ${g.round}`} · to ${g.goal}`], t(2)]
 }
 // The bomb is heard, faster and faster.
 let beep = 0

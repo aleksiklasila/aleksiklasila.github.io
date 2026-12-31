@@ -21,7 +21,7 @@ export const SITES = {
   // from afar.
   yard: { name: 'Yard', size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
   rig: { name: 'Oil rig', size: 'Medium', make: rig, plans: RIGS, about: 'A few ways from platform to platform, and all of them can be seen' },
-  bridge: { name: 'Bridge', size: 'Large', make: bridge, stand: 1.8, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
+  bridge: { name: 'Bridge', size: 'Large', make: bridge, stand: 1.15, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
   dune: { name: 'Desert town', size: 'Medium', make: dune, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
   missile: { name: 'Missile base', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
   // For a survival, see horde.js: these have stages.

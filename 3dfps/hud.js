@@ -134,7 +134,7 @@ export class Hud {
       const boss = f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), left = f.rests > 0 ? `next in ${Math.ceil(f.rests)}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : 0
       key = `${f.round}|${left}|${hp}|${p.frags}`
       make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`)]
-    } else if (f.phase) { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
+    } else if (f.phase || f.mode === 'one') { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
     else if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
     else {
       const l = ranking(f), at = l.indexOf(p) + 1, race = f.mode === 'race', best = l[0] === p ? l[1] : l[0]
@@ -187,7 +187,7 @@ export class Hud {
 
 // Everyone and what they did, best first.
 export function table(f) {
-  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : ['flag', 'bomb', 'quarantine'].includes(f.mode) ? 'Points' : 'Kills'), el('span', '', 'Deaths')); return li }
+  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : ['flag', 'bomb', 'quarantine', 'point'].includes(f.mode) ? 'Points' : 'Kills'), el('span', '', 'Deaths')); return li }
   const line = p => { const li = el('li', `table-row${p === f.me || p.here ? ' me' : ''}`), n = el('span', '', p.name); if (p.bot) n.append(el('em', '', 'bot')); li.style.setProperty('--c', p.team ? TEAMS[p.team].color : '#0000'); li.append(n, el('span', '', f.mode === 'race' ? Math.min(p.rank + 1, RACE.length) : p.frags), el('span', '', p.deaths)); return li }
   const l = ranking(f)
   if (f.rules.horde) rows.push(head(`Round ${f.round} of ${f.goal}`), ...l.map(line))

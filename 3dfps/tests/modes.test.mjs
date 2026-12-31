@@ -146,11 +146,50 @@ test('the places for bombs and flags are fair and can be walked to on every map'
   }
 })
 
+test('three places: one is cleared, then taken, nobody moves it while both are there, and each pays', () => {
+  const g = match('point', 4, { goal: 60 }), [a, b, c, d] = g.soldiers, o = g.points[0]
+  const to = (p, x, z) => { p.x = p.ox = x; p.z = p.oz = z; p.y = 0; p.vx = p.vz = 0 }
+  const stay = t => { for (let i = 0; i < t / STEP; i++) { to(a, o.x, o.z); g.step(still) } }
+  for (const p of [b, c, d]) to(p, 14, 9)
+  stay(4.5); assert.equal(o.team, 0); assert.ok(o.k > .8)
+  stay(1); assert.equal(o.team, a.team); assert.equal(a.frags, 2)
+  const s = g.score[a.team]; stay(6.2); assert.equal(g.score[a.team], s + 2)
+  // The other one comes.
+  to(b, o.x + 1, o.z); stay(3); assert.equal(o.team, a.team); assert.equal(o.k, 0)
+  g.step(still); down(g, a, b); const k = () => { to(b, o.x, o.z); g.step(still) }
+  for (let i = 0; i < 5.2 / STEP; i++) { a.back = 9; k() }
+  assert.equal(o.team, 0)
+  for (let i = 0; i < 5.2 / STEP; i++) { a.back = 9; k() }
+  assert.equal(o.team, b.team)
+})
+
+test('three places are apart from each other and as far for both, on all maps', () => {
+  for (const site of Object.keys(SITES).filter(s => !SITES[s].horde)) for (const seed of seeds(site).slice(0, 6)) {
+    const m = prepare(site, seed); settle(m)
+    const g = open({ map: m, mode: 'point' }), d = (p, t) => Math.min(...m.starts[t].map(s => Math.hypot(s[0] - p.x, s[2] - p.z))), [a, b, c] = g.points
+    for (const [p, q] of [[a, b], [b, c], [a, c]]) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 7, `${site} ${seed}`)
+    const u = d(a, 1), v = d(c, 2)
+    assert.ok(Math.abs(u - v) < 12 && Math.abs(d(b, 1) - d(b, 2)) < 15, `${site} ${seed}: ${u.toFixed(0)} ${v.toFixed(0)}, ${d(b, 1).toFixed(0)} ${d(b, 2).toFixed(0)}`)
+  }
+})
+
+test('one bullet: a hit kills, a kill gives it back, and who has no life left is out', () => {
+  const g = match('one', 3, { goal: 3 }), [a, b, c] = g.soldiers
+  assert.deepEqual(a.guns.map(q => [q.key, q.mag, q.spare]), [['stub', 1, 0], ['knife', WEAPONS.knife.mag, WEAPONS.knife.spare]])
+  assert.equal(g.packs.length, 0)
+  const kill = (p, by) => { p.safe = 0; g.hurt(p, 5, by, 'stub', false); assert.ok(!p.alive) }
+  a.guns[0].mag = 0; kill(b, a); assert.equal(a.guns[0].mag, 1)
+  for (let i = 0; i < 2; i++) { for (let k = 0; k < 9 / STEP && !b.alive; k++) g.step(still); assert.ok(b.alive); assert.equal(b.guns[0].mag, 1); kill(b, a) }
+  pass(g, 9); assert.ok(!b.alive); assert.ok(!g.over)
+  for (let i = 0; i < 3; i++) { for (let k = 0; k < 9 / STEP && !c.alive; k++) g.step(still); kill(c, a) }
+  g.step(still); assert.equal(g.over?.p, a.id)
+})
+
 test('every new mode comes to an end with bots, and a guest sees the same', () => {
-  for (const mode of ['last', 'bomb', 'quarantine', 'flag']) {
+  for (const mode of ['last', 'bomb', 'quarantine', 'flag', 'point', 'one']) {
     const map = prepare('yard', seeds('yard')[0])
     settle(map)
-    const g = open({ map, mode, goal: 2, level: 2, limit: mode === 'flag' ? 240 : 0 })
+    const g = open({ map, mode, goal: 2, level: 2, limit: mode === 'flag' || mode === 'one' ? 240 : 0 })
     for (let i = 0; i < 8; i++) { const p = g.add({ name: 'B' + i, bot: true, kit: botKit(g.dice) }); p.brain = new Brain(p, map.nav, 2) }
     const p = g.add({ name: 'Guest', kit: ['mako', 'stub'] })
     p.link = {}

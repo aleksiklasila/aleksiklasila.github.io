@@ -51,7 +51,7 @@ export function dune(r, q, plan) {
     for (const x of [m + 4, m + W * .5, m + W - 3]) { b.spot(x, 0, shift); b.spot(x, 0, SIDE - edge / 2); b.spot(x, 0, -SIDE + edge / 2) }
   })
   // The ground comes last: by then it is known where the holes are.
-  b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'sand', '#ffffff', F.holes)
+  b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'sand', '#e9d9bb', F.holes)
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3, 1.1] : [1.1, 3], c = pick(b.q, inks); b.box(x - w, 0, z - d, x + w, 3.4, z + d, 'plaster', c[0]); b.look(x - w - .08, 3.4, z - d - .08, x + w + .08, 3.55, z + d + .08, 'plaster', c[1]); dead(b, x, z, w, d) } })
   F.half(() => {
     const l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
@@ -92,7 +92,7 @@ function home(b, x1, z1, x2, z2, v, first, ink) {
   if (ladder) { gaps.push([up, lz - .6, lz + .6]); busy[up] = [[lz - 1, lz + 1]] }
   b.take(x1, z1, x2, z2, 0, 3.4, 'house')
   if (ladder) b.ladder(up === 'w' ? x1 - .5 : x2 + .5, lz, up === 'w' ? 'e' : 'w', 0, TOP)
-  const o = house(b, { x1, z1, x2, z2, h: TOP - .4, m: 'plaster', c: ink[0], c2: ink[1], roofM: 'plaster', roofC: '#d8c6a4', floor: null, inner, doors: { [near]: [X, null], [back]: [null], [first ? 'e' : 'w']: [null], ...!ladder && { [up]: [null] } }, busy, gaps, windows: .5, deep: 1, kinds: ['store', 'mess', 'bunks', 'shop'], edge: pick(r, ['low', 'low', 'high']) })
+  const o = house(b, { x1, z1, x2, z2, h: TOP - .4, m: 'plaster', c: ink[0], c2: ink[1], roofM: 'plaster', roofC: '#c9b590', floor: null, inner, doors: { [near]: [X, null], [back]: [null], [first ? 'e' : 'w']: [null], ...!ladder && { [up]: [null] } }, busy, gaps, windows: .5, deep: 1, kinds: ['store', 'mess', 'bunks', 'shop'], edge: pick(r, ['low', 'low', 'high']) })
   dress(b, x1, z1, x2, z2, o.doors, ink)
   b.spot(X, TOP, (z1 + z2) / 2); b.nest(X, TOP, v < 0 ? z2 - 1.2 : z1 + 1.2)
   cover(b, x1 + .4, z1 + .4, x2 - .4, z2 - .4, { y: TOP, l: [['crate', 3], ['jars', 3], ['bags', 2], ['pallets', 1]], per: 30, gap: 1.3, most: 3 })
@@ -153,11 +153,16 @@ function over(b, x1, x2, z1, z2) { const z = (z1 + z2) / 2 + between(b.q, -1.5, 
 function line(b, x1, x2, z) { const { q } = b; b.beam(x1, 3.35, z, x2, 3.3, z, .02, '#3a3630'); for (let x = x1 + .4; x < x2 - .6; x += .55 + q() * .5) { const w = .3 + q() * .3, h = .4 + q() * .5; b.look(x, 3.32 - h, z - .012, x + w, 3.32, z + .012, 'cloth', pick(q, CLOTH)) } }
 
 export function palm(b, x, z, y = 0) {
-  const { q } = b, h = between(q, 4.6, 6.8), lean = between(q, -.5, .5), side = between(q, -.5, .5), n = 13
+  const { q } = b, h = between(q, 4.6, 6.8), lean = between(q, -.5, .5), side = between(q, -.5, .5), n = 14
   b.box(x - .17, y, z - .17, x + .17, y + 2.4, z + .17); b.take(x - .3, z - .3, x + .3, z + .3, y, y + 3)
   for (let i = 0; i < 6; i++) { const t = i / 6, u = (i + 1) / 6; b.tube(x + lean * t * t, y + h * t, z + side * t * t, x + lean * u * u, y + h * u, z + side * u * u, .2 - t * .07, 'planks', i % 2 ? '#7d6547' : '#6f583e', { sides: 7, r2: .17 - t * .07, cap: false }) }
   const X = x + lean, Z = z + side, Y = y + h
-  for (let i = 0; i < n; i++) { const a = i / n * 6.283 + q(), l = between(q, 1.1, 1.5), c = Math.cos(a), s = Math.sin(a), k = i % 2 ? '#5f7440' : '#6f8446'; b.beam(X, Y - .05, Z, X + c * l, Y + .35 - (i % 3) * .2, Z + s * l, .34, k, .05, 'cloth'); b.beam(X + c * l, Y + .35 - (i % 3) * .2, Z + s * l, X + c * l * 1.95, Y - .55 - (i % 3) * .3, Z + s * l * 1.95, .24, k, .04, 'cloth') }
+  // Each leaf in three pieces: up, over and down, broad in the middle.
+  for (let i = 0; i < n; i++) {
+    const a = (i + q() * .6) / n * 6.283, l = between(q, .85, 1.15), up = i % 3 * .28, c = Math.cos(a), s = Math.sin(a), k = pick(q, ['#8ea35c', '#7f9a52', '#9aa862', '#a59a5c'])
+    const p = [[.1, .05], [.95, .62 - up], [1.95, .42 - up * 1.5], [2.75, -.45 - up * 1.8]].map(([d, h]) => [X + c * d * l, Y + h, Z + s * d * l])
+    ;[.42, .56, .34].forEach((w, m) => b.beam(...p[m], ...p[m + 1], w, k, .025, 'cloth'))
+  }
   b.tube(X, Y - .3, Z, X, Y, Z, .2, 'paint', '#6a4a2c', { sides: 7 })
 }
 function well(b, x, z, R = 1.05) {

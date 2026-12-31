@@ -153,7 +153,7 @@ export class Lean {
           mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec3 n = normalize(mat3(own) * normal); vec4 w = modelMatrix * own * vec4(position, 1.), q = viewMatrix * w; gl_Position = projectionMatrix * q;
           vec3 eye = normalize(cameraPosition - w.xyz);
           vec3 l = color * (sky(n) * (.42 + .58 * room) + sunny(n) * sunny_ + vec3(1., .82, .58) * (.6 + .4 * n.y) * (1. - room) * .42) + .008;
-          float r = 1. - max(dot(n, eye), 0.); l += skyLow * r * r * r * (.05 + .13 * room);
+          float r = 1. - max(dot(n, eye), 0.); l += skyLow * r * r * r * (.03 + .08 * room);
           float s = max(dot(n, normalize(eye + sunAt)), 0.), t = max(dot(n, normalize(eye + vec3(0., 1., 0.))), 0.); s *= s; s *= s; s *= s; t *= t; t *= t; t *= t;
           l += feel.w * (sunInk * sunny_ * s * s * .55 + (above * room + vec3(.5, .42, .3) * (1. - room)) * t * .28);
           ink = tone(l); at = vec4(feel.xyz, haze(-q.z));

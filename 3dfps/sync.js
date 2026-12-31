@@ -14,7 +14,7 @@ export const EVERY = 3
 const LATE = .1, KEYS = Object.keys(WEAPONS)
 const ALIVE = 1, LOW = 2, RUNS = 4, GROUND = 8, AIMS = 16, LOADS = 32, CLIMBS = 64, SAFE = 128
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000
-const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag'])
+const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag', 'point'])
 
 // ---- the host
 
@@ -82,7 +82,7 @@ export function heard(g, p, m) {
     p.shots++; p.shotAt = g.time
     g.shoot(p, w, m.o, m.d.map(d => { const l = Math.hypot(...d) || 1; return d.map(v => v / l) }), at)
   } else if (m.t === 'n') {
-    if (!near(m.o) || !three(m.v) || Math.hypot(...m.v) > NADE.speed + 12 || p.nades <= 0 || g.mode === 'race') return
+    if (!near(m.o) || !three(m.v) || Math.hypot(...m.v) > NADE.speed + 12 || p.nades <= 0 || g.rules.bare) return
     p.nades--
     g.toss(p, m.o, m.v)
   } else if (m.t === 'm') {

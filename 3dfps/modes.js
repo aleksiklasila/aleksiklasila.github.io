@@ -3,7 +3,9 @@ import { Game } from './sim.js'
 import { Horde, horde } from './horde.js'
 import { Rounds, Bomb, Quarantine, rounds, bomb, quarantine } from './rounds.js'
 import { Flags, flags } from './flags.js'
+import { Points, points } from './points.js'
+import { One, one } from './one.js'
 
-const GAME = { horde: Horde, last: Rounds, bomb: Bomb, quarantine: Quarantine, flag: Flags }
-export const GUEST = { horde, last: rounds, bomb, quarantine, flag: flags }
+const GAME = { horde: Horde, last: Rounds, bomb: Bomb, quarantine: Quarantine, flag: Flags, point: Points, one: One }
+export const GUEST = { horde, last: rounds, bomb, quarantine, flag: flags, point: points, one }
 export const open = o => new (GAME[o.mode] || Game)(o)

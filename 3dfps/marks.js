@@ -4,12 +4,16 @@ import { Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, 
 import { label } from './textures.js'
 import { TEAMS } from './shared.js'
 
+// On and off, for a place somebody is taking.
+const time = () => performance.now() / 260 % 2 < 1
 export function marks(f) {
   if (f.flags) return f.flags.flatMap(o => {
     const color = TEAMS[o.team].color, l = [{ id: 'f' + o.team, kind: 'flag', x: o.x, y: o.y, z: o.z, color, text: 'Flag', by: o.by }]
     if (o.away) l.push({ id: 'h' + o.team, kind: 'home', x: o.home.x, y: o.home.y, z: o.home.z, color, quiet: true })
     return l
   })
+  // Who has it changes how it looks, so that is part of what it is called.
+  if (f.points) return f.points.map(o => ({ id: `p${o.name}${o.team}`, kind: 'point', x: o.x, y: o.y, z: o.z, color: TEAMS[o.team].color, text: o.name, now: o.by && time() ? TEAMS[o.by].color : '' }))
   if (f.mode === 'bomb' && f.sites) return f.bomb ? [{ id: 'bomb', kind: 'bomb', x: f.bomb.x, y: f.bomb.y, z: f.bomb.z, color: '#ff4a35', text: 'Bomb' }] : f.sites.map(s => ({ id: s.name, kind: 'site', x: s.x, y: s.y, z: s.z, color: '#ffd54a', text: s.name }))
   return []
 }
@@ -20,15 +24,15 @@ export class Marks {
   drop(m) { this.view.scene.remove(m); m.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose() }) }
   make(o) {
     const m = new Group(), look = (c, k = .3) => new MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: k, side: 2 })
-    if (o.kind === 'flag') {
+    if (o.kind === 'flag' || o.kind === 'point') {
       const pole = new Mesh(new CylinderGeometry(.022, .03, 2.3, 8), look('#c9ced0', .1)), top = new Mesh(new CylinderGeometry(0, .05, .12, 8), look('#d9b45a', .3)), g = new PlaneGeometry(1.15, .72, 10, 4)
       g.translate(.6, 0, 0); pole.position.y = 1.15; top.position.y = 2.35
       m.cloth = new Mesh(g, look(o.color, .28)); m.cloth.position.y = 1.9
       m.still = Float32Array.from(g.attributes.position.array)
       m.add(pole, top, m.cloth)
     }
-    if (o.kind === 'site' || o.kind === 'home' || o.kind === 'flag') {
-      const r = new Mesh(new RingGeometry(o.kind === 'site' ? 1.72 : .8, o.kind === 'site' ? 1.9 : .92, 40), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .75, depthWrite: false }))
+    if (o.kind === 'site' || o.kind === 'home' || o.kind === 'flag' || o.kind === 'point') {
+      const [r1, r2] = { site: [1.72, 1.9], point: [3.02, 3.2] }[o.kind] || [.8, .92], r = new Mesh(new RingGeometry(r1, r2, 48), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .75, depthWrite: false }))
       r.rotation.x = -Math.PI / 2; r.position.y = .03; r.renderOrder = 2
       m.ring = r; m.add(r)
     }
@@ -38,7 +42,7 @@ export class Marks {
       for (const x of [.09, .14, .19]) b(.035, .16, .24, x, .2, 0, '#a8372c', .15)
       m.blink = b(.03, .03, .03, -.08, .26, .06, '#ff3a22', 2)
     }
-    if (o.text) { const s = m.name_ = new Sprite(this.view.tag(label(o.text, o.color))); s.scale.set(.19, .0475, 1); s.renderOrder = 8; s.position.y = o.kind === 'flag' ? 2.75 : 1.5; m.add(s) }
+    if (o.text) { const s = m.name_ = new Sprite(this.view.tag(label(o.text, o.color))); s.scale.set(.19, .0475, 1); s.renderOrder = 8; s.position.y = o.kind === 'flag' || o.kind === 'point' ? 2.75 : 1.5; m.add(s) }
     this.view.scene.add(m)
     return m
   }
@@ -52,7 +56,7 @@ export class Marks {
       // On the back of who has it.
       if (q) { const x = (q.ox ?? q.x), s = Math.sin(q.yaw), c = Math.cos(q.yaw); m.position.set((x + q.x) / 2 + s * .28, q.y + .25 - q.low * .4, (q.oz ?? q.z) / 2 + q.z / 2 + c * .28); m.rotation.y = q.yaw - Math.PI / 2 }
       else { m.position.set(o.x, o.y, o.z); m.rotation.y = 0 }
-      if (m.ring) m.ring.visible = !q
+      if (m.ring) { m.ring.visible = !q; if (o.kind === 'point') m.ring.material.color.set(o.now || o.color) }
       // Not in the own eyes, when one runs with it.
       m.visible = !(q && cams.length < 2 && cams[0].me === q && q.alive)
       if (m.blink) m.blink.visible = time * 3 % 1 < .5

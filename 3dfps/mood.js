@@ -9,7 +9,7 @@ const M = {
   snow: { name: 'Snowfall', sun: [-.3, .7, .6], glow: '#dfe6ec', power: 1.2, low: [.66, .71, .75], top: [.46, .53, .60], haze: '#a9b6bf', far: [20, 190], clouds: .15, above: '#d3dde6', below: '#a4acb2', fill: 3, wet: 0, fall: 'snow', lamps: 1.4 },
   dawn: { name: 'Early morning', sun: [.8, .33, .4], glow: '#ffc894', power: 3.9, low: [.90, .72, .56], top: [.22, .36, .56], haze: '#cdb9a6', far: [50, 330], clouds: .5, above: '#c4c6d8', below: '#8f7f70', fill: 3.4, wet: .45, lamps: 1.3 },
   gray: { name: 'Overcast', sun: [-.5, .72, -.4], glow: '#dfe3e2', power: 1.7, low: [.62, .67, .69], top: [.38, .46, .52], haze: '#a3adb0', far: [45, 300], clouds: .2, above: '#cdd6da', below: '#85837c', fill: 3.9, wet: .6, lamps: 1.2 },
-  heat: { name: 'Hot and clear', sun: [.42, .78, -.46], glow: '#fff0cf', power: 4.1, low: [.80, .80, .74], top: [.20, .42, .66], haze: '#dccfae', far: [55, 380], clouds: .3, above: '#cfe0ea', below: '#b59a72', fill: 3.8, wet: 0, lamps: 1 },
+  heat: { name: 'Hot and clear', sun: [.42, .78, -.46], glow: '#fff0cf', power: 3.5, low: [.80, .80, .74], top: [.20, .42, .66], haze: '#dccfae', far: [55, 380], clouds: .3, above: '#cfe0ea', below: '#b59a72', fill: 3.8, wet: 0, lamps: 1 },
   // For a survival: the lamps count.
   night: { name: 'Night', sun: [-.5, .62, .55], glow: '#9db4dc', power: .75, low: [.11, .14, .2], top: [.03, .045, .09], haze: '#1d2530', far: [9, 62], clouds: .42, above: '#7f93b8', below: '#4a5058', fill: 2.3, wet: .35, lamps: 2 },
   fog: { name: 'Fog', sun: [.5, .7, -.4], glow: '#aab4b8', power: .5, low: [.24, .27, .28], top: [.16, .18, .2], haze: '#3d4648', far: [4, 44], clouds: .2, above: '#92a0a6', below: '#555c5c', fill: 1.8, wet: .6, lamps: 1.8 },
