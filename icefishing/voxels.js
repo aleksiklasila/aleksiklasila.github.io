@@ -13,6 +13,12 @@ const Voxels = {
     SNOW: 4,
     LAKEBED: 5,
     CAVE_BG: 6,
+    BRICK: 7,
+    ORE: 8,
+    CRYSTAL: 9,
+    STONE_BG: 10,
+    ICE_BG: 11,
+    BLUE_ICE: 12,
 
     grid: null,       // Uint8Array
     solidity: null,   // Uint8Array for fast lighting checks (0=pass, 255=solid)
@@ -25,97 +31,108 @@ const Voxels = {
         [18, 50, 105],    // 3: WATER
         [235, 240, 248],  // 4: SNOW
         [80, 70, 45],     // 5: LAKEBED
-        [40, 30, 20],     // 6: CAVE_BG
+        [58, 44, 30],     // 6: CAVE_BG
+        [104, 102, 108],  // 7: BRICK
+        [150, 128, 108],  // 8: ORE
+        [96, 200, 235],   // 9: CRYSTAL
+        [50, 50, 60],     // 10: STONE_BG
+        [40, 64, 92],     // 11: ICE_BG
+        [128, 172, 208],  // 12: BLUE_ICE
     ],
+    SOLID: [0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1],
 
-    // Voxel tile caching
+    // Tiles are drawn once and kept, one dot for each voxel
     TILE_SIZE_VX: 64, // voxels per tile side
-    _tileCache: {},   // map of "tx,ty" -> { canvas, ctx, dirty }
-
-    // Offscreen canvas for batch rendering (legacy/fallback)
-    _canvas: null,
-    _ctx: null,
+    MAX_TILES: 220,
+    _tiles: new Map(),
 
     generate() {
-        this.GRID_W = Math.ceil(World.WORLD_WIDTH * World.TILE_SIZE / this.SIZE);
-        this.grid = new Uint8Array(this.GRID_W * this.GRID_H);
-        this.solidity = new Uint8Array(this.GRID_W * this.GRID_H);
-        this._tileCache = {};
+        const W = this.GRID_W = Math.ceil(World.WORLD_WIDTH * World.TILE_SIZE / this.SIZE), H = this.GRID_H, S = this.SIZE;
+        if (this.grid?.length !== W * H) { this.grid = new Uint8Array(W * H); this.solidity = new Uint8Array(W * H); }
+        else { this.grid.fill(0); this.solidity.fill(0); }
+        this._tiles.clear();
 
-        for (let vx = 0; vx < this.GRID_W; vx++) {
-            const worldX = vx * this.SIZE;
-            const colIdx = Math.min(Math.floor(worldX / World.TILE_SIZE), World.WORLD_WIDTH - 1);
-            if (colIdx < 0) continue;
-            const col = World.columns[colIdx];
+        // For each column of the world: up to which row there is what
+        const per = World.TILE_SIZE / S, n = World.WORLD_WIDTH;
+        const row = y => Math.max(0, Math.min(H, Math.ceil((this.TOP_Y - y) / S)));
+        const a = new Int16Array(n), b = new Int16Array(n), first = new Uint8Array(n), second = new Uint8Array(n), third = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+            const c = World.columns[i];
+            if (c.type === 'ground' || c.type === 'shore') {
+                a[i] = row(c.surfaceY); b[i] = row(c.surfaceY - 10);
+                first[i] = this.SNOW; second[i] = this.GROUND;
+            } else {
+                a[i] = row(c.type === 'ice' ? 6 : 2); b[i] = Math.max(a[i], row(c.surfaceY));
+                first[i] = c.type === 'ice' ? this.ICE : this.WATER; second[i] = this.LAKEBED; third[i] = 1;
+            }
+        }
+        const iceEnd = row(-6);
+        for (let vy = 0; vy < H; vy++) {
+            const off = vy * W;
+            for (let i = 0; i < n; i++) {
+                if (vy < a[i]) continue;
+                let t = vy < b[i] ? first[i] : second[i];
+                if (third[i] && t === this.ICE && vy >= iceEnd) t = this.WATER;
+                const at = off + i * per;
+                this.grid.fill(t, at, at + per);
+                if (this.SOLID[t]) this.solidity.fill(255, at, at + per);
+            }
+        }
 
-            const surfaceWorldY = (col.type === 'ice' || col.type === 'water') ? 0 : col.surfaceY;
-            const isWaterArea = (col.type === 'ice' || col.type === 'water');
-            const lakebedWorldY = isWaterArea ? col.surfaceY : -9999;
+        this._veins();
+        for (const d of Dungeons.dungeons) Dungeons.carve(d);
+        this.redo();
+    },
 
-            for (let vy = 0; vy < this.GRID_H; vy++) {
-                const worldY = this.TOP_Y - vy * this.SIZE;
-                let type = this.AIR;
-
-                if (col.type === 'ground' || col.type === 'shore') {
-                    if (worldY <= surfaceWorldY && worldY > surfaceWorldY - 10) {
-                        type = this.SNOW;
-                    } else if (worldY <= surfaceWorldY - 10) {
-                        type = this.GROUND;
-                    }
-                } else if (col.type === 'ice') {
-                    if (worldY <= 6 && worldY > -6) {
-                        type = this.ICE;
-                    } else if (worldY <= -6 && worldY > lakebedWorldY) {
-                        type = this.WATER;
-                    } else if (worldY <= lakebedWorldY) {
-                        type = this.LAKEBED;
-                    }
-                } else if (col.type === 'water') {
-                    if (worldY <= 2 && worldY > lakebedWorldY) {
-                        type = this.WATER;
-                    } else if (worldY <= lakebedWorldY) {
-                        type = this.LAKEBED;
-                    }
-                }
-
-                // Zelda-style Dungeon Check
-                if (type === this.GROUND || type === this.LAKEBED || type === this.ICE || type === this.SNOW) {
-                    if (Dungeons.isCave(worldX, worldY)) {
-                        type = this.CAVE_BG;
-                    }
-                }
-
-                const idx = vy * this.GRID_W + vx;
-                this.grid[idx] = type;
-                this.solidity[idx] = this.isSolid(type) ? 255 : 0;
+    // Iron and crystals, deep in the ground
+    _veins() {
+        const rng = World.random(World.seed + 77);
+        for (let i = 0; i < 9000; i++) {
+            const vx = Math.floor(rng() * this.GRID_W), deep = rng(), vy = Math.floor(130 + deep * (this.GRID_H - 132));
+            const t = rng() < .12 + deep * .15 ? this.CRYSTAL : this.ORE, r = 1.5 + rng() * 2;
+            if (this.get(vx, vy) !== this.GROUND || this.get(vx, vy - 14) !== this.GROUND) continue;
+            for (let y = -3; y <= 3; y++) for (let x = -4; x <= 4; x++) {
+                if (Math.hypot(x * .8, y) + rng() * .8 < r && this.get(vx + x, vy + y) === this.GROUND) this.put(vx + x, vy + y, t);
             }
         }
     },
 
+    // Again what was changed since the world was made, for a loaded or joined game
+    redo() {
+        for (const d of World.digs) this.dig(d.x, d.y, d.w, d.h, true);
+        for (const h of World.fishingHoles) this.drillHole(h.x);
+        World.digsDone = World.digs.length;
+    },
+
     get(vx, vy) {
-        if (vx < 0 || vx >= this.GRID_W || vy < 0 || vy >= this.GRID_H) return this.GROUND;
+        if (vx < 0 || vx >= this.GRID_W || vy >= this.GRID_H) return this.GROUND;
+        if (vy < 0) return this.AIR;
         return this.grid[vy * this.GRID_W + vx];
     },
 
-    set(vx, vy, type) {
+    // Only the voxel, while the world is made
+    put(vx, vy, type) {
         if (vx < 0 || vx >= this.GRID_W || vy < 0 || vy >= this.GRID_H) return;
         const idx = vy * this.GRID_W + vx;
-        if (this.grid[idx] === type) return;
-
         this.grid[idx] = type;
-        this.solidity[idx] = this.isSolid(type) ? 255 : 0;
+        this.solidity[idx] = this.SOLID[type] ? 255 : 0;
+    },
 
-        // Invalidate tile cache
-        const tx = Math.floor(vx / this.TILE_SIZE_VX);
-        const ty = Math.floor(vy / this.TILE_SIZE_VX);
-        if (this._tileCache[`${tx},${ty}`]) {
-            this._tileCache[`${tx},${ty}`].dirty = true;
-        }
+    set(vx, vy, type) {
+        if (this.get(vx, vy) === type) return;
+        this.put(vx, vy, type);
+        const tile = this._tiles.get(Math.floor(vx / this.TILE_SIZE_VX) * 100 + Math.floor(vy / this.TILE_SIZE_VX));
+        if (tile) tile.dirty = true;
     },
 
     isSolid(type) {
-        // CAVE_BG is NOT solid, allowing light to pass and players to fall through
-        return type === this.GROUND || type === this.ICE || type === this.SNOW || type === this.LAKEBED;
+        return !!this.SOLID[type];
+    },
+
+    solidAt(worldX, worldY) {
+        const vx = Math.floor(worldX / this.SIZE), vy = Math.floor((this.TOP_Y - worldY) / this.SIZE);
+        if (vx < 0 || vx >= this.GRID_W || vy >= this.GRID_H) return true;
+        return vy >= 0 && this.solidity[vy * this.GRID_W + vx] !== 0;
     },
 
     worldToVoxel(worldX, worldY) {
@@ -125,159 +142,114 @@ const Voxels = {
         };
     },
 
-    voxelToWorld(vx, vy) {
-        return {
-            x: vx * this.SIZE,
-            y: this.TOP_Y - vy * this.SIZE
-        };
-    },
-
-    // Drill a hole — remove ice voxels in a radius
+    // Remove ice in a radius
     drillHole(worldX) {
-        const centerVx = Math.floor(worldX / this.SIZE);
-        const iceCenterVy = Math.floor(this.TOP_Y / this.SIZE); // worldY=0 → vy
-        const radiusX = 5;
-        const radiusY = 4;
-
-        for (let dx = -radiusX; dx <= radiusX; dx++) {
-            for (let dy = -radiusY; dy <= radiusY; dy++) {
-                const vx = centerVx + dx;
-                const vy = iceCenterVy + dy;
-                const type = this.get(vx, vy);
-                if (type === this.ICE || type === this.SNOW) {
-                    this.set(vx, vy, this.AIR);
-                }
-            }
-        }
-        // Mark that lighting texture needs refresh
-        this._dirty = true;
-    },
-
-    _dirty: true,
-
-    // Render visible voxels using tile-based caching
-    render(ctx, camera, canvasW, canvasH) {
-        const baseY = canvasH * 0.6;
-        const camOffX = camera.x - canvasW / 2;
-        const camOffY = camera.y;
-
-        const startX = Math.floor((camera.x - canvasW / 2) / this.SIZE);
-        const endX = Math.ceil((camera.x + canvasW / 2) / this.SIZE);
-
-        const topWorldY = baseY + camOffY;
-        const botWorldY = baseY + camOffY - canvasH;
-        const startVy = Math.max(0, Math.floor((this.TOP_Y - topWorldY) / this.SIZE) - 1);
-        const endVy = Math.min(this.GRID_H, Math.ceil((this.TOP_Y - botWorldY) / this.SIZE) + 1);
-
-        const startTx = Math.floor(startX / this.TILE_SIZE_VX);
-        const endTx = Math.floor(endX / this.TILE_SIZE_VX);
-        const startTy = Math.floor(startVy / this.TILE_SIZE_VX);
-        const endTy = Math.floor(endVy / this.TILE_SIZE_VX);
-
-        for (let tx = startTx; tx <= endTx; tx++) {
-            if (tx < 0 || tx * this.TILE_SIZE_VX >= this.GRID_W) continue;
-            for (let ty = startTy; ty <= endTy; ty++) {
-                if (ty < 0 || ty * this.TILE_SIZE_VX >= this.GRID_H) continue;
-
-                const tile = this._getOrRenderTile(tx, ty);
-                if (!tile) continue;
-
-                const drawX = (tx * this.TILE_SIZE_VX) * this.SIZE - camOffX;
-                const drawY = baseY - (this.TOP_Y - (ty * this.TILE_SIZE_VX) * this.SIZE) + camOffY;
-
-                ctx.drawImage(tile.canvas, drawX, drawY);
+        const centerVx = Math.floor(worldX / this.SIZE), iceCenterVy = Math.floor(this.TOP_Y / this.SIZE);
+        for (let dx = -5; dx <= 5; dx++) {
+            for (let dy = -4; dy <= 4; dy++) {
+                const type = this.get(centerVx + dx, iceCenterVy + dy);
+                if (type === this.ICE || type === this.SNOW) this.set(centerVx + dx, iceCenterVy + dy, this.AIR);
             }
         }
     },
 
-    _getOrRenderTile(tx, ty) {
-        const key = `${tx},${ty}`;
-        let tile = this._tileCache[key];
+    // Take away what is in a box (x, y: its middle). Gives what was found, or
+    // why it can not be done.
+    dig(x, y, w, h, again = false) {
+        const a = this.worldToVoxel(x - w / 2, y + h / 2), b = this.worldToVoxel(x + w / 2 - .1, y - h / 2 + .1);
+        if (!again) {
+            if (b.vy >= this.GRID_H - 3) return { no: 'The rock is too hard here.' };
+            for (let vy = a.vy - 9; vy <= b.vy + 2; vy++) for (let vx = a.vx - 3; vx <= b.vx + 3; vx++) {
+                const t = this.get(vx, vy);
+                if (t === this.WATER) return { no: 'Water would pour in!' };
+                if (t === this.AIR || t === this.SNOW || t === this.ICE) return { no: 'The ground is frozen too hard this high up.' };
+            }
+        }
+        const got = { ground: 0, ore: 0, crystal: 0 };
+        for (let vy = a.vy; vy <= b.vy; vy++) for (let vx = a.vx; vx <= b.vx; vx++) {
+            const t = this.get(vx, vy);
+            if (!this.SOLID[t]) continue;
+            if (t === this.ORE) got.ore++; else if (t === this.CRYSTAL) got.crystal++; else got.ground++;
+            this.set(vx, vy, t === this.BRICK ? this.STONE_BG : t === this.BLUE_ICE ? this.ICE_BG : this.CAVE_BG);
+        }
+        return got;
+    },
 
+    // Draws in dots of the screen, so that no lines show between the tiles
+    render(ctx, view) {
+        const { zoom: z, px, py, width, height, camera } = view, T = this.TILE_SIZE_VX, step = T * this.SIZE;
+        const left = camera.x - width / 2, top = height * 0.6 + camera.y; // world Y at the upper edge
+        const tx0 = Math.max(0, Math.floor(left / step)), tx1 = Math.min(Math.ceil(this.GRID_W / T) - 1, Math.floor((left + width) / step));
+        const ty0 = Math.max(0, Math.floor((this.TOP_Y - top) / step)), ty1 = Math.min(Math.ceil(this.GRID_H / T) - 1, Math.floor((this.TOP_Y - top + height) / step));
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        const X = tx => Math.round(px + (tx * step - left) * z), Y = ty => Math.round(py + (top - this.TOP_Y + ty * step) * z);
+        for (let tx = tx0; tx <= tx1; tx++) for (let ty = ty0; ty <= ty1; ty++) {
+            const c = this._tile(tx, ty);
+            if (c) ctx.drawImage(c, X(tx), Y(ty), X(tx + 1) - X(tx), Y(ty + 1) - Y(ty));
+        }
+        // Below the world there is only rock
+        const end = Math.round(py + (top - this.TOP_Y + this.GRID_H * this.SIZE) * z);
+        if (end < py + height * z) { ctx.fillStyle = '#1c1510'; ctx.fillRect(px, end, Math.ceil(width * z), py + height * z - end); }
+        ctx.restore();
+    },
+
+    _tile(tx, ty) {
+        const key = tx * 100 + ty;
+        let tile = this._tiles.get(key);
         if (!tile) {
+            if (this._tiles.size >= this.MAX_TILES) this._tiles.delete(this._tiles.keys().next().value);
             const canvas = document.createElement('canvas');
-            canvas.width = this.TILE_SIZE_VX * this.SIZE;
-            canvas.height = this.TILE_SIZE_VX * this.SIZE;
-            tile = { canvas, ctx: canvas.getContext('2d'), dirty: true };
-            this._tileCache[key] = tile;
-        }
-
-        if (tile.dirty) {
-            this._renderTile(tx, ty, tile);
-            tile.dirty = false;
-        }
-
-        return tile;
+            canvas.width = canvas.height = this.TILE_SIZE_VX;
+            tile = { canvas, ctx: canvas.getContext('2d'), dirty: true, empty: false };
+        } else this._tiles.delete(key);
+        this._tiles.set(key, tile); // The last one used comes last
+        if (tile.dirty) { this._renderTile(tx, ty, tile); tile.dirty = false; }
+        return tile.empty ? null : tile.canvas;
     },
 
     _renderTile(tx, ty, tile) {
-        const vxStart = tx * this.TILE_SIZE_VX;
-        const vyStart = ty * this.TILE_SIZE_VX;
-        const tSize = this.TILE_SIZE_VX;
-
-        const imgData = tile.ctx.createImageData(tSize * this.SIZE, tSize * this.SIZE);
-        const data32 = new Uint32Array(imgData.data.buffer);
-
-        for (let lvy = 0; lvy < tSize; lvy++) {
-            const vy = vyStart + lvy;
-            if (vy >= this.GRID_H) break;
-            const rowOff = vy * this.GRID_W;
-
-            for (let lvx = 0; lvx < tSize; lvx++) {
-                const vx = vxStart + lvx;
-                if (vx >= this.GRID_W) break;
-
-                const type = this.grid[rowOff + vx];
-                if (type === this.AIR) continue;
-                // CAVE_BG still gets rendered, allowing the cavern walls to be distinct from the sky
-
-                const baseColor = this.COLORS[type];
-                if (!baseColor) continue;
-
-                const hash = ((vx * 7919 + vy * 6271) & 255) / 255;
-                const v = (hash - 0.5) * 18;
-
-                let depthDarken = 0;
-                // Darken CAVE_BG based on depth too 
-                if (type === this.GROUND || type === this.LAKEBED || type === this.CAVE_BG) {
-                    const surfVy = Math.floor((this.TOP_Y - 0) / this.SIZE);
-                    depthDarken = Math.min(40, Math.max(0, (vy - surfVy) * 0.4));
+        const T = this.TILE_SIZE_VX, x0 = tx * T, y0 = ty * T, surf = Math.floor(this.TOP_Y / this.SIZE);
+        const img = tile.ctx.createImageData(T, T), data = new Uint32Array(img.data.buffer);
+        tile.empty = true;
+        for (let y = 0; y < T && y0 + y < this.GRID_H; y++) {
+            const vy = y0 + y;
+            for (let x = 0; x < T && x0 + x < this.GRID_W; x++) {
+                const vx = x0 + x, t = this.grid[vy * this.GRID_W + vx];
+                if (!t) continue;
+                tile.empty = false;
+                const c = this.COLORS[t];
+                let v = (((vx * 7919 + vy * 6271) & 255) / 255 - 0.5) * 18;
+                // Stones laid in rows
+                if (t === this.BRICK || t === this.STONE_BG) {
+                    const r = Math.floor(vy / 4), k = (vx + (r & 1) * 4) & 7;
+                    if ((vy & 3) === 3 || k === 7) v = -20; else v = v * .5 + ((r * 37 + Math.floor((vx + (r & 1) * 4) / 8) * 91) % 13) - 6 + ((vy & 3) === 0 ? 8 : 0);
+                } else if (t === this.BLUE_ICE || t === this.ICE_BG) v = v * .5 + ((vx + vy * 2) % 17 < 2 ? 18 : 0);
+                else if (t === this.ORE) v += ((vx * 5 + vy * 3) & 3) === 0 ? 60 : -10;
+                else if (t === this.CRYSTAL) v += (vx + vy) & 1 ? 30 : -10;
+                if (t !== this.WATER && t !== this.ICE && t !== this.SNOW) {
+                    v -= Math.min(40, Math.max(0, (vy - surf) * 0.4)) * (t >= this.BRICK ? .4 : 1);
+                    // A darker rim behind walls makes rooms look deep
+                    if (!this.SOLID[t] && (this.SOLID[this.get(vx, vy - 1)] || this.SOLID[this.get(vx, vy - 2)])) v -= 14;
+                    // and a light edge where one can stand
+                    else if (this.SOLID[t] && !this.SOLID[this.get(vx, vy - 1)] && vy > 0) v += 22;
                 }
-
-                const r = Math.max(0, Math.min(255, baseColor[0] + v - depthDarken));
-                const g = Math.max(0, Math.min(255, baseColor[1] + v - depthDarken));
-                const b = Math.max(0, Math.min(255, baseColor[2] + v - depthDarken));
-                const a = type === this.WATER ? 210 : 255;
-
-                const colValue = (a << 24) | (b << 16) | (g << 8) | r;
-
-                // Fill SIZE x SIZE pixels
-                for (let py = 0; py < this.SIZE; py++) {
-                    const lineOffset = (lvy * this.SIZE + py) * (tSize * this.SIZE);
-                    for (let px = 0; px < this.SIZE; px++) {
-                        data32[lineOffset + (lvx * this.SIZE + px)] = colValue;
-                    }
-                }
+                const f = i => Math.max(0, Math.min(255, c[i] + v));
+                data[y * T + x] = ((t === this.WATER ? 210 : 255) << 24) | (f(2) << 16) | (f(1) << 8) | f(0);
             }
         }
-        tile.ctx.putImageData(imgData, 0, 0);
+        tile.ctx.putImageData(img, 0, 0);
     },
 
     // Get solidity chunk for GPU lighting (0=pass-through, 255=solid)
     getSolidityChunk(startVx, startVy, width, height) {
-        const data = new Uint8Array(width * height);
+        const n = width * height;
+        if (!this._chunk || this._chunk.length < n) this._chunk = new Uint8Array(n);
+        const data = this._chunk.subarray(0, n);
         for (let y = 0; y < height; y++) {
-            const vy = startVy + y;
-            if (vy < 0 || vy >= this.GRID_H) {
-                if (vy >= this.GRID_H) data.fill(255, y * width, (y + 1) * width);
-                continue;
-            }
-            const gridRowOff = vy * this.GRID_W + startVx;
-            const chunkRowOff = y * width;
-
-            // Subarray and set is faster than per-pixel loop
-            const rowData = this.solidity.subarray(gridRowOff, gridRowOff + width);
-            data.set(rowData, chunkRowOff);
+            const off = (startVy + y) * this.GRID_W + startVx;
+            data.set(this.solidity.subarray(off, off + width), y * width);
         }
         return data;
     }

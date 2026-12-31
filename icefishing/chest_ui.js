@@ -1,9 +1,9 @@
 // chest_ui.js — Shared UI for Chest and Tombstone inventory
-const ChestUI = {
+let ChestUI = {
     isOpen: false,
-    currentChest: null,  // reference to a chest or tombstone object
+    currentChest: null,  // reference to a chest, a tombstone or a vehicle with room for things
     isLocked: false,     // tombstone mode: can take but not place items
-    isTombstone: false,  // track if it's a tombstone for auto-destroy
+    isTombstone: false,
 
     COLS: 8,
     ROWS: 5,
@@ -13,210 +13,94 @@ const ChestUI = {
     // UI bounds for click detection
     ui: { x: 0, y: 0, w: 0, h: 0 },
 
-    open(container, locked = false, isTombstone = false) {
+    open(container, isTombstone = false, title = null) {
         this.currentChest = container;
-        this.isLocked = locked;
-        this.isTombstone = isTombstone;
-        this.isOpen = true;
-        Inventory.isOpen = true; // open inventory alongside
+        this.isLocked = this.isTombstone = isTombstone;
+        this.title = title || (isTombstone ? 'TOMBSTONE' : container.loot ? 'TREASURE' : 'CHEST');
+        this.isOpen = Inventory.isOpen = true;
+        Seats.cur.focus = null;
+        if (container.loot && !container.opened) { container.opened = true; Quests.note('open', 'chest', 1); }
+        Sound.play('door', container.x);
     },
 
     close() {
-        this.isOpen = false;
+        const c = this.currentChest;
+        this.isOpen = this.isLocked = this.isTombstone = false;
         this.currentChest = null;
-        this.isLocked = false;
-        this.isTombstone = false;
+        // An empty treasure chest is gone when one leaves it
+        if (c?.loot && !c.inventory.some(i => i)) { World.chests.remove(c); World.fx('poof', c.x, c.y + 10); }
     },
 
     // Check if tombstone is empty and auto-destroy
     checkTombstoneEmpty() {
-        if (!this.isTombstone || !this.currentChest) return;
-        const hasItems = this.currentChest.inventory.some(item => item !== null);
-        if (!hasItems) {
-            // Remove tombstone from world
-            World.removeTombstoneNear(this.currentChest.x);
-            Game.showMessage('The tombstone crumbles away.', 2);
-            this.close();
-        }
+        if (!this.isTombstone || !this.currentChest || this.currentChest.inventory.some(item => item)) return;
+        const c = this.currentChest;
+        this.close();
+        World.tombstones.remove(c);
+        World.fx('poof', c.x, c.y + 10);
+        Game.showMessage('The tombstone crumbles away.', 2);
     },
 
     getLayout(canvasW, canvasH) {
-        const totalW = this.COLS * (this.SLOT_SIZE + this.GAP);
-        const totalH = this.ROWS * (this.SLOT_SIZE + this.GAP) + 30;
+        const totalW = this.COLS * (this.SLOT_SIZE + this.GAP), totalH = this.ROWS * (this.SLOT_SIZE + this.GAP) + 30;
+        return { startX: UIMenu.besideX(canvasW, totalW) + 8, startY: canvasH - 100 - totalH - 15, totalW, totalH };
+    },
+    slots() {
+        const { startX, startY } = this.getLayout(Seats.cur.uiW, Seats.cur.uiH), out = [], me = this, step = this.SLOT_SIZE + this.GAP;
+        for (let i = 0; i < this.COLS * this.ROWS; i++) out.push({
+            key: 'chest' + i, x: startX + (i % this.COLS) * step, y: startY + 30 + Math.floor(i / this.COLS) * step, s: this.SLOT_SIZE,
+            get: () => me.currentChest?.inventory[i],
+            // The whole list is new, so that other players get to know it
+            set: v => { if (!me.currentChest) return; const inv = [...me.currentChest.inventory]; inv[i] = v; me.currentChest.inventory = inv; me.checkTombstoneEmpty(); },
+            takes: () => me.isLocked ? 'Cannot place items in the tombstone!' : true
+        });
+        return out;
+    },
+    spots() { return Slots.spots(this.slots()).map((o, i) => ({ ...o, first: i === 0 })); },
 
-        // Center the combined unit (Inventory + Gap + Chest)
-        // Inventory Width = 448, Gap = 20, Chest Width = totalW
-        const invTotalW = 448;
-        const combinedW = invTotalW + 20 + totalW;
-        const invStartX = (canvasW - combinedW) / 2;
-
-        const startX = invStartX + invTotalW + 20;
-        const targetBottomY = canvasH - 100;
-        const startY = targetBottomY - totalH - 15; // Account for panelPad (15) in render
-
-        return { startX, startY, totalW, totalH };
+    // All of it at once
+    takeAll() {
+        for (const s of this.slots()) {
+            const item = s.get();
+            if (!item) continue;
+            const rest = Inventory.stow(item);
+            if (rest) { s.set(rest); Game.showMessage('Your bag is full!', 1.5); return; }
+            s.set(null);
+            if (!this.isOpen) return;
+        }
+        Sound.play('tick');
+        Game.closeMenus();
     },
 
-    handleMouseDown(mouseX, mouseY, canvasW, canvasH, shiftKey = false, ctrlKey = false, button = 0) {
-        if (!this.isOpen || !this.currentChest) return false;
-
-        const { startX, startY, totalW, totalH } = this.getLayout(canvasW, canvasH);
-
-        for (let row = 0; row < this.ROWS; row++) {
-            for (let col = 0; col < this.COLS; col++) {
-                const sx = startX + col * (this.SLOT_SIZE + this.GAP);
-                const sy = startY + 30 + row * (this.SLOT_SIZE + this.GAP);
-                if (mouseX >= sx && mouseX < sx + this.SLOT_SIZE && mouseY >= sy && mouseY < sy + this.SLOT_SIZE) {
-                    const idx = row * this.COLS + col;
-                    if (this.currentChest.inventory[idx]) {
-                        const item = this.currentChest.inventory[idx];
-                        if (button === 2) {
-                            // Right click: move to second hand
-                            this.currentChest.inventory[idx] = null;
-                            Inventory.moveToSecondHand(item);
-                            this.checkTombstoneEmpty();
-                            return true;
-                        }
-                        // Left click: pick up for drag
-                        if (item.stackable && item.count > 1 && (shiftKey || ctrlKey)) {
-                            let takeCount = ctrlKey ? 1 : Math.max(1, Math.floor(item.count / 2));
-                            Inventory.dragItem = { ...item, count: takeCount };
-                            item.count -= takeCount;
-                            Inventory.dragSource = { type: 'chest', idx, locked: this.isLocked };
-                        } else {
-                            Inventory.dragItem = item;
-                            this.currentChest.inventory[idx] = null;
-                            Inventory.dragSource = { type: 'chest', idx, locked: this.isLocked };
-                        }
-                        this.checkTombstoneEmpty();
-                        return true;
-                    }
-                    // Clicked empty slot in chest
-                    return true;
-                }
-            }
-        }
-
-        // Check if click is within the UI panel area: intercept to prevent world clicks
-        const panelPad = 15;
-        if (mouseX >= startX - panelPad && mouseX <= startX + totalW + panelPad &&
-            mouseY >= startY - panelPad && mouseY <= startY + totalH + panelPad) {
-            return true;
-        }
-
-        return false;
+    handleMouseDown(x, y, w, h, shift, ctrl, button) {
+        if (!this.currentChest) return false;
+        if (UIMenu.inside(this.ui.all, x, y)) { this.takeAll(); return true; }
+        return Slots.down(this.slots(), x, y, shift, ctrl, button) || UIMenu.inside(this.ui, x, y);
     },
-
-    handleMouseUp(mouseX, mouseY, canvasW, canvasH) {
-        if (!this.isOpen || !this.currentChest) return false;
-
-        const { startX, startY, totalW, totalH } = this.getLayout(canvasW, canvasH);
-
-        if (Inventory.dragItem) {
-            for (let row = 0; row < this.ROWS; row++) {
-                for (let col = 0; col < this.COLS; col++) {
-                    const sx = startX + col * (this.SLOT_SIZE + this.GAP);
-                    const sy = startY + 30 + row * (this.SLOT_SIZE + this.GAP);
-                    if (mouseX >= sx && mouseX < sx + this.SLOT_SIZE && mouseY >= sy && mouseY < sy + this.SLOT_SIZE) {
-                        const idx = row * this.COLS + col;
-
-                        // If locked (tombstone), prevent placing items IN
-                        if (this.isLocked) {
-                            // Only allow putting back to original slot if dragged FROM this chest
-                            if (Inventory.dragSource && Inventory.dragSource.type === 'chest' && Inventory.dragSource.idx === idx) {
-                                // Allow putting back
-                            } else {
-                                Game.showMessage("Cannot place items in the tombstone!", 1.5);
-                                return true;
-                            }
-                        }
-
-                        // Stack if same item
-                        if (this.currentChest.inventory[idx] && this.currentChest.inventory[idx].id === Inventory.dragItem.id && Inventory.dragItem.stackable) {
-                            const space = this.currentChest.inventory[idx].maxStack - this.currentChest.inventory[idx].count;
-                            const add = Math.min(Inventory.dragItem.count, space);
-                            this.currentChest.inventory[idx].count += add;
-                            Inventory.dragItem.count -= add;
-                            if (Inventory.dragItem.count <= 0) {
-                                Inventory.dragItem = null;
-                                Inventory.dragSource = null;
-                                return true;
-                            }
-                        }
-
-                        // Swap or place
-                        const temp = this.currentChest.inventory[idx];
-                        this.currentChest.inventory[idx] = Inventory.dragItem;
-                        Inventory.dragItem = temp;
-
-                        if (Inventory.dragItem) {
-                            Inventory.dragSource = { type: 'chest', idx, locked: this.isLocked };
-                        } else {
-                            Inventory.dragSource = null;
-                        }
-                        return true;
-                    }
-                }
-            }
-        }
-
-        // Intercept all clicks within the panel bounds to prevent "drop to ground"
-        const panelPad = 15;
-        if (mouseX >= startX - panelPad && mouseX <= startX + totalW + panelPad &&
-            mouseY >= startY - panelPad && mouseY <= startY + totalH + panelPad) {
-            return true;
-        }
-
+    handleMouseUp(x, y) {
+        if (!this.currentChest) return false;
+        if (Slots.up(this.slots(), x, y)) return true;
+        if (UIMenu.inside(this.ui, x, y) && Inventory.dragSource?.type !== 'shop_buy') { Inventory.putBack(); return true; }
         return false;
     },
 
     render(ctx, canvasW, canvasH) {
         if (!this.isOpen || !this.currentChest) return;
-
-        const { startX, startY, totalW, totalH } = this.getLayout(canvasW, canvasH);
-        const panelPad = 15;
-
-        // Update stored bounds for other logic (like closing on movement)
-        this.ui.x = startX - panelPad;
-        this.ui.y = startY - panelPad;
-        this.ui.w = totalW + panelPad * 2;
-        this.ui.h = totalH + panelPad * 2;
-
-        // Panel background
-        ctx.fillStyle = this.isTombstone ? '#2a1a1a' : '#1a2a14';
-        ctx.strokeStyle = this.isTombstone ? '#884444' : '#4a8a3a';
+        const { startX, startY, totalW, totalH } = this.getLayout(canvasW, canvasH), pad = 15, grave = this.isTombstone;
+        Object.assign(this.ui, { x: startX - pad, y: startY - pad, w: totalW + pad * 2, h: totalH + pad * 2 });
+        ctx.fillStyle = grave ? '#2a1a1a' : '#1a2a14';
+        ctx.strokeStyle = grave ? '#884444' : '#4a8a3a';
         ctx.lineWidth = 2;
         ctx.fillRect(this.ui.x, this.ui.y, this.ui.w, this.ui.h);
         ctx.strokeRect(this.ui.x, this.ui.y, this.ui.w, this.ui.h);
-
-        // Title
-        ctx.fillStyle = this.isTombstone ? '#cc8888' : '#88cc88';
+        ctx.fillStyle = grave ? '#cc8888' : '#88cc88';
         ctx.font = 'bold 16px monospace';
-        ctx.fillText(this.isTombstone ? 'TOMBSTONE' : 'CHEST', startX, startY + 20);
-
-        if (this.isLocked) {
-            ctx.fillStyle = '#ff8888';
-            ctx.font = '10px monospace';
-            ctx.fillText('(Take only)', startX + 110, startY + 20);
-        }
-
-        // Slots
-        for (let row = 0; row < this.ROWS; row++) {
-            for (let col = 0; col < this.COLS; col++) {
-                const x = startX + col * (this.SLOT_SIZE + this.GAP);
-                const y = startY + 30 + row * (this.SLOT_SIZE + this.GAP);
-                const idx = row * this.COLS + col;
-
-                ctx.fillStyle = this.isLocked ? 'rgba(50,30,30,0.8)' : 'rgba(40,50,30,0.8)';
-                ctx.fillRect(x, y, this.SLOT_SIZE, this.SLOT_SIZE);
-                ctx.strokeStyle = this.isLocked ? 'rgba(120,60,60,0.6)' : 'rgba(60,100,40,0.6)';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(x, y, this.SLOT_SIZE, this.SLOT_SIZE);
-
-                if (this.currentChest.inventory[idx]) {
-                    Inventory.renderItemIcon(ctx, this.currentChest.inventory[idx], x + 6, y + 6, this.SLOT_SIZE - 12);
-                }
-            }
-        }
+        ctx.fillText(this.title, startX, startY + 20);
+        const b = this.ui.all = { x: startX + totalW - 134, y: startY + 1, w: 130, h: 24 };
+        ctx.fillStyle = grave ? '#553030' : '#2f5526'; ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(`TAKE ALL (${Controls.label(Seats.cur.pointer === 'pad' ? 'KeyB' : 'KeyF')})`, b.x + b.w / 2, b.y + 16);
+        ctx.textAlign = 'left';
+        for (const o of this.slots()) Slots.draw(ctx, o, grave ? 'rgba(50,30,30,0.8)' : 'rgba(40,50,30,0.8)', grave ? 'rgba(120,60,60,0.6)' : 'rgba(60,100,40,0.6)');
     }
 };

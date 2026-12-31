@@ -1,727 +1,311 @@
-// npcs.js - NPCs (Polar Bear, Zombie) system
-
+// npcs.js - Zombies, polar bears, wolves and what lives below.
+//
+// The host moves them. When one of them strikes it counts up npc.strike, and
+// each screen looks whether that hits someone who plays there.
 const NPCs = {
-    // entities is now a tracked collection
     entities: null,
-    particles: [],
+    spawnWait: 0,
+
+    // w h: size, at: how near it has to be, dmg, cool: seconds between blows
+    KINDS: {
+        zombie: { name: 'Zombie', w: 24, h: 50, hp: 80, speed: 42, at: 34, dmg: 9, cool: 1.1, pic: [40, 56], cause: 'Eaten by a zombie', blood: '#5a8a4a' },
+        polar_bear: { name: 'Polar Bear', w: 64, h: 54, hp: 130, speed: 112, at: 46, dmg: 20, cool: 1.3, pic: [80, 60], cause: 'Mauled by a polar bear' },
+        wolf: { name: 'Wolf', w: 50, h: 34, hp: 42, speed: 185, at: 40, dmg: 9, cool: 1, pic: [66, 37], cause: 'Torn apart by wolves' },
+        zombie_bat: { name: 'Zombie Bat', w: 30, h: 24, hp: 28, speed: 96, at: 26, dmg: 6, cool: 0.9, pic: [42, 34], fly: true, cause: 'Drained by a zombie bat', blood: '#8050a0' },
+        skeleton: { name: 'Skeleton', w: 22, h: 48, hp: 52, speed: 68, at: 36, dmg: 11, cool: 1.2, pic: [40, 56], jump: 330, cause: 'Slain by a skeleton', blood: '#e0dcc8' },
+        frost_slime: { name: 'Frost Slime', w: 32, h: 26, hp: 38, speed: 120, at: 26, dmg: 8, cool: 1, pic: [40, 32], hop: 270, cold: 8, cause: 'Frozen by a slime', blood: '#80d0f0' },
+        frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true }
+    },
 
     init() {
         this.entities = SpatialSyncDB.createCollection('npcs', []);
-        this.particles = [];
+        this.spawnWait = 5;
     },
+
+    spawn(type, x, y, more = {}) {
+        const k = this.KINDS[type], level = more.level ?? (Difficulty.getLevel(x) || 0);
+        const hp = Math.round(k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
+        return this.entities.push({ type, x, y, vx: 0, vy: 0, w: k.w, h: k.h, hp, maxHp: hp, facing: Math.random() < 0.5 ? 1 : -1, strike: 0, wind: 0, push: 0, aggro: false, ...more, level });
+    },
+
+    isActive(n) { return n.hp > 0; },
 
     update(dt) {
-        if (Game.gameOver) return;
+        // Blows on those who play here
+        for (const n of this.entities) {
+            if (n._strike === undefined) n._strike = n.strike;
+            if (n._strike !== n.strike) { n._strike = n.strike; this.land(n); }
+        }
+        if (!Network.isHost) return;
+        const all = SpatialSyncDB.players.filter(p => !p.dead);
+        this.come(dt, all);
+        for (let i = this.entities.length - 1; i >= 0; i--) {
+            const n = this.entities[i];
+            if (!n) continue;
+            if (n.hp <= 0) { this.die(n); this.entities.remove(n); continue; }
+            let near = null, dist = 1e9;
+            for (const p of all) {
+                if (!!p.under !== !!n.under) continue;
+                const d = Math.abs(p.x - n.x) + (n.under ? Math.abs(p.y - n.y) : 0);
+                if (d < dist) { dist = d; near = p; }
+            }
+            if (dist > 1800) {
+                if (n.type === 'zombie' || n.type === 'wolf') { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
+                continue;
+            }
+            n._lost = 0;
+            this.think(n, this.KINDS[n.type], near, dist, dt);
+        }
+    },
 
-        if (Network.isClient) {
-            // Client dead reckoning
-            for (let i = 0; i < this.entities.length; i++) {
-                const npc = this.entities[i];
-                if (npc.type === 'zombie_bat') {
-                    npc.x += npc.vx * dt;
-                    npc.y += (npc.vy || 0) * dt;
-                    if (npc.vx !== 0) npc.facing = npc.vx > 0 ? 1 : -1;
-                } else if (npc.vx !== 0) {
-                    npc.x += npc.vx * dt;
-                    npc.y = World.getSurfaceY(npc.x);
-                    npc.facing = npc.vx > 0 ? 1 : -1;
-                }
-            }
-            // Particles
-            for (let i = this.particles.length - 1; i >= 0; i--) {
-                const p = this.particles[i];
-                p.x += p.vx * dt;
-                p.y += p.vy * dt;
-                p.life -= dt;
-                if (p.life <= 0) this.particles.splice(i, 1);
-            }
+    // Zombies at night, wolves in the wild
+    come(dt, all) {
+        this.spawnWait -= dt;
+        const above = all.filter(p => !p.under);
+        if (this.spawnWait > 0 || !above.length) return;
+        this.spawnWait = 1.2 + Math.random() * 1.5;
+        const p = above[Math.floor(Math.random() * above.length)], side = Math.random() < 0.5 ? 1 : -1, count = t => { let c = 0; for (const n of this.entities) if (n.type === t && !n.under) c++; return c; };
+        const x = Math.max(200, Math.min((World.WORLD_WIDTH - 5) * World.TILE_SIZE, p.x + side * (780 + Math.random() * 260)));
+        if (Survival.isNight && count('zombie') < Math.min(26, 2 + Survival.dayCount * 2) * (0.6 + all.length * 0.4) * (Survival.isBloodMoon() ? 1.6 : 1)) {
+            if (!World.isOpenWater(x)) this.spawn('zombie', x, World.getSurfaceY(x), { immuneToBlue: Math.random() < 0.10 + 0.01 * Survival.dayCount });
+        }
+        if (Difficulty.getDistance(x) > 90 && count('wolf') < 3 + all.length && Math.random() < (Survival.isNight ? 0.12 : 0.025) && !World.isOpenWater(x)) {
+            for (let i = 0; i < 2 + Math.random() * 2; i++) this.spawn('wolf', x + i * 40 * side, World.getSurfaceY(x), {});
+            World.fx('howl', x, 0);
+        }
+    },
+
+    // What it wants
+    think(n, k, p, dist, dt) {
+        n._cool = (n._cool ?? 0.4) - dt;
+        n._turn = (n._turn || 0) - dt;
+        if (n.push) { n._kick = n.push; n.push = 0; }
+        if (Math.abs(n._kick || 0) > 12) { n._kick *= Math.exp(-dt * 8); } else n._kick = 0;
+        const blood = Survival.isBloodMoon(), speed = k.speed * (n.type === 'zombie' ? (1 + Math.min(1.5, (Survival.dayCount - 1) * 0.1)) * (blood ? 1.5 : 1) : 1 + Math.min(0.5, n.level * 0.05));
+        let go = 0, target = null;
+        // A blow takes a moment, so that one can step back
+        if (n.wind > 0) {
+            n.wind -= dt;
+            if (n.wind <= 0) { n.wind = 0; n.strike++; n._cool = k.cool * (blood ? 0.8 : 1); }
+            this.move(n, k, 0, dt);
             return;
         }
+        if (n.type === 'zombie') {
+            if (!Survival.isNight && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
+            const dark = this.fear(n, blood, p, dist);
+            if (dark) go = dark; else if (dist < 900) target = p;
+        } else if (n.type === 'polar_bear') {
+            const fish = !n.aggro && World.groundItems.near(n.x - 600, n.x + 600).filter(g => /fish/.test(g.item.id) && Math.abs(g.y - World.getSurfaceY(g.x)) < 30).sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x))[0];
+            if (fish) {
+                go = Math.sign(fish.x - n.x);
+                if (Math.abs(fish.x - n.x) < 30) { World.groundItems.remove(fish); n.hp = Math.min(n.maxHp, n.hp + 20); n._rest = 6; go = 0; }
+            } else if (n._rest > 0 && !n.aggro) n._rest -= dt;
+            else if (n.aggro || dist < 330) target = p;
+            if (n.aggro && dist > 1300) n.aggro = false;
+        } else if (n.under) {
+            // Down there they see one from the same room, or when hurt
+            if (p && (n.aggro || dist < 420 && Math.abs(p.y - n.y) < 90 || n._seen > 0)) { target = p; if (dist < 420) n._seen = 4; }
+            n._seen = (n._seen || 0) - dt;
+        } else if (dist < 620 || n.aggro) target = p;
 
-        // Spawn Zombies at night (Host only)
-        if (Survival.isNight) {
-            // Determine max zombies based on day count
-            const maxZombies = Survival.dayCount * 2
-            let zombieCount = this.entities.filter(e => e.type === 'zombie').length;
-
-            if (zombieCount < maxZombies && Math.random() < 0.01) {
-                this.spawnZombie();
-            }
+        if (target) {
+            const dx = target.x - n.x, dy = target.y - n.y;
+            if (k.boss && this.boss(n, k, target, dist, dt)) return;
+            const high = Math.abs(dy + (k.fly ? 14 : 0)) < (k.fly ? 36 : 54);
+            if (Math.abs(dx) < k.at && high) {
+                if (n._cool <= 0) { n.wind = k.boss ? 0.55 : n.type === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
+                if (Math.abs(dx) > k.w / 2) n.facing = Math.sign(dx);
+            } else go = Math.sign(dx);
+            if (k.fly) { this.fly(n, k, target, speed, dt); return; }
+        } else if (!go) {
+            n._wander = (n._wander || 0) - dt;
+            if (n._wander <= 0) { n._go = Math.random() < 0.35 ? 0 : Math.random() < 0.5 ? -0.4 : 0.4; n._wander = 2 + Math.random() * 4; }
+            go = n._go || 0;
+            if (k.fly) { this.fly(n, k, null, speed * 0.5, dt); return; }
         }
-
-        // Spawn Zombie Bats in dungeons (Host only, any time)
-        if (Dungeons.dungeons.length > 0) {
-            const maxBats = Dungeons.dungeons.length * (2 + Math.floor(Survival.dayCount / 2));
-            const batCount = this.entities.filter(e => e.type === 'zombie_bat').length;
-            if (batCount < maxBats && Math.random() < 0.005) {
-                this.spawnZombieBat();
-            }
-        }
-
-        for (let i = this.entities.length - 1; i >= 0; i--) {
-            const npc = this.entities[i];
-
-            if (npc.despawn) {
-                this.entities.splice(i, 1);
-                continue;
-            }
-
-            if (npc.hp <= 0) {
-                this.handleDeath(npc);
-                this.entities.splice(i, 1);
-                continue;
-            }
-
-            // Sleep Optimization (Host Only)
-            let nearestPlayerDist = Infinity;
-            for (const pid in SpatialSyncDB.players) {
-                const p = SpatialSyncDB.players[pid];
-                const d = Math.abs(p.x - npc.x);
-                if (d < nearestPlayerDist) nearestPlayerDist = d;
-            }
-            if (nearestPlayerDist > 2500) {
-                // Too far from any player (approx 60 tiles away)
-                continue; // Skip AI update
-            }
-
-            if (npc.type === 'zombie') {
-                // Determine speed (faster each night, even faster on blood moon)
-                let baseSpeed = 40 + (Survival.dayCount - 1) * 5;
-                const isBloodMoon = Survival.dayCount % 3 === 0;
-                if (isBloodMoon) baseSpeed *= 1.5;
-
-                npc.speed = baseSpeed;
-
-                const distToPlayer = Math.abs(npc.x - Player.x);
-
-                let lightDir = 0;
-                let nearestLight = null;
-                let minLightDist = 300; // Light radius to avoid
-
-                for (const fire of World.campfires) {
-                    if (!fire.lit) continue;
-
-                    let avoidThis = !npc.aggro && !isBloodMoon; // Normal behavior
-
-                    // Blue campfire overrides blood moon & aggro
-                    if (fire.isBlue && !npc.immuneToBlue) {
-                        avoidThis = true;
-                    }
-
-                    if (avoidThis && Math.abs(fire.x - npc.x) < minLightDist) {
-                        nearestLight = fire;
-                        minLightDist = Math.abs(fire.x - npc.x);
-                    }
-                }
-
-                if (World.torches) {
-                    for (const torch of World.torches) {
-                        let avoidThis = !npc.aggro && !isBloodMoon;
-                        if (torch.lit && avoidThis && Math.abs(torch.x - npc.x) < minLightDist) {
-                            nearestLight = torch;
-                            minLightDist = Math.abs(torch.x - npc.x);
-                        }
-                    }
-                }
-
-                let avoidThisPlayer = !npc.aggro && !isBloodMoon;
-                if (avoidThisPlayer) {
-                    const heldItem = Inventory.getSelectedItem();
-                    const offHandItem = Inventory.secondHand;
-                    const playerHasTorch = (heldItem && heldItem.id === 'torch' && heldItem.lit && heldItem.durability > 0) ||
-                        (offHandItem && offHandItem.id === 'torch' && offHandItem.lit && offHandItem.durability > 0);
-                    if (playerHasTorch && distToPlayer < minLightDist) {
-                        nearestLight = Player;
-                        minLightDist = distToPlayer;
-                    }
-                }
-
-                if (nearestLight) {
-                    lightDir = npc.x > nearestLight.x ? 1 : -1;
-                }
-
-                let desiredVx = npc.vx;
-
-                if (lightDir !== 0) {
-                    // Run away from light
-                    desiredVx = npc.speed * lightDir;
-                } else if (distToPlayer < 800) { // Chase player if in range
-                    desiredVx = npc.x < Player.x ? npc.speed : -npc.speed;
-                } else {
-                    // Wander
-                    npc.wanderTimer -= dt;
-                    if (npc.wanderTimer <= 0) {
-                        desiredVx = (Math.random() < 0.5 ? -1 : 1) * npc.speed * 0.5;
-                        npc.wanderTimer = 2 + Math.random() * 3;
-                    }
-                }
-
-                npc.directionCooldown = (npc.directionCooldown || 0) - dt;
-
-                // Only allow changing moving direction if cooldown is finished
-                if (Math.sign(desiredVx) !== Math.sign(npc.vx) && desiredVx !== 0 && npc.vx !== 0) {
-                    if (npc.directionCooldown <= 0) {
-                        npc.vx = desiredVx;
-                        npc.directionCooldown = 1.0; // 1 second cooldown
-                    }
-                } else {
-                    npc.vx = desiredVx;
-                }
-
-                // Despawn if day time
-                if (!Survival.isNight) {
-                    npc.despawn = true; // Despawn cleanly without dropping loot
-                    continue;
-                }
-            }
-            else if (npc.type === 'polar_bear') {
-                const distToPlayer = Math.abs(npc.x - Player.x);
-                let targetX = null;
-
-                if (!npc.aggro) {
-                    // Look for dropped fish
-                    let nearestFish = null;
-                    let minFishDist = 600;
-                    for (const gItem of World.groundItems) {
-                        if (gItem.item.id === 'raw_fish' || gItem.item.id === 'cooked_fish' || gItem.item.id === 'raw_fish_large' || gItem.item.id === 'cooked_fish_large') {
-                            const d = Math.abs(gItem.x - npc.x);
-                            if (d < minFishDist) {
-                                minFishDist = d;
-                                nearestFish = gItem;
-                            }
-                        }
-                    }
-
-                    if (nearestFish) {
-                        targetX = nearestFish.x;
-                        if (minFishDist < 30) {
-                            // Eat fish
-                            World.removeGroundItemNear(nearestFish.x);
-                            npc.hp = Math.min(npc.maxHp, npc.hp + 20); // heal
-                            npc.wanderTimer = 3; // pause after eating
-                            npc.vx = 0;
-                            continue;
-                        }
-                    } else if (distToPlayer < 400 && distToPlayer > 30) {
-                        targetX = Player.x;
-                    }
-                } else {
-                    // Aggroed (shot by player)
-                    targetX = Player.x;
-                }
-
-                let desiredVx = 0;
-                if (targetX !== null) {
-                    desiredVx = npc.x < targetX ? npc.speed * 1.2 : -npc.speed * 1.2;
-                }
-
-                if (desiredVx !== 0) {
-                    if (npc.directionCooldown === undefined) npc.directionCooldown = 0;
-                    npc.directionCooldown -= dt;
-
-                    if (Math.sign(desiredVx) !== Math.sign(npc.vx) && npc.vx !== 0) {
-                        if (npc.directionCooldown <= 0) {
-                            npc.vx = desiredVx;
-                            npc.directionCooldown = 0.5; // 0.5s turn limit
-                        }
-                    } else {
-                        npc.vx = desiredVx;
-                    }
-                } else {
-                    // Wander
-                    npc.wanderTimer -= dt;
-                    if (npc.wanderTimer <= 0) {
-                        npc.vx = (Math.random() < 0.5 ? -1 : 1) * npc.speed * 0.5;
-                        npc.wanderTimer = 3 + Math.random() * 5;
-                    }
-                }
-            }
-            else if (npc.type === 'zombie_bat') {
-                // Find this bat's dungeon
-                const dungeon = Dungeons.dungeons.find(d => d.worldX === npc.dungeonWorldX);
-                if (!dungeon) { npc.despawn = true; continue; }
-
-                // Scale speed with day count and blood moon
-                let baseSpeed = 70 + (Survival.dayCount - 1) * 8;
-                const isBloodMoon = Survival.dayCount % 3 === 0;
-                if (isBloodMoon) baseSpeed *= 1.5;
-                npc.speed = baseSpeed;
-
-                // World position of a node (same formula as player.js updateDungeonMovement)
-                const nodePos = (key) => {
-                    const nd = dungeon.nodes[key];
-                    if (!nd) return null;
-                    return {
-                        x: dungeon.worldX + nd.x * Dungeons.ROOM_SIZE + 10,
-                        y: dungeon.surfaceY - nd.y * Dungeons.ROOM_SIZE - 20
-                    };
-                };
-
-                // Player is "visible" if they are in this same dungeon
-                const playerInDungeon = Player.dungeonState &&
-                    Player.dungeonState.inDungeon &&
-                    Player.dungeonState.dungeon &&
-                    Player.dungeonState.dungeon.worldX === npc.dungeonWorldX;
-
-                // Blue campfire avoidance: check if any blue campfire is near bat's current node
-                let fleeTarget = null;
-                for (const fire of World.campfires) {
-                    if (!fire.lit || !fire.isBlue) continue;
-                    if (Math.abs(fire.x - npc.x) < 280) { fleeTarget = fire; break; }
-                }
-
-                // --- Node arrival: pick next target when bat reaches its target node ---
-                const tpos = nodePos(npc.targetNodeKey);
-                if (!tpos) {
-                    // Invalid target — snap to a valid node
-                    const fallbackKeys = Object.keys(dungeon.nodes);
-                    if (fallbackKeys.length > 0) {
-                        npc.currentNodeKey = fallbackKeys[0];
-                        npc.targetNodeKey = fallbackKeys[0];
-                        const fp = nodePos(npc.currentNodeKey);
-                        if (fp) { npc.x = fp.x; npc.y = fp.y; }
-                    }
-                } else {
-                    const tdx = tpos.x - npc.x;
-                    const tdy = tpos.y - npc.y;
-                    const tdist = Math.sqrt(tdx * tdx + tdy * tdy);
-
-                    if (tdist < 18) {
-                        // Arrived — advance current node and pick the next one
-                        npc.currentNodeKey = npc.targetNodeKey;
-                        const node = dungeon.nodes[npc.currentNodeKey];
-
-                        if (node && node.connections.length > 0) {
-                            if (fleeTarget) {
-                                // Flee: pick neighbor furthest from the campfire
-                                let bestKey = node.connections[0];
-                                let bestDist = -1;
-                                for (const cKey of node.connections) {
-                                    const cp = nodePos(cKey);
-                                    if (cp) {
-                                        const d = Math.abs(cp.x - fleeTarget.x);
-                                        if (d > bestDist) { bestDist = d; bestKey = cKey; }
-                                    }
-                                }
-                                npc.targetNodeKey = bestKey;
-                            } else if (playerInDungeon) {
-                                // Chase: pick neighbor whose world pos is closest to player
-                                // (greedy graph walk — never passes through walls)
-                                let bestKey = node.connections[0];
-                                let bestDist = Infinity;
-                                for (const cKey of node.connections) {
-                                    const cp = nodePos(cKey);
-                                    if (cp) {
-                                        const d = (cp.x - Player.x) ** 2 + (cp.y - Player.y) ** 2;
-                                        if (d < bestDist) { bestDist = d; bestKey = cKey; }
-                                    }
-                                }
-                                npc.targetNodeKey = bestKey;
-                            } else {
-                                // Wander: random neighbor, avoid reversing unless dead end
-                                const forward = node.connections.filter(k => k !== npc.prevNodeKey);
-                                const pool = forward.length > 0 ? forward : node.connections;
-                                npc.prevNodeKey = npc.currentNodeKey;
-                                npc.targetNodeKey = pool[Math.floor(Math.random() * pool.length)];
-                            }
-                        }
-                        npc.vx = 0; npc.vy = 0;
-                    } else {
-                        // Still travelling toward target node
-                        npc.vx = (tdx / tdist) * npc.speed;
-                        npc.vy = (tdy / tdist) * npc.speed;
-                    }
-                }
-
-                // Apply 2D movement along node edge
-                npc.x += npc.vx * dt;
-                npc.y += npc.vy * dt;
-                if (npc.vx !== 0) npc.facing = npc.vx > 0 ? 1 : -1;
-                npc.x = Math.max(40, Math.min((World.WORLD_WIDTH - 1) * World.TILE_SIZE, npc.x));
-
-                // Attack player when on the same node or very close
-                if (!Player.isDead) {
-                    const adx = npc.x - Player.x;
-                    const ady = npc.y - Player.y;
-                    const distToPlayer = Math.sqrt(adx * adx + ady * ady);
-                    if (distToPlayer < 35) {
-                        npc.attackTimer -= dt;
-                        if (npc.attackTimer <= 0) {
-                            const bm = Survival.dayCount % 3 === 0;
-                            Player.stats.sleep = Math.max(0, Player.stats.sleep - (bm ? 12 : 8));
-                            Player.stats.warmth = Math.max(0, Player.stats.warmth - 3);
-                            npc.attackTimer = 0.4;
-                        }
-                    }
-                }
-
-                continue; // Skip standard ground-based movement + attack
-            }
-
-            // Apply movement
-            if (npc.vx !== 0) npc.facing = npc.vx > 0 ? 1 : -1;
-
-            const nextX = npc.x + npc.vx * dt;
-            const newCol = World.getColumnAt(nextX);
-
-            // Basic collision with water and gates
-            if ((newCol && newCol.type === 'water' && !World.isBridgeAt(nextX)) || World.isGateAt(nextX)) {
-                npc.vx = 0;
-                // If it's a gate and we are chasing player, attack gate
-                const gate = World.getGateNear(nextX);
-                if (gate && !gate.open) {
-                    npc.attackTimer -= dt;
-                    if (npc.attackTimer <= 0) {
-                        gate.durability -= (npc.type === 'polar_bear' ? 10 : 5);
-                        Game.showMessage('A gate is being attacked!', 1.5);
-                        if (gate.durability <= 0) {
-                            gate.durability = 0;
-                            gate.open = true;
-                            Game.showMessage('A gate was broken!', 2);
-                        }
-                        npc.attackTimer = 1.0;
-                    }
-                }
-            } else {
-                npc.x = nextX;
-            }
-
-            // Clamp to world
-            npc.x = Math.max(40, Math.min((World.WORLD_WIDTH - 1) * World.TILE_SIZE, npc.x));
-            npc.y = World.getSurfaceY(npc.x);
-
-            // Attack player
-            if (Player.isDead) continue;
-            const pDist = Math.abs(npc.x - Player.x);
-            if (pDist < 40) {
-                npc.vx = 0;
-                npc.attackTimer -= dt;
-                if (npc.attackTimer <= 0) {
-                    // Deal damage
-                    const isBloodMoon = npc.type === 'zombie' && Survival.dayCount % 3 === 0;
-
-                    if (npc.type === 'zombie') {
-                        Player.stats.sleep = Math.max(0, Player.stats.sleep - (isBloodMoon ? 15 : 10));
-                        Player.stats.warmth = Math.max(0, Player.stats.warmth - 5);
-                    } else if (npc.type === 'polar_bear') {
-                        Player.stats.warmth = Math.max(0, Player.stats.warmth - 20);
-                        // Maybe damage clothes?
-                        if (Inventory.clothing && Inventory.clothing.durability > 0) {
-                            Inventory.clothing.durability -= 5;
-                            if (Inventory.clothing.durability <= 0) {
-                                Inventory.clothing = null;
-                                Game.showMessage('Your clothing was destroyed!', 2);
-                            }
-                        }
-                    }
-                    npc.attackTimer = 0.5; // Attack every 1 second
-                }
-            }
-        }
-
-        // Update particles
-        for (let i = this.particles.length - 1; i >= 0; i--) {
-            const p = this.particles[i];
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
-            p.life -= dt;
-            if (p.life <= 0) this.particles.splice(i, 1);
-        }
+        // It does not turn around at once
+        if (go && n.vx && Math.sign(go) !== Math.sign(n.vx) && n._turn > 0) go = Math.sign(n.vx) * Math.abs(go);
+        else if (go && Math.sign(go) !== Math.sign(n.vx)) n._turn = n.type === 'wolf' ? 0.25 : 0.5;
+        this.move(n, k, go * speed, dt, target);
     },
 
-    spawnZombie() {
-        // Spawn off-screen
-        const side = Math.random() < 0.5 ? 1 : -1;
-        const x = Math.max(40, Math.min((World.WORLD_WIDTH - 1) * World.TILE_SIZE, Player.x + side * (Game.width / 2 + 100 + Math.random() * 200)));
-        this.entities.push({
-            type: 'zombie',
-            x: x,
-            y: World.getSurfaceY(x),
-            vx: 0,
-            vy: 0,
-            speed: 40,
-            hp: 80, // Heavy
-            maxHp: 80,
-            facing: 1,
-            wanderTimer: 0,
-            attackTimer: 0,
-            immuneToBlue: Math.random() < 0.10 + 0.01 * Survival.dayCount, // 10% chance to ignore blue campfire, increase by 1% every day
-            aggro: false
+    // Light keeps zombies away. A blue fire also does on a Blood Moon.
+    fear(n, blood, p, dist) {
+        let from = null, near = 300;
+        const shy = !n.aggro && !blood, see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200) { near = d; from = o; } };
+        for (const f of World.campfires.near(n.x - 300, n.x + 300)) see(f, f.lit && (shy || f.isBlue && !n.immuneToBlue));
+        if (shy) {
+            for (const t of World.torches.near(n.x - 300, n.x + 300)) see(t, t.lit);
+            for (const s of World.structures.near(n.x - 300, n.x + 300)) see(s, s.kind === 'lamp');
+            if (p?.light && dist < near) from = p;
+        }
+        return from ? Math.sign(n.x - from.x) || 1 : 0;
+    },
+
+    move(n, k, vx, dt, target = null) {
+        const kick = n._kick || 0;
+        if (n.under) {
+            n.vx = kick || (k.hop ? (n._air ? n.vx : 0) : vx);
+            n.vy = Math.max(-800, n.vy - Caves.GRAVITY * dt);
+            if (k.hop && !n._air && !kick && vx && (n._hop = (n._hop || 0) - dt) <= 0) { n.vy = k.hop; n.vx = vx; n._hop = 0.35 + Math.random() * 0.5; n.y += 1; }
+            const o = { x: n.x, y: n.y, vx: n.vx, vy: n.vy, w: Math.min(k.w, 30), h: k.h }, met = Caves.move(o, dt);
+            n.x = o.x; n.y = o.y; n.vy = o.vy;
+            n._air = !met.ground;
+            if (k.jump && met.ground && met.wall && vx) n.vy = k.jump;
+            if (n._leap && met.ground) { n._leap = false; this.pound(n); }
+        } else {
+            n.vx = kick || vx;
+            const nx = n.x + n.vx * dt, wall = World.blockAt(nx + Math.sign(n.vx) * k.w / 4);
+            if (n.vx && wall && Math.abs(wall.x - nx) < Math.abs(wall.x - n.x) + 1 && Math.abs(wall.x - n.x) > 4) {
+                n.vx = 0;
+                if ((target || n.aggro) && n._cool <= 0) {
+                    n._cool = 1; n.wind = 0;
+                    const much = n.type === 'polar_bear' ? 14 : 6;
+                    if (wall.kind) Build.hit(wall, much);
+                    else {
+                        wall.durability = Math.max(0, wall.durability - much);
+                        World.fx('wood', wall.x, wall.y + 30);
+                        if (wall.durability <= 0) { wall.open = true; World.tell('A gate was broken!', 3); } else if (!(this._warned > Survival.time)) { this._warned = Survival.time + 12; World.tell('A gate is being attacked!', 2); }
+                    }
+                }
+            } else if (n.vx && !World.isOpenWater(nx)) n.x = Math.max(80, Math.min((World.WORLD_WIDTH - 3) * World.TILE_SIZE, nx));
+            else n.vx = 0;
+            n.y = World.getSurfaceY(n.x);
+            // Stakes
+            for (const s of World.structures.near(n.x - 26, n.x + 26)) if (s.kind === 'stakes' && Math.abs(s.y - n.y) < 40 && !(n._stung > Survival.time)) { n._stung = Survival.time + 0.7; this.hurt(n, 14, 0, false); n.x -= n.vx * dt * 0.6; Build.hit(s, 1.2); break; }
+        }
+        if (Math.abs(n.vx) > 2 && !kick) n.facing = n.vx > 0 ? 1 : -1;
+    },
+
+    fly(n, k, target, speed, dt) {
+        const kick = n._kick || 0;
+        n._flap = (n._flap || Math.random() * 9) + dt;
+        let vx = 0, vy = 0;
+        if (target) {
+            const dx = target.x - n.x, dy = target.y + 22 - n.y, d = Math.hypot(dx, dy) || 1;
+            if (d > 14) { vx = dx / d * speed; vy = dy / d * speed; }
+            // Round a corner: down to where the passages are
+            if (n._stuck > 0) { n._stuck -= dt; vy = -speed; vx = Math.sign(dx) * speed * 0.5; }
+        } else vx = (n._go || 0) * speed * 2;
+        n.vx = kick || vx; n.vy = vy + Math.sin(n._flap * 5) * 26;
+        const o = { x: n.x, y: n.y, vx: n.vx, vy: n.vy, w: 22, h: 20 }, met = Caves.move(o, dt, { fly: true });
+        n.x = o.x; n.y = o.y;
+        if (met.wall) { if (target) n._stuck = 0.4; else n._go = -(n._go || 0.4); }
+        if (Math.abs(vx) > 8) n.facing = vx > 0 ? 1 : -1;
+    },
+
+    // The Frost King leaps, calls for help and shakes ice off the roof
+    boss(n, k, target, dist, dt) {
+        n._leaps = (n._leaps ?? 4) - dt;
+        if (n.hp < n.maxHp * 0.55 && !n.called) {
+            n.called = true;
+            World.tell('The Frost King calls for help!', 2.5, n.x);
+            for (const s of [-1, 1]) this.spawn('frost_slime', n.x + s * 40, n.y + 6, { under: true, dun: n.dun, room: n.room, level: n.level, aggro: true });
+        }
+        if (n._leap) { n.vy -= Caves.GRAVITY * dt; const o = { x: n.x, y: n.y, vx: n._lvx, vy: n.vy, w: 30, h: k.h }, met = Caves.move(o, dt); n.x = o.x; n.y = o.y; n.vy = o.vy; if (met.ground) { n._leap = false; this.pound(n); } return true; }
+        if (n._leaps <= 0 && dist < 260 && !n._air) {
+            n._leaps = n.hp < n.maxHp * 0.5 ? 3 : 4.6;
+            n._leap = true; n.vy = 120 + Math.random() * 60; n._lvx = Math.max(-260, Math.min(260, (target.x - n.x) * 2.4)); n.y += 2;
+            n.facing = Math.sign(target.x - n.x) || 1;
+            return true;
+        }
+        return false;
+    },
+    pound(n) {
+        n.pounds = (n.pounds || 0) + 1;
+        World.fx('pound', n.x, n.y, { by: n.id });
+        const d = Dungeons.dungeons.find(d => d.id === n.dun), r = d?.rooms.find(r => r.id === n.room);
+        if (r) for (let i = 0; i < 3; i++) World.props.push({ kind: 'icicle', brief: true, dun: d.id, x: r.x0 + 20 + (r.x1 - r.x0 - 40) * Math.random(), y: r.y + r.h - 6, floor: r.y, down: Survival.time });
+    },
+    // Who stands on the ground feels it. Called on each screen.
+    quake(x, y) {
+        Seats.each(() => { if (Player.under && Player.grounded && Math.abs(Player.y - y) < 30 && Math.abs(Player.x - x) < 125) Player.hurt(13, 'Crushed by the Frost King', x, 0.6); });
+    },
+
+    land(n) {
+        const k = this.KINDS[n.type];
+        Seats.each(() => {
+            if (Player.isDead || Player.under !== !!n.under) return;
+            const dx = Player.x - n.x, cabin = Player.ride && Vehicles.KINDS[Player.ride.kind].cabin;
+            if (Math.abs(dx) > k.at + 16 || Math.abs(Player.y - n.y) > (k.fly ? 50 : 62) || !k.fly && dx * n.facing < -18 || cabin && !k.boss && n.type !== 'polar_bear') return;
+            if (Player.hurt(Math.round(k.dmg * (1 + n.level * 0.08) * (n.type === 'zombie' && Survival.isBloodMoon() ? 1.4 : 1)), k.cause, n.x) && k.cold) Player.stats.warmth = Math.max(0, Player.stats.warmth - k.cold);
         });
+        if (n.type === 'polar_bear' || n.type === 'wolf') Sound.play('growl', n.x);
     },
 
-    spawnPolarBear() {
-        // Spawn off-screen far away
-        const side = Math.random() < 0.5 ? 1 : -1;
-        const x = Math.max(40, Math.min((World.WORLD_WIDTH - 1) * World.TILE_SIZE, Player.x + side * (Game.width + 500 + Math.random() * 500)));
-        this.entities.push({
-            type: 'polar_bear',
-            x: x,
-            y: World.getSurfaceY(x),
-            vx: 0,
-            vy: 0,
-            speed: 110, // Slightly faster than player with slope penalties
-            hp: 80, // Heavy
-            maxHp: 80,
-            facing: 1,
-            wanderTimer: 0,
-            attackTimer: 0,
-            directionCooldown: 0,
-            aggro: false
-        });
+    // From a blow, a shot, a trap
+    hurt(n, much, dir, crit) {
+        if (n.hp <= 0) return;
+        n.hp = n.hp - much;
+        n.aggro = true;
+        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.type === 'polar_bear' ? 120 : 260);
+        n._flash = Survival.time + 0.12;
+        World.fx('blood', n.x, n.y + this.KINDS[n.type].h * 0.6, { n: Math.round(much), crit, color: this.KINDS[n.type].blood });
     },
 
-    spawnZombieBat() {
-        if (Dungeons.dungeons.length === 0) return;
-        const dungeon = Dungeons.dungeons[Math.floor(Math.random() * Dungeons.dungeons.length)];
-        const nodeKeys = Object.keys(dungeon.nodes).filter(k => dungeon.nodes[k].y > 0);
-        if (nodeKeys.length === 0) return;
-
-        const startKey = nodeKeys[Math.floor(Math.random() * nodeKeys.length)];
-        const node = dungeon.nodes[startKey];
-
-        // Pick a random connected neighbor as initial target so the bat is moving immediately
-        const connections = node.connections;
-        const targetKey = connections.length > 0
-            ? connections[Math.floor(Math.random() * connections.length)]
-            : startKey;
-
-        const worldX = dungeon.worldX + node.x * Dungeons.ROOM_SIZE + 10;
-        const worldY = dungeon.surfaceY - node.y * Dungeons.ROOM_SIZE - 20;
-
-        const hp = 30 + Survival.dayCount * 5;
-        this.entities.push({
-            type: 'zombie_bat',
-            x: worldX,
-            y: worldY,
-            vx: 0,
-            vy: 0,
-            speed: 70,
-            hp: hp,
-            maxHp: hp,
-            facing: 1,
-            attackTimer: 0,
-            dungeonWorldX: dungeon.worldX,
-            currentNodeKey: startKey,
-            targetNodeKey: targetKey,
-            prevNodeKey: null,
-        });
-    },
-
-    handleDeath(npc) {
-        if (npc.type === 'zombie') {
-            // Drop at most 1 item, mostly nothing
-            if (Math.random() < 0.3) { // 30% chance to drop anything
-                const r = Math.random();
-                let dropId;
-                let count = 1;
-
-                if (r < 0.4) dropId = 'firewood';
-                else if (r < 0.8) dropId = 'rock';
-                else if (r < 0.9) { dropId = 'money'; count = Math.floor(Math.random() * 10) + 1; }
-                else if (r < 0.95) dropId = 'bait';
-                else dropId = 'raw_fish';
-
-                const def = Inventory.ITEMS[dropId];
-                if (def) World.addGroundItem(npc.x, { ...def, count, durability: def.maxDurability });
-            }
-        } else if (npc.type === 'zombie_bat') {
-            // Small chance to drop bait or money
-            if (Math.random() < 0.25) {
-                const r = Math.random();
-                let dropId = r < 0.6 ? 'bait' : 'money';
-                const count = dropId === 'money' ? Math.floor(Math.random() * 5) + 1 : 1;
-                const def = Inventory.ITEMS[dropId];
-                if (def) World.addGroundItem(npc.x, { ...def, count, durability: def.maxDurability });
-            }
-        } else if (npc.type === 'polar_bear') {
-            // Drop hide on the ground
-            const dropDef = Inventory.ITEMS['hide'];
-            World.addGroundItem(npc.x, { ...dropDef, count: 1, durability: dropDef.maxDurability });
-
-            // Drop a polar bear egg at a random location
-            const randomX = Math.max(0, Math.min((World.WORLD_WIDTH - 1) * World.TILE_SIZE, Math.random() * World.WORLD_WIDTH * World.TILE_SIZE));
-            World.polarBearEggs.push({
-                x: randomX,
-                surfaceY: World.getSurfaceY(randomX),
-            });
+    damageInLine(x, y, dx, dy, dist, damage, under) {
+        let best = null, near = dist;
+        for (const n of this.entities) {
+            if (n.hp <= 0 || !!n.under !== !!under) continue;
+            const k = this.KINDS[n.type], cy = n.y + k.h / 2, along = (n.x - x) * dx + (cy - y) * dy;
+            if (along < -10 || along > near) continue;
+            // The farther, the wider the shot
+            if (Math.abs((n.x - x) * dy - (cy - y) * dx) > Math.max(k.w, k.h) / 2 + 4 + along * 0.05) continue;
+            if (under && !Caves.clear(x, y, n.x, cy)) continue;
+            best = n; near = along;
         }
+        if (best) this.hurt(best, damage * Math.max(0.25, 1 - near / dist), Math.sign(dx) || 1, near < 70);
+        return best;
     },
 
-    damageInLine(x, dist, direction, damage) {
-        // Find closest entity in line (ignoring verticality for ease of use)
-        let closestDist = Infinity;
-        let closestNpc = null;
-
-        for (const npc of this.entities) {
-            if ((direction > 0 && npc.x > x && npc.x < x + dist) ||
-                (direction < 0 && npc.x < x && npc.x > x - dist)) {
-
-                const distanceX = Math.abs(npc.x - x);
-                if (distanceX < closestDist) {
-                    closestDist = distanceX;
-                    closestNpc = npc;
-                }
-            }
+    die(n) {
+        const drop = (id, count = 1, dx = 0) => World.addGroundItem(n.x + dx, Inventory.createItem(id, count), n.under ? Caves.floorBelow(n.x + dx, n.y + 4, 400) ?? n.y : null), r = Math.random(), rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+        World.fx('poof', n.x, n.y + 10);
+        if (n.type === 'zombie') { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
+        else if (n.type === 'zombie_bat') { if (r < 0.35) drop(r < 0.2 ? 'bait' : 'money', rnd(1, 5)); }
+        else if (n.type === 'skeleton') { if (r < 0.5) drop(r < 0.3 ? 'money' : r < 0.42 ? 'iron' : 'bandage', r < 0.3 ? rnd(5, 15) : 1); }
+        else if (n.type === 'frost_slime') { if (r < 0.35) drop(r < 0.28 ? 'bait' : 'gem', 1); }
+        else if (n.type === 'wolf') { if (r < 0.3) drop('hide'); }
+        else if (n.type === 'polar_bear') {
+            drop('hide');
+            // Far away a new one grows up
+            const x = Math.random() * (World.WORLD_WIDTH - 10) * World.TILE_SIZE;
+            if (Difficulty.getDistance(x) > 90) World.polarBearEggs.push({ x, y: World.getSurfaceY(x) });
         }
-
-        if (closestNpc) {
-            // Damage scales from 1x at point blank to 0.2x at max distance
-            const multiplier = Math.max(0.2, 1 - (closestDist / dist));
-            closestNpc.hp -= damage * multiplier;
-            closestNpc.aggro = true; // Agros if hit
-
-            // Push back slightly
-            closestNpc.x += direction * 20;
-        }
+        if (n.dun) Dungeons.slain(n);
+        Quests.note('kill', n.type, 1);
     },
 
-    spawnPellet(x, y, dir, maxDist) {
-        this.particles.push({
-            type: 'pellet',
-            x: x,
-            y: y,
-            vx: dir * (800 + Math.random() * 400),
-            vy: (Math.random() - 0.5) * 50,
-            life: 0.2 + Math.random() * 0.1,
-            maxLife: 0.3
-        });
-    },
+    // ---- drawing
 
-    spawnShotgunEffects(x, y, dir) {
-        const muzzleX = x + dir * 20;
-
-        // Small muzzle flash dot
-        this.particles.push({
-            type: 'flash',
-            x: muzzleX,
-            y: y,
-            vx: 0,
-            vy: 0,
-            life: 0.07,
-            maxLife: 0.07,
-        });
-
-        // Bullet tracers — 5 fast bright streaks with slight spread
-        for (let i = 0; i < 5; i++) {
-            this.particles.push({
-                type: 'pellet',
-                x: muzzleX,
-                y: y + (Math.random() - 0.5) * 6,
-                vx: dir * (800 + Math.random() * 400),
-                vy: (Math.random() - 0.5) * 80,
-                life: 0.12 + Math.random() * 0.08,
-                maxLife: 0.2,
-            });
-        }
-
-        // A couple of smoke puffs
-        for (let i = 0; i < 3; i++) {
-            this.particles.push({
-                type: 'smoke',
-                x: muzzleX + dir * Math.random() * 15,
-                y: y + (Math.random() - 0.5) * 8,
-                vx: dir * (15 + Math.random() * 30),
-                vy: 25 + Math.random() * 35,
-                life: 0.35 + Math.random() * 0.3,
-                maxLife: 0.65,
-            });
-        }
-    },
-
-    render(ctx, camera, canvasW, canvasH) {
-        const baseY = canvasH * 0.6;
-        for (const npc of this.entities) {
-            const sx = npc.x - camera.x + canvasW / 2;
-            const sy = baseY - npc.y + camera.y;
-
-            if (sx < -100 || sx > canvasW + 100) continue;
-
+    render(ctx, view) {
+        const now = Date.now();
+        for (const n of this.entities) {
+            const { x: sx, y: sy } = Game.worldToScreen(n.x, n.y);
+            if (sx < -100 || sx > view.width + 100 || sy < -60 || sy > view.height + 140) continue;
+            const k = this.KINDS[n.type], [w, h] = k.pic, moving = Math.abs(n.vx) > 3 || k.fly;
+            const frame = moving ? Math.floor(now / (n.type === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;
             ctx.save();
             ctx.translate(sx, sy);
-            ctx.scale(npc.facing, 1);
-
-            const isMoving = npc.vx !== 0 || (npc.vy || 0) !== 0;
-            const bobY = isMoving ? Math.sin(Date.now() / 150) * 3 : 0;
-
-            if (npc.type === 'zombie') {
-                const img = Assets.get('zombie');
-                if (img) {
-                    const frameWidth = img.width / 3;
-                    const frameHeight = img.height / 2;
-                    const animFrame = isMoving ? Math.floor(Date.now() / 150) % 6 : 0;
-                    const col = animFrame % 3;
-                    const row = Math.floor(animFrame / 3);
-                    ctx.drawImage(img, col * frameWidth, row * frameHeight, frameWidth, frameHeight, -20, -56 - bobY, 40, 56);
-                }
-            } else if (npc.type === 'zombie_bat') {
-                const img = Assets.get('zombie_bat');
-                if (img) {
-                    const frameWidth = img.width / 3;
-                    const frameHeight = img.height / 2;
-                    const animFrame = Math.floor(Date.now() / 120) % 6; // Always animate (bats flap wings)
-                    const col = animFrame % 3;
-                    const row = Math.floor(animFrame / 3);
-                    ctx.drawImage(img, col * frameWidth, row * frameHeight, frameWidth, frameHeight, -16, -28 - bobY, 32, 28);
-                } else {
-                    // Fallback if asset not loaded
-                    ctx.fillStyle = '#553366';
-                    ctx.fillRect(-12, -20 - bobY, 24, 20);
-                }
-            } else if (npc.type === 'polar_bear') {
-                const img = Assets.get('polar_bear');
-                if (img) {
-                    const frameWidth = img.width / 3;
-                    const frameHeight = img.height / 2;
-                    const animFrame = isMoving ? Math.floor(Date.now() / 150) % 6 : 0;
-                    const col = animFrame % 3;
-                    const row = Math.floor(animFrame / 3);
-                    ctx.drawImage(img, col * frameWidth, row * frameHeight, frameWidth, frameHeight, -40, -60 - bobY, 80, 60);
-                }
-            }
-
-            // Render health bar
-            if (npc.hp < npc.maxHp) {
-                const hWidth = npc.type === 'zombie_bat' ? 30 : 40;
-                const hHeight = 4;
-                const hy = npc.type === 'polar_bear' ? -75 : npc.type === 'zombie_bat' ? -38 : -70;
-                ctx.fillStyle = 'black';
-                ctx.fillRect(-hWidth / 2 - 1, hy - bobY - 1, hWidth + 2, hHeight + 2);
-                ctx.fillStyle = npc.type === 'zombie_bat' ? '#aa44ff' : 'red';
-                ctx.fillRect(-hWidth / 2, hy - bobY, hWidth * Math.max(0, npc.hp / npc.maxHp), hHeight);
-            }
-
+            if (k.boss) World.glow(ctx, 0, -50, 90, '90,190,255');
+            ctx.scale(n.facing || 1, 1);
+            // Leans back before a blow, then forward
+            if (n.wind > 0) ctx.rotate(-0.16);
+            else if (n._strike !== undefined && n._seenStrike !== n.strike) { n._seenStrike = n.strike; n._hitAt = Survival.time; }
+            if (Survival.time - (n._hitAt ?? -9) < 0.18) { ctx.rotate(0.2); ctx.translate(6, 0); }
+            if (k.hop) { const s = n._air || n.vy > 20 ? 1.15 : 1 + Math.sin(now / 200 + n._f) * 0.06; ctx.scale(2 - s, s); }
+            const bob = moving && !k.fly && !k.hop ? Math.abs(Math.sin(now / 150)) * 2.5 : 0;
+            Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame);
+            if (n._flash > Survival.time) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7; Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame); }
             ctx.restore();
+            if (n.hp < n.maxHp && !k.boss) World.bar(ctx, sx, sy - h - 12, k.fly ? 30 : 40, 4, n.hp / n.maxHp, ['#ff3030', '#ff3030', '#ff3030']);
         }
+    },
 
-        // Render particles
-        for (const p of this.particles) {
-            const px = p.x - camera.x + canvasW / 2;
-            const py = baseY - p.y + camera.y;
-
-            if (p.type === 'flash') {
-                const t = p.life / p.maxLife;
-                ctx.globalAlpha = t;
-                ctx.fillStyle = '#ffffa0';
-                ctx.beginPath();
-                ctx.arc(px, py, 6, 0, Math.PI * 2);
-                ctx.fill();
-            } else if (p.type === 'smoke') {
-                const t = p.life / p.maxLife;
-                ctx.globalAlpha = t * 0.38;
-                const size = 3 + (1 - t) * 16;
-                ctx.fillStyle = '#bbbbbb';
-                ctx.beginPath();
-                ctx.arc(px, py, size, 0, Math.PI * 2);
-                ctx.fill();
-            } else {
-                // Pellet / default
-                if (px < -10 || px > canvasW + 10) continue;
-                ctx.globalAlpha = p.life / (p.maxLife || 0.3);
-                ctx.fillStyle = '#ffe844';
-                ctx.fillRect(px - 1, py - 1, 6, 3);
-            }
-        }
-        ctx.globalAlpha = 1;
+    // A large bar for a boss who is near
+    bossNear() {
+        if (!Player.under) return null;
+        for (const n of this.entities) if (this.KINDS[n.type].boss && Math.abs(n.x - Player.x) < 330 && Math.abs(n.y - Player.y) < 130) return n;
+        return null;
     }
 };

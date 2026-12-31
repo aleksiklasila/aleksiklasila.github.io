@@ -1,91 +1,77 @@
+// assets.js — Pictures. The game loads the small ones of assets/baked, which
+// tools/bake_sprites.py makes from the big ones.
 const Assets = {
     images: {},
-    processed: {},
-    toLoad: [
-        { name: 'player_idle', src: 'assets/player_idle.png' },
-        { name: 'player_walk', src: 'assets/player_walk.png' },
-        { name: 'tree', src: 'assets/tree.png' },
-        { name: 'campfire_anim', src: 'assets/campfire_anim.png' },
-        { name: 'campfire_on', src: 'assets/campfire_on.png' },
-        { name: 'campfire_off', src: 'assets/campfire_off.png' },
-        { name: 'campfire_blue_anim', src: 'assets/campfire_blue_anim.png' },
-        { name: 'campfire_blue_on', src: 'assets/campfire_blue_on.png' },
-        { name: 'campfire_blue_off', src: 'assets/campfire_blue_off.png' },
-        { name: 'shop', src: 'assets/shop.png' },
-        { name: 'repair_shop', src: 'assets/repair_shop.png' },
-        { name: 'axe', src: 'assets/item_axe.png' },
-        { name: 'hammer', src: 'assets/item_hammer.png' },
-        { name: 'fishing_rod', src: 'assets/item_fishing_rod.png' },
-        { name: 'ice_drill', src: 'assets/item_ice_drill.png' },
-        { name: 'scoop', src: 'assets/item_scoop.png' },
-        { name: 'flint_steel', src: 'assets/item_flint_steel.png' },
-        { name: 'tent', src: 'assets/item_tent.png' },
-        { name: 'money', src: 'assets/item_money.png' },
-        { name: 'wood', src: 'assets/item_wood.png' },
-        { name: 'raw_fish', src: 'assets/item_raw_fish.png' },
-        { name: 'cooked_fish', src: 'assets/item_cooked_fish.png' },
-        // Fallbacks for large fish variants
-        { name: 'raw_fish_large', src: 'assets/item_raw_fish.png' },
-        { name: 'cooked_fish_large', src: 'assets/item_cooked_fish.png' },
-        { name: 'torch', src: 'assets/item_torch.png' },
-        { name: 'torch_off', src: 'assets/item_torch_off.png' },
-        { name: 'fish_egg', src: 'assets/item_fish_egg.png' },
-        { name: 'tree_egg', src: 'assets/item_tree_egg.png' },
-        { name: 'polar_bear_egg', src: 'assets/polar_bear_egg.png' },
-        { name: 'shovel', src: 'assets/item_shovel.png' },
-        { name: 'simple_bridge', src: 'assets/item_simple_bridge.png' },
-        { name: 'pickaxe', src: 'assets/pickaxe.png' },
-        { name: 'rock', src: 'assets/rock.png' },
-        { name: 'item_rock', src: 'assets/item_rock.png' },
-        { name: 'anvil', src: 'assets/anvil.png' },
-        { name: 'chest', src: 'assets/chest.png' },
-        { name: 'item_chest', src: 'assets/item_chest.png' },
-        { name: 'tombstone', src: 'assets/tombstone.png' },
-        { name: 'gate_open', src: 'assets/gate_open.png' },
-        { name: 'gate_closed', src: 'assets/gate_closed.png' },
-        { name: 'shotgun', src: 'assets/shotgun.png' },
-        { name: 'hide', src: 'assets/hide.png' },
-        { name: 'zombie', src: 'assets/zombie.png' },
-        { name: 'zombie_bat', src: 'assets/zombie_bat.png' },
-        { name: 'polar_bear', src: 'assets/polar_bear.png' },
-        { name: 'elevator', src: 'assets/elevator.png' }
-    ],
     loadedCount: 0,
 
-    init(onComplete) {
-        if (this.toLoad.length === 0) {
-            onComplete();
-            return;
-        }
+    // Names that differ from the file, or share one
+    FILES: {
+        axe: 'item_axe', hammer: 'item_hammer', fishing_rod: 'item_fishing_rod', ice_drill: 'item_ice_drill',
+        scoop: 'item_scoop', flint_steel: 'item_flint_steel', tent: 'item_tent', money: 'item_money',
+        wood: 'item_wood', firewood: 'item_wood', raw_fish: 'item_raw_fish', cooked_fish: 'item_cooked_fish',
+        raw_fish_large: 'item_raw_fish', cooked_fish_large: 'item_cooked_fish', smoked_fish: 'smoked_fish',
+        torch: 'item_torch', torch_off: 'item_torch_off', shovel: 'item_shovel', simple_bridge: 'item_simple_bridge'
+    },
+    PLAIN: ['player_idle', 'player_walk', 'tree', 'rock', 'item_rock', 'pickaxe', 'anvil', 'chest', 'item_chest', 'shotgun', 'hide',
+        'campfire_anim', 'campfire_on', 'campfire_off', 'campfire_blue_anim', 'campfire_blue_on', 'campfire_blue_off',
+        'shop', 'repair_shop', 'gate_open', 'gate_closed', 'fishing_hole', 'tombstone', 'elevator',
+        'zombie', 'zombie_bat', 'polar_bear', 'skeleton', 'frost_king', 'frost_slime', 'wolf',
+        'inn', 'garage', 'town_hall', 'outfitter', 'smokehouse', 'house_0', 'house_1', 'house_2', 'watchtower', 'trader', 'beacon',
+        'mine_entrance', 'crypt_entrance', 'scaffold', 'plot',
+        'wall_wood', 'wall_stone', 'door_closed', 'door_open', 'stakes', 'cabin', 'ice_hut', 'rack', 'lamp', 'ladder',
+        'iron_door', 'portcullis', 'lever_on', 'lever_off', 'trap_spikes', 'icicle', 'barrel', 'crystals', 'bones',
+        'kicksled', 'snowmobile', 'snowcat',
+        'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait',
+        ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
 
-        this.toLoad.forEach(item => {
+    // Pictures of 6 frames in a 3x2 grid
+    SHEETS: /^(player_|zombie|polar_bear|skeleton|frost_|wolf|campfire_(blue_)?anim)/,
+
+    init(onComplete) {
+        const list = [...Object.keys(this.FILES), ...this.PLAIN];
+        const byFile = {};
+        for (const name of list) (byFile[this.FILES[name] || name] ||= []).push(name);
+        const files = Object.keys(byFile);
+        const done = () => { if (++this.loadedCount === files.length) onComplete(); };
+        for (const file of files) {
             const img = new Image();
             img.onload = () => {
-                this.images[item.name] = img;
-                this.processed[item.name] = this.removeBackground(img);
-
-                this.loadedCount++;
-                if (this.loadedCount === this.toLoad.length) {
-                    onComplete();
-                }
+                for (const name of byFile[file]) this.images[name] = img;
+                done();
             };
-            img.onerror = () => {
-                console.error("Failed to load asset: " + item.src);
-                this.loadedCount++;
-                if (this.loadedCount === this.toLoad.length) {
-                    onComplete();
-                }
-            };
-            img.src = item.src;
-        });
-    },
-
-    // Removes near-magenta background (r >= 250, g <= 5, b >= 250) from assets
-    removeBackground(img) {
-        return img;
+            img.onerror = () => { console.error('Failed to load asset: ' + file); done(); };
+            img.src = `assets/baked/${file}.png`;
+        }
     },
 
     get(name) {
-        return this.processed[name] || this.images[name] || null;
+        return this.images[name] || null;
+    },
+
+    // Draws a picture, or one frame of a sheet. What is drawn often is kept in
+    // the size it is needed, which is much quicker than shrinking it each time.
+    _sized: new Map(),
+    draw(ctx, name, x, y, w, h, frame = 0) {
+        const img = this.images[name];
+        if (!img) return false;
+        const sheet = this.SHEETS.test(name);
+        const k = this.sharp || 1;
+        const pw = Math.max(1, Math.round(w * k)), ph = Math.max(1, Math.round(h * k));
+        const key = name + '|' + (sheet ? frame % 6 : 0) + '|' + pw + '|' + ph;
+        let c = this._sized.get(key);
+        if (!c) {
+            if (this._sized.size > 900) this._sized.clear();
+            c = document.createElement('canvas');
+            c.width = pw; c.height = ph;
+            const g = c.getContext('2d');
+            const fw = sheet ? img.width / 3 : img.width, fh = sheet ? img.height / 2 : img.height;
+            const f = sheet ? frame % 6 : 0;
+            g.imageSmoothingEnabled = pw < fw;
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(img, (f % 3) * fw, Math.floor(f / 3) * fh, fw, fh, 0, 0, pw, ph);
+            this._sized.set(key, c);
+        }
+        ctx.drawImage(c, x, y, w, h);
+        return true;
     }
 };

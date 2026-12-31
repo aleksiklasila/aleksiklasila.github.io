@@ -1,281 +1,145 @@
 // shop.js — Handles the Shop Interface where players can buy and sell items
-const Shop = {
+let Shop = {
     isOpen: false,
+    at: null,          // Where the building stands
+    kind: 'shop',
 
-    // Items available for purchase in shop
-    saleItems: [],
+    // What is sold where: [item, how many each day]
+    KINDS: {
+        shop: { title: 'FISHING SHOP', pays: 0.75, items: [['ice_drill', 1], ['fishing_rod', 1], ['scoop', 1], ['bait', 20], ['axe', 1], ['pickaxe', 1], ['hammer', 1], ['anvil', 1], ['flint_steel', 1], ['tent', 1], ['firewood', 20], ['raw_fish', 3], ['cooked_fish', 4], ['raw_fish_large', 2], ['cooked_fish_large', 2], ['torch', 4], ['shovel', 1], ['shotgun', 1]] },
+        outfitter: { title: 'OUTFITTER', pays: 0.75, items: [['hide', 2], ['coat', 1], ['bandage', 8], ['sword', 1], ['shotgun', 2], ['tent', 2], ['torch', 5], ['smoked_fish', 5], ['iron', 6], ['rock', 20]] },
+        trader: { title: 'TRADING POST', pays: 1, items: [['bait', 20], ['bandage', 5], ['fuel', 5], ['firewood', 20], ['cooked_fish_large', 3], ['torch', 4], ['iron', 10], ['ice_drill', 1], ['fishing_rod', 1], ['pickaxe', 1], ['sword', 1], ['coat', 1], ['flint_steel', 1], ['tent', 1]] }
+    },
+    // Shared by all who sit here: kind of shop -> { day, items: [{ id, count }] }
+    stock: {},
 
     // The item stack currently placed in the sell slot
     sellSlot: null,
 
     // UI bounds for click detection
-    ui: {
-        x: 0, y: 0, w: 0, h: 0,
-        sellSlotBounds: null,
-        sellButtonBounds: null,
-        buyItemBounds: []
-    },
-    // Track when the shop last restocked
-    lastRestockDay: -1,
+    ui: { x: 0, y: 0, w: 0, h: 0, sellSlotBounds: null, sellButtonBounds: null, buyItemBounds: [] },
 
     init() {
         this.isOpen = false;
         this.sellSlot = null;
-        this.lastRestockDay = -1;
+    },
+    restock() { for (const k in this.stock) delete this.stock[k]; },
 
-        // Available item pool
-        this.allItems = [
-            'ice_drill', 'fishing_rod', 'scoop', 'bait', 'axe', 'pickaxe', 'hammer', 'anvil',
-            'flint_steel', 'tent', 'firewood', 'raw_fish',
-            'cooked_fish', 'raw_fish_large', 'cooked_fish_large', 'torch', 'shovel', 'shotgun'
-        ];
-        this.saleItems = [];
+    get saleItems() {
+        const s = this.stock[this.key];
+        if (s && s.day === Survival.dayCount) return s.items;
+        return (this.stock[this.key] = { day: Survival.dayCount, items: this.KINDS[this.kind].items.map(([id, count]) => ({ id, count })) }).items;
     },
 
-    toggle() {
-        if (!this.isOpen) {
-            // Check if player is near the shop building
-            if (World.shop && Math.abs(Player.x - World.shop.x) < 100) {
-                this.isOpen = true;
-                Inventory.isOpen = true; // Open inventory so player can drag items
-
-                // Render all items in shop at all times
-                if (this.lastRestockDay !== Survival.dayCount) {
-                    this.lastRestockDay = Survival.dayCount;
-                    // Sort available keys logically by category or keep unsorted
-                    this.saleItems = [...this.allItems];
-                }
-
-                Game.showMessage('Welcome to the Shop!', 2);
-            } else {
-                Game.showMessage('You are too far from the shop!', 1.5);
-            }
-        } else {
-            this.close();
-        }
+    open(kind, x) {
+        this.kind = kind;
+        this.at = x;
+        this.key = kind === 'trader' ? 'trader' + Math.round(x) : kind;
+        this.isOpen = Inventory.isOpen = true;
+        Seats.cur.focus = null;
+        Game.showMessage(kind === 'trader' ? 'The trader pays full price.' : 'Welcome to the Shop!', 2);
     },
 
     close() {
         this.isOpen = false;
-        // Return item in sell slot to inventory
-        if (this.sellSlot) {
-            if (!Inventory.addItem(this.sellSlot.id, this.sellSlot.count)) {
-                // If inventory is full, drop it on the ground?
-                // The game currently doesn't have a drop mechanic, we'll just force it back or destroy it if true logic is missing.
-                // For safety, force add to first available empty bag slot manually if additive fails
-                let forced = false;
-                for (let i = 0; i < Inventory.BAG_SIZE; i++) {
-                    if (!Inventory.bag[i]) {
-                        Inventory.bag[i] = this.sellSlot;
-                        forced = true; break;
-                    }
-                }
-                if (!forced) Game.showMessage('Inventory full! Item lost!', 2);
-            }
-            this.sellSlot = null;
-        }
-    },
-
-    handleMouseDown(mouseX, mouseY, canvasW, canvasH, shiftKey = false, ctrlKey = false, button = 0) {
-        if (!this.isOpen) return false;
-
-        // Check if clicked the Sell button
-        if (this.ui.sellButtonBounds) {
-            const b = this.ui.sellButtonBounds;
-            if (mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h) {
-                this.sellItem();
-                return true;
-            }
-        }
-
-        // Check if clicked Sell Slot to pick up item
-        if (this.ui.sellSlotBounds) {
-            const b = this.ui.sellSlotBounds;
-            if (mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h) {
-                if (this.sellSlot) {
-                    const item = this.sellSlot;
-                    if (button === 2) {
-                        this.sellSlot = null;
-                        Inventory.moveToSecondHand(item);
-                        return true;
-                    }
-                    if (item.stackable && item.count > 1 && (shiftKey || ctrlKey)) {
-                        let takeCount = ctrlKey ? 1 : Math.max(1, Math.floor(item.count / 2));
-                        Inventory.dragItem = { ...item, count: takeCount };
-                        item.count -= takeCount;
-                        Inventory.dragSource = { type: 'shop_split' };
-                    } else {
-                        // Pick up item from sell slot
-                        Inventory.dragItem = this.sellSlot;
-                        Inventory.dragSource = { type: 'shop' };
-                        this.sellSlot = null;
-                    }
-                    return true;
-                }
-            }
-        }
-
-        // Check if clicked to Buy an item
-        for (let i = 0; i < this.ui.buyItemBounds.length; i++) {
-            const b = this.ui.buyItemBounds[i];
-            if (mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h) {
-                if (!b.itemId || Inventory.dragItem) return false;
-
-                const def = Inventory.ITEMS[b.itemId];
-
-                if (button === 2) {
-                    if (def.cost && def.cost.money && !Inventory.canAfford({ money: def.cost.money })) {
-                        Game.showMessage(`Not enough money! Need $${def.cost.money}`, 1.5);
-                        return true;
-                    }
-                    if (def.cost && def.cost.money) {
-                        Inventory.payCost({ money: def.cost.money });
-                    }
-                    let item = { ...def, count: 1 };
-                    if (def.maxDurability) item.durability = def.maxDurability;
-                    this.saleItems[b.index] = null;
-                    Inventory.moveToSecondHand(item);
-                    if (def.cost && def.cost.money) {
-                        Game.showMessage(`Bought ${def.name} for $${def.cost.money}`, 1.5);
-                    }
-                    return true;
-                }
-
-                let item = { ...def, count: 1 };
-                if (def.maxDurability) item.durability = def.maxDurability;
-
-                Inventory.dragItem = item;
-                Inventory.dragSource = { type: 'shop_buy', index: b.index };
-                return true;
-            }
-        }
-
-        return false;
-    },
-
-    handleMouseUp(mouseX, mouseY, canvasW, canvasH) {
-        if (!this.isOpen || !Inventory.dragItem) return false;
-
-        if (this.ui.sellSlotBounds) {
-            const b = this.ui.sellSlotBounds;
-            if (mouseX >= b.x && mouseX <= b.x + b.w && mouseY >= b.y && mouseY <= b.y + b.h) {
-
-                // Same item stacking logic
-                if (this.sellSlot && this.sellSlot.id === Inventory.dragItem.id && Inventory.dragItem.stackable) {
-                    const space = this.sellSlot.maxStack - this.sellSlot.count;
-                    const add = Math.min(Inventory.dragItem.count, space);
-                    this.sellSlot.count += add;
-                    Inventory.dragItem.count -= add;
-
-                    if (Inventory.dragItem.count <= 0) {
-                        Inventory.dragItem = null;
-                        Inventory.dragSource = null;
-                        return true;
-                    }
-                }
-
-                // Swap or place
-                const temp = this.sellSlot;
-                this.sellSlot = Inventory.dragItem;
-                Inventory.dragItem = temp;
-
-                if (Inventory.dragItem) {
-                    Inventory.dragSource = { type: 'shop' };
-                } else {
-                    Inventory.dragSource = null;
-                }
-                return true;
-            }
-        }
-
-        return false;
-    },
-
-    sellItem() {
-        if (!this.sellSlot) return;
-
-        // Value is 3/4 of the buy price
-        const def = Inventory.ITEMS[this.sellSlot.id];
-        if (!def.cost || !def.cost.money) return;
-
-        const saleValuePerItem = Math.floor(def.cost.money * 0.75);
-        if (saleValuePerItem <= 0) {
-            Game.showMessage('This item cannot be sold.', 2);
-            return;
-        }
-
-        const totalValue = saleValuePerItem * this.sellSlot.count;
-        Inventory.addItem('money', totalValue);
-
-        Game.showMessage(`Sold ${this.sellSlot.count}x ${def.name} for $${totalValue}`, 2);
+        if (this.sellSlot) Inventory.give(this.sellSlot);
         this.sellSlot = null;
+    },
+
+    // ---- buying
+
+    price(id) { return Inventory.ITEMS[id].cost?.money || 0; },
+    pay(index) {
+        const s = this.saleItems[index], def = Inventory.ITEMS[s.id], cost = this.price(s.id);
+        if (!s.count) { Game.showMessage('Sold out. Come back tomorrow.', 1.5); return false; }
+        if (!Inventory.payCost({ money: cost })) { Game.showMessage(`Not enough money! Need $${cost}`, 1.5); return false; }
+        s.count--;
+        Game.showMessage(`Bought ${def.name} for $${cost}`, 1.5);
+        Sound.play('coin');
+        return true;
+    },
+    buy(index) {
+        const item = Inventory.createItem(this.saleItems[index].id);
+        if (!Inventory.hasRoom(item)) { Game.showMessage('Your bag is full!', 1.5); return; }
+        if (this.pay(index)) Inventory.stow(item);
+    },
+
+    // ---- selling
+
+    slots() {
+        const b = this.ui.sellSlotBounds || { x: -99, y: -99, w: 48 }, shop = this;
+        return [{ key: 'sell', x: b.x, y: b.y, s: b.w, get: () => shop.sellSlot, set: v => { shop.sellSlot = v; }, takes: item => !!item.cost?.money || 'Nobody buys that here.' }];
+    },
+    value(item) {
+        const worn = item.maxDurability ? 0.3 + 0.7 * item.durability / item.maxDurability : 1;
+        return Math.floor(Math.floor((item.cost?.money || 0) * this.KINDS[this.kind].pays) * worn) * item.count;
+    },
+    sellItem() {
+        const item = this.sellSlot;
+        if (!item) return;
+        const v = this.value(item);
+        if (v <= 0) { Game.showMessage('This item cannot be sold.', 2); return; }
+        this.sellSlot = null;
+        Inventory.addItem('money', v);
+        Quests.note('earn', 'money', v);
+        Sound.play('coin');
+        Game.showMessage(`Sold ${item.count}x ${item.name} for $${v}`, 2);
+    },
+
+    handleMouseDown(x, y, w, h, shift, ctrl, button) {
+        if (UIMenu.inside(this.ui.sellButtonBounds, x, y)) { this.sellItem(); return true; }
+        if (Slots.down(this.slots(), x, y, shift, ctrl, button)) return true;
+        const b = this.ui.buyItemBounds.find(b => UIMenu.inside(b, x, y));
+        if (b && !Inventory.dragItem) {
+            // A second button or a controller buys at once. With the mouse one may also drag.
+            if (button === 2 || Seats.cur.pointer === 'pad') this.buy(b.index);
+            else if (this.saleItems[b.index].count) { Inventory.dragItem = Inventory.createItem(this.saleItems[b.index].id); Inventory.dragSource = { type: 'shop_buy', index: b.index }; }
+            return true;
+        }
+        return UIMenu.inside(this.ui, x, y);
+    },
+    handleMouseUp(x, y) {
+        const src = Inventory.dragSource, b = this.ui.buyItemBounds.find(b => UIMenu.inside(b, x, y));
+        if (src?.type === 'shop_buy' && b?.index === src.index) { Inventory.dragItem = Inventory.dragSource = null; this.buy(src.index); return true; }
+        return Slots.up(this.slots(), x, y);
+    },
+    spots() {
+        const out = this.ui.buyItemBounds.map((b, i) => UIMenu.spot('buy' + i, b, { buy: b.index, first: i === 0, sale: b.item }));
+        out.push(...Slots.spots(this.slots()));
+        if (this.ui.sellButtonBounds) out.push(UIMenu.spot('sellbtn', this.ui.sellButtonBounds));
+        return out;
     },
 
     render(ctx, canvasW, canvasH) {
         if (!this.isOpen) return;
-
-        const bounds = UIMenu.renderMenuBase(ctx, canvasW, canvasH, 'FISHING SHOP', this);
+        const bounds = UIMenu.renderMenuBase(ctx, canvasW, canvasH, this.KINDS[this.kind].title, this);
 
         // Draw Items for Sale (Left side)
-        this.ui.buyItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Items for Sale:', this.saleItems, (c, item, i, sx, sy, slotSize) => {
-            if (!item) {
-                c.fillStyle = '#888';
-                c.font = 'bold 12px monospace';
-                c.textAlign = 'center';
-                c.fillText('SOLD', sx + slotSize / 2, sy + slotSize / 2 + 4);
-                c.textAlign = 'left';
+        this.ui.buyItemBounds = UIMenu.renderLeftGrid(ctx, bounds, 'Items for Sale:', this.saleItems, (c, s, i, sx, sy, size) => {
+            const price = this.price(s.id), can = Inventory.hasItem('money', price);
+            Inventory.renderItemIcon(c, { id: s.id }, sx + 6, sy + 6, size - 12);
+            c.textAlign = 'center';
+            if (!s.count) {
+                c.fillStyle = 'rgba(10,16,30,0.75)'; c.fillRect(sx, sy, size, size);
+                c.fillStyle = '#aaa'; c.font = 'bold 12px monospace'; c.fillText('SOLD', sx + size / 2, sy + size / 2 + 4);
             } else {
-                const def = Inventory.ITEMS[item];
-                if (!def) return;
-
-                // Icon
-                Inventory.renderItemIcon(c, { id: item, stackable: false }, sx + 6, sy + 6, slotSize - 12);
-
-                if (def.cost && def.cost.money) {
-                    if (!Inventory.canAfford({ money: def.cost.money })) {
-                        c.fillStyle = 'rgba(255,0,0,0.3)';
-                        c.fillRect(sx, sy, slotSize, slotSize);
-                    }
-
-                    // Price tag
-                    c.fillStyle = Inventory.canAfford({ money: def.cost.money }) ? '#ffaa44' : '#ff4444';
-                    c.font = '10px monospace';
-                    c.textAlign = 'center';
-                    c.fillText(`$${def.cost.money}`, sx + slotSize / 2, sy + slotSize + 12);
-                    c.textAlign = 'left';
-                }
+                if (!can) { c.fillStyle = 'rgba(255,0,0,0.3)'; c.fillRect(sx, sy, size, size); }
+                c.font = '10px monospace';
+                if (s.count > 1) { c.fillStyle = '#cde'; c.fillText('x' + s.count, sx + size - 11, sy + 12); }
+                c.fillStyle = can ? '#ffaa44' : '#ff4444'; c.fillText(`$${price}`, sx + size / 2, sy + size + 12);
             }
+            c.textAlign = 'left';
         });
 
-        // Remap bounds data
-        this.ui.buyItemBounds.forEach(b => b.itemId = b.item);
-
         // Draw Sell Area (Right side)
-        const panelBounds = UIMenu.renderRightPanel(ctx, bounds, 'Sell Items:', '(Drag item here)');
-        this.ui.sellSlotBounds = UIMenu.renderActionSlot(ctx, panelBounds, 48);
-
-        if (this.sellSlot) {
-            const ssx = this.ui.sellSlotBounds.x;
-            const ssy = this.ui.sellSlotBounds.y;
-            const sellSlotSize = this.ui.sellSlotBounds.w;
-
-            Inventory.renderItemIcon(ctx, this.sellSlot, ssx + 8, ssy + 8, sellSlotSize - 16);
-
-            const def = Inventory.ITEMS[this.sellSlot.id];
-            if (def.cost && def.cost.money) {
-                const saleValue = Math.floor(def.cost.money * 0.75) * this.sellSlot.count;
-
-                ctx.fillStyle = '#44ff44';
-                ctx.font = 'bold 12px monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText(`+ $${saleValue}`, ssx + sellSlotSize / 2, ssy + sellSlotSize + 15);
-                ctx.textAlign = 'left';
-            }
-
-            // Sell Button
-            this.ui.sellButtonBounds = UIMenu.renderActionButton(ctx, panelBounds, ssy, sellSlotSize, 'SELL', '#aa3333');
-        } else {
-            this.ui.sellButtonBounds = null;
-        }
+        const panel = UIMenu.renderRightPanel(ctx, bounds, 'Sell Items:', '(Drag item here)');
+        const b = this.ui.sellSlotBounds = UIMenu.renderActionSlot(ctx, panel, 48);
+        this.ui.sellButtonBounds = null;
+        if (!this.sellSlot) return;
+        Inventory.renderItemIcon(ctx, this.sellSlot, b.x + 8, b.y + 8, b.w - 16);
+        ctx.fillStyle = '#44ff44'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+        ctx.fillText(`+ $${this.value(this.sellSlot)}`, b.x + b.w / 2, b.y + b.h + 15);
+        ctx.textAlign = 'left';
+        this.ui.sellButtonBounds = UIMenu.renderActionButton(ctx, panel, b.y, b.h, 'SELL', '#aa3333');
     }
 };
