@@ -28,6 +28,11 @@ export class Round {
     this.turn = 0
     return true
   }
+  // Another hole in place of this one, from the start.
+  redo(par) {
+    this.pars[this.hole] = par; this.cards.forEach(c => { c.length = Math.min(c.length, this.hole) })
+    this.strokes.fill(0); this.done.fill(false); this.turn = 0
+  }
   // how: 'in', 'still', 'out', which may cost more, or 'late', a stroke not made in time.
   stroke(how, i = this.now) {
     this.strokes[i] = Math.min(this.limit(i), this.strokes[i] + 1 + (how === 'out' ? this.rules.out : 0))

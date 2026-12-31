@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SPOTS, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
 import { judge, Flow } from '../bot.js'
-import { pool, holes, plan, make, codeOf, courseOf, fresh, LENGTHS, TOUR, MIXED } from '../courses.js'
+import { pool, holes, plan, make, codeOf, courseOf, fresh, swap, LENGTHS, TOUR, MIXED } from '../courses.js'
 import { Records, idOf, medal } from '../records.js'
 
 const flat = h => JSON.stringify([h.patches, h.segs, h.posts, h.movers, h.pipes, h.cup, h.tee])
@@ -83,4 +83,11 @@ test('a tour and mixed lengths do not repeat either, and a round has different i
 test('no hole opens far more rounds than others', () => {
   const n = {}; for (let seed = 0; seed < 600; seed++) { const id = idOf(plan({ place: 'garden', level: 0, count: 9, long: 1, seed: seed * 997 })[0]); n[id] = (n[id] || 0) + 1 }
   assert.ok(Math.max(...Object.values(n)) < 60 && Object.keys(n).length > 50)
+})
+test('skipping a hole changes only that one, for one that was not there', () => {
+  for (const [place, long, count] of [['garden', 1, 9], [TOUR, MIXED, 18], ['volcano', 3, 18]]) for (let k = 0; k < count; k++) {
+    const c = fresh({ place, level: 0, count, long }), a = plan(c), n = swap(c, k), b = plan(n)
+    assert.ok(!a.includes(b[k])); assert.equal(b[k].place, a[k].place); assert.equal(b[k].long, a[k].long); assert.deepEqual(courseOf(codeOf(n)), n)
+    b.forEach((h, i) => i === k || assert.equal(h, a[i]))
+  }
 })

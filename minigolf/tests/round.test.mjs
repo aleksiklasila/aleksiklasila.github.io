@@ -48,3 +48,7 @@ test('most holes won, where a shared one counts for nobody', () => {
 test('a ball that was knocked in is done, and its turn is left out', () => {
   const r = new Round(['a', 'b', 'c'], [3]); r.stroke('still'); r.sink(1); assert.equal(r.cards[1][0], 1); assert.equal(r.now, 2)
 })
+test('a skipped hole starts anew with another par, and the ones before it stay', () => {
+  const r = new Round(['a', 'b'], [3, 4]); r.stroke('in'); r.stroke('in'); r.next(); r.stroke('still'); r.stroke('in'); r.redo(6)
+  assert.deepEqual(r.cards, [[1], [1]]); assert.deepEqual(r.strokes, [0, 0]); assert.equal(r.par, 6); assert.equal(r.over, false); assert.equal(r.now, r.order[0])
+})
