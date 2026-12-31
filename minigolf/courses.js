@@ -3,6 +3,7 @@
 import { dice } from './shared.js'
 import { SPOTS, LEVELS, LONGS, build, kindOf } from './holes.js'
 import { GOOD } from './good.js'
+import { idOf } from './records.js'
 
 export const LENGTHS = [3, 9, 18]
 const LETTERS = 'GCWVT'
@@ -21,7 +22,8 @@ export function courseOf(code) {
 }
 export const anySeed = () => Math.random() * 36 ** 4 | 0
 
-const holes = (place, level, long) => pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, h.tier, h.seed) }))
+const known = {}
+export const holes = (place, level, long) => known[place + level + long] ||= pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, h.tier, h.seed) }))
 // Which holes, with their pars. No idea comes twice as long as there are others.
 export function plan({ place, level, count, long, seed }) {
   const rnd = dice(seed * 40503 + level * 97 + spots.indexOf(place) * 11 + long * 6151), used = new Set(), all = {}, out = []
@@ -38,17 +40,23 @@ export function plan({ place, level, count, long, seed }) {
     const every = [...new Set(free.map(h => h.kind))], kinds = every.length > 1 && rnd() < .8 ? every.filter(k => k !== 'carousel') : every, k = kinds[rnd() * kinds.length | 0], some = free.filter(h => h.kind === k)
     used.add(k); out.push(some[rnd() * some.length | 0])
   }
-  // It gets harder on the way: in each place the easiest one comes first.
-  const spot = out.map((h, i) => [from(i), h]), next = {}
-  for (const [p] of spot) next[p] ||= spot.filter(o => o[0] === p).map(o => o[1]).sort((a, b) => a.rank - b.rank)
-  return spot.map(([p]) => next[p].shift())
+  return out
+}
+// A new course with as few holes as possible that came lately, above all at its
+// start, as that is what one sees again when one gives up and plays anew.
+// seen: the names of holes, the latest first.
+export function fresh(c, seen, tries = 60) {
+  const when = new Map(seen.map((id, i) => [id, i])), cost = (h, i) => { const n = when.get(idOf(h)); return n === undefined ? 0 : (i ? 1 : 4) / (1 + n / c.count) }
+  let best = null, least = Infinity
+  for (let i = 0; i < tries && least > 0; i++) { const o = { ...c, seed: anySeed() }, v = plan(o).reduce((a, h, i) => a + cost(h, i), 0); if (v < least) { least = v; best = o } }
+  return best
 }
 // Some hole of one kind, to try it. not: the seed it had before. Not every kind
 // is there at each difficulty, as a labyrinth is never easy: then the nearest.
-export function one(place, level, long, kind, not) {
+export function one(place, level, long, kind, not, seen = []) {
   const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, n = long === MIXED ? Math.random() * MIXED | 0 : long
   for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
-    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = some.length ? some : l
+    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), new_ = some.filter(h => !seen.includes(idOf(h))), all = new_.length ? new_ : some.length ? some : l
     if (all.length) return all[Math.random() * all.length | 0]
   }
   return null

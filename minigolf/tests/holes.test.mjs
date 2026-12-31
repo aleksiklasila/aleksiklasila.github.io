@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SPOTS, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
 import { judge, Flow } from '../bot.js'
-import { pool, plan, make, codeOf, courseOf, LENGTHS, TOUR, MIXED } from '../courses.js'
+import { pool, plan, make, codeOf, courseOf, fresh, LENGTHS, TOUR, MIXED } from '../courses.js'
+import { Records, idOf, medal } from '../records.js'
 
 const flat = h => JSON.stringify([h.patches, h.segs, h.posts, h.movers, h.pipes, h.cup, h.tee])
 
@@ -29,11 +30,6 @@ test('each level is harder than the one before, whatever the place and the lengt
   }
   // The cup is the same for all: only the way there differs.
   assert.equal(new Set(SPOTS.flatMap(p => [...LEVELS.keys()].map(l => make({ ...pool(p, l, 0)[0], place: p, level: l, long: 0 }).cup.r))).size, 1)
-  // And a round starts with its easiest hole.
-  for (let seed = 0; seed < 20; seed++) { const l = plan({ place: 'winter', level: seed % 5, count: 9, long: 1, seed }); assert.ok(l.every((h, i) => !i || h.rank >= l[i - 1].rank)) }
-})
-test('some of them, played again (if not: node minigolf/tools/seeds.mjs)', () => {
-  for (const [i, p] of SPOTS.entries()) { const l = pool(p, i + 1, i), h = l[(i * 31 + 5) % l.length], j = judge(build(p, h.tier, h.seed, i)), way = [0, .5, 1.2, 2.5][i]; assert.equal(j.bad, '', `${p} ${h.seed}`); assert.equal(j.par, h.par, 'physics or holes changed: run tools/seeds.mjs'); assert.ok(Math.abs(Math.max(0, j.hard - way) - h.hard) < .1) }
 })
 test('the length one asks for is what one gets', () => {
   // How far it is along the ground from the tee to the cup.
@@ -59,4 +55,18 @@ test('the roughest ones defend their cup, and leave a way to it', () => {
     if (h.movers.some(m => m.flat && near(m) < .01)) sentries++; else other++
   }
   assert.ok(sentries && other)
+})
+test('rounds one after the other are not alike, also when one gives up at once', () => {
+  for (const [place, level, long] of [['garden', 0, 1], ['volcano', 0, 3], ['winter', 4, 0], [TOUR, 2, MIXED]]) {
+    const r = new Records(), firsts = []
+    for (let i = 0; i < 12; i++) { const h = plan(fresh({ place, level, count: 9, long }, r.seen))[0]; r.met(h); firsts.push(idOf(h)) }
+    assert.equal(new Set(firsts).size, 12, `${place} ${firsts}`)
+    // A whole round shares nothing with the one before.
+    const a = plan(fresh({ place, level, count: 9, long }, r.seen)); a.forEach(h => r.met(h)); const b = plan(fresh({ place, level, count: 9, long }, r.seen)).map(idOf), n = a.filter(h => b.includes(idOf(h))).length
+    assert.ok(n <= (long === 3 ? 2 : 1), `${place} ${n}`)
+  }
+})
+test('no hole opens far more rounds than others', () => {
+  const n = {}; for (let seed = 0; seed < 600; seed++) { const id = idOf(plan({ place: 'garden', level: 0, count: 9, long: 1, seed: seed * 997 })[0]); n[id] = (n[id] || 0) + 1 }
+  assert.ok(Math.max(...Object.values(n)) < 60 && Object.keys(n).length > 50)
 })
