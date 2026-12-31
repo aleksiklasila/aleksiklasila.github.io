@@ -85,7 +85,7 @@ export class Hud {
       g.fill(); g.stroke()
     }
     for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, !m.small, m.text === 'Hold' || m.text === 'Next' ? '' : m.text)
-    for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || (k.big ? '#ffb84d' : '#b8e06a'))
+    for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || k.what && '#7ad0ff' || (k.big ? '#ffb84d' : '#b8e06a'))
     // Where one has to go, when one has to go.
     const to = f.stage && (f.stage.peril(p) || f.stage.leaves(p)) && f.stage.newest().at
     if (to) dot({ x: to[0], y: to[1], z: to[2] }, '#ffe14a', true)

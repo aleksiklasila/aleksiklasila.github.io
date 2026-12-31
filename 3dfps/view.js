@@ -32,6 +32,8 @@ vec3 sky(vec3 d) { float h = max(d.y, 0.); vec3 c = mix(skyLow, skyTop, sqrt(h))
 // How many can have a dark spot under their feet.
 const SHADES = 44
 // Packs that are for one thing only.
+// How long the fallen are there, and how fast they go.
+const LIES = .65, FADES = .22
 const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
 
 export class View {
@@ -516,13 +518,17 @@ export class View {
       if (!p.life) continue
       s.gone = p.alive ? 0 : s.gone + dt
       const own = this.cams.some(c => c.me === p)
-      s.shown = own && !p.alive ? !p.drowned : s.gone < 2.9 && y > this.map.drowned
+      // Who fell is gone in a moment: a puff, and the way is clear.
+      const size = p.alive ? 1 : 1 - Math.max(0, s.gone - LIES) / FADES
+      if (!p.alive && s.shown0 && s.gone >= LIES && !s.puffed) { s.puffed = true; this.fx.puff(x, (s.floor ?? y) + .3, z, p.size || 1, p.zed) } else if (p.alive) s.puffed = false
+      s.shown = s.shown0 = size > 0 && y > this.map.drowned && !(own && !p.alive && p.drowned)
+      s.body.scale.setScalar(Math.max(.01, size))
       if (!s.shown || own && p.alive && this.cams.length < 2) continue
       this.roomy(p)
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
-      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, floor: s.floor, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
+      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, floor: s.floor, loads: p.load > 0, runs: p.running }, dt)
       if (s.name) s.name.position.set(x, y + (p.alive ? 2.15 - p.low * .5 : .9), z)
       if (!(this.frames % 4)) s.floor = this.world.under(x, y + .3, z, .1)
       s.at = [x, (s.floor ?? y) + .02, z]
@@ -540,8 +546,8 @@ export class View {
       const s = this.people.get(p.id), own = p === me
       // Who is far away needs fewer corners.
       if (s.shown) { const c = this.eye_, b = s.body.position, d = Math.hypot(b.x - c.x, b.y - c.y, b.z - c.z); s.far(d > near * (s.near ? 1.12 : 1)); s.near = d <= near; s.line.geometry = s.body.geometry; s.line.visible = d < near * 2.6 }
-      s.body.visible = s.shown && !(own && p.alive) && (own || s.gone < 2.9)
-      if (s.body.visible && s.at && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
+      s.body.visible = s.shown && !(own && p.alive)
+      if (s.body.visible && s.at && s.gone < LIES && n < SHADES) { const [x, y, z] = s.at; spots.array.set([x - S, y, z - S, x + S, y, z - S, x + S, y, z + S, x - S, y, z + S], n++ * 12) }
       if (s.name) s.name.visible = !own && p.life > 0 && p.alive && me.alive && p.team === me.team
     }
     this.feet.geometry.setDrawRange(0, n * 6)
@@ -585,7 +591,10 @@ export class View {
         b.position.y = c.position.y = .1
         m.add(a, b, c)
         if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook }
-        if (k.what) { a.material = (this.packInks ??= Object.fromEntries(Object.entries(PACK).map(([w, [c, e]]) => [w, new MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: .45 })])))[k.what]; if (k.what === 'all') m.scale.setScalar(1.3) }
+        const gun = WEAPONS[k.what]
+        // A gun lies there as it is, larger, on a ring that shines.
+        if (gun) { m.clear(); const o = gunMesh(k.what, this.ink.hands()); o.scale.setScalar(1.7); o.position.z = .3; m.add(o, new Mesh(new CylinderGeometry(.52, .52, .05, 26, 1, true).translate(0, -.3, 0), this.ring ??= new MeshBasicMaterial({ color: '#7ad0ff', toneMapped: false, side: 2 }))) }
+        else if (k.what) { a.material = (this.packInks ??= Object.fromEntries(Object.entries(PACK).map(([w, [c, e]]) => [w, new MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: .45 })])))[k.what]; if (k.what === 'all') m.scale.setScalar(1.3) }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }

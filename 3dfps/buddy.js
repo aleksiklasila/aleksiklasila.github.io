@@ -5,6 +5,7 @@ import { wave } from './giants.js'
 import { Brain } from './bot.js'
 import { ZEDS, headOf } from './zeds.js'
 import { eye, tall } from './physics.js'
+import { WEAPONS } from './weapons.js'
 import { clamp, turn, yawTo, RAD, STEP } from './shared.js'
 
 export class Buddy extends Brain {
@@ -74,7 +75,9 @@ export class Buddy extends Brain {
     if (this.way) { if (this.follow(g, want, !foe || runs)) want.sprint = !foe || runs || g.unsafe(p) }
     // Which gun: the other one while a crowd is near and this one is empty.
     const first = p.guns[0], second = p.guns[1], full = q => q && (q.mag || q.spare)
-    if (p.held === 0 && !first.mag && (tight.length || !first.spare) && second?.mag) want.swap = 1
+    const odd = p.guns[3], k = odd && WEAPONS[odd.key], away = foe ? Math.hypot(foe.x - p.x, foe.z - p.z) : 9, fits = odd && full(odd) && (k.limit ? away < k.limit + 3 : k.lob ? away > 6 && away < 30 : away > 5)
+    if (fits) { if (p.held !== 3) want.swap = 3 } else if (p.held === 3) want.swap = full(first) ? 0 : full(second) ? 1 : 2
+    else if (p.held === 0 && !first.mag && (tight.length || !first.spare) && second?.mag) want.swap = 1
     else if (p.held === 0 && !full(first)) want.swap = full(second) ? 1 : 2
     else if (p.held && full(first) && (!foe || !gun.mag || Math.hypot(foe.x - p.x, foe.z - p.z) > 9 || p.held === 2)) want.swap = 0
     else if (p.held === 1 && !full(second)) want.swap = 2
@@ -84,8 +87,8 @@ export class Buddy extends Brain {
       const calm = Math.exp(-STEP * s.settle * 1.6), dx = foe.x - p.x, dz = foe.z - p.z, d = Math.hypot(dx, dz), e = s.error * RAD * .3
       this.ex = this.ex * calm + (g.dice() - .5) * e * .35; this.ey = this.ey * calm + (g.dice() - .5) * e * .25
       const k = ZEDS[foe.zed], head = k.head * w.head > k.body * 1.25 && (k.body < .5 || s.head > .2 && d < 14), h = tall(foe) * foe.size, aim = headOf(foe), dy = foe.y + (head && aim ? aim : foe.climbs ? h * .5 : head ? h - .17 * foe.size : h * .56) - (p.y + eye(p))
-      this.goYaw = yawTo(dx, dz) + this.ex; this.goPitch = Math.atan2(dy, d) + this.ey - p.ky * .9
-      const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)), p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2((head ? .2 : .32) * foe.size, d)
+      this.goYaw = yawTo(dx, dz) + this.ex; this.goPitch = Math.atan2(dy - (w.lob ? h * .4 - d * d * 7.5 / w.lob ** 2 : 0), d) + this.ey - p.ky * .9
+      const off = Math.hypot(turn(p.yaw + p.kx, yawTo(dx, dz)), w.lob ? 0 : p.pitch + p.ky - Math.atan2(dy, d)), size = Math.atan2((head ? .2 : .32) * foe.size, d)
       want.aim = !w.melee && d > 7 && w.pellets === 1
       want.sprint = false
       const range = w.melee ? w.reach - .1 : w.limit ? w.limit - .5 : w.pellets > 1 ? 11 : 60

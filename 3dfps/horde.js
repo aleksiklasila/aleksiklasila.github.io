@@ -101,10 +101,10 @@ export class Horde extends Game {
     if (l) { this.say({ e: 'lift', ...l }); this.flowAt = 0 }
     for (const p of this.soldiers) {
       if (!p.zed) { this.keeps(p); continue }
-      if (p.alive) { p.brain.step(this); if (p.y < this.map.drowned) this.fall(p, p, 'sea', false); else if (p.brain.lost > 7) this.again(p); else if (this.map.traps && this.time > (p.burnt || 0) && stage.peril(p) === 'hot') { p.burnt = this.time + .5; this.hurt(p, 45, p, 'heat', false) } } else if ((p.gone = (p.gone || 0) + STEP) > 3) this.leaves = true
+      if (p.alive) { p.brain.step(this); if (p.y < this.map.drowned) this.fall(p, p, 'sea', false); else if (p.brain.lost > 7) this.again(p); else if (this.map.traps && this.time > (p.burnt || 0) && stage.peril(p) === 'hot') { p.burnt = this.time + .5; this.hurt(p, 45, p, 'heat', false) } } else if ((p.gone = (p.gone || 0) + STEP) > 1.2) this.leaves = true
     }
     if (this.litter) { this.litter.forEach(([z, x, y, zz], i) => { const p = summon(this, z, [x, y + .1, zz], { round: this.round, hard: this.hard[0], many: this.many }); p.vx = Math.cos(i * 1.7) * 3; p.vz = Math.sin(i * 1.7) * 3 }); this.litter = null }
-    if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 3)) this.remove(p) }
+    if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 1.2)) this.remove(p) }
     roll(this)
     if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
   }
@@ -223,7 +223,10 @@ export class Horde extends Game {
     // Whoever has little left finds a little more.
     const l = this.soldiers.filter(q => q.alive && !q.zed), dry = l.reduce((m, q) => { const g = q.guns[0], w = WEAPONS[g?.key]; return w ? Math.min(m, (g.mag + g.spare) / (w.mag + w.spare)) : m }, 1), hurt = l.some(q => q.hp < 45)
     const few = .075 + (dry < .35 ? .09 : 0), all = big ? .3 : .014 + (dry < .15 ? .03 : 0), heal = .05 + (hurt ? .05 : 0), v = this.dice()
-    const what = ZEDS[p.zed].boss ? 'all' : v < all ? 'all' : v < all + few ? 'few' : v < all + few + heal ? 'heal' : ''
+    // The first heavy one of every few rounds surely has a gun, unless only some are allowed.
+    const gun = big && !ZEDS[p.zed].boss && this.arms === 'all' && (this.gunAt !== (this.round / 4 | 0) || this.dice() < FIND)
+    if (gun) this.gunAt = this.round / 4 | 0
+    const what = gun ? FINDS[this.dice() * FINDS.length | 0] : ZEDS[p.zed].boss ? 'all' : v < all ? 'all' : v < all + few ? 'few' : v < all + few + heal ? 'heal' : ''
     if (!what) return
     const k = { id: ++this.packId, x: p.x, y, z: p.z, what, from: this.time + .3, until: this.time + 28 }
     this.packs.push(k)
@@ -243,9 +246,22 @@ export class Horde extends Game {
 // What a pack does for the hands of someone. Guests do it for themselves.
 export function gives(p, what) {
   if (what === 'heal') return
+  if (WEAPONS[what]) { found(p, what); return }
   for (const [i, g] of p.guns.entries()) { const w = WEAPONS[g.key]; if (!w.melee && (what === 'all' || i === (w.melee ? 0 : p.held) || WEAPONS[p.guns[p.held]?.key]?.melee && !i)) g.spare = what === 'all' ? w.spare : Math.min(w.spare, g.spare + w.mag * 2) }
   if (what === 'all') p.nades = NADE.count
 }
+
+// A gun off the ground is one more, behind the knife, until it is empty.
+function found(p, key) {
+  const w = WEAPONS[key], old = p.guns.findIndex(g => g.key === key)
+  if (old >= 0) { p.guns[old].spare = w.spare; return }
+  p.guns = [...p.guns.filter(g => !g.found), { key, mag: w.mag, spare: Math.round(w.spare * .75), found: true }]
+  if (p.held >= p.guns.length || p.held !== p.guns.length - 1) p.last = p.held = Math.min(p.held, 1)
+  p.held = p.guns.length - 1
+  p.load = p.wait = p.aim = 0; p.up = w.draw
+}
+// The heavy ones carry them: which ones, and how often.
+const FINDS = ['barb', 'urchin', 'salamander'], FIND = .4
 
 // ---- what a guest needs of it, on top of its own soldiers
 export const horde = {

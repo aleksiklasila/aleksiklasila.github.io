@@ -143,7 +143,7 @@ export class Soldier extends Frame {
   show(p, dt) {
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), ahead = -(p.vx * sin + p.vz * cos), aside = p.vx * cos - p.vz * sin, speed = Math.hypot(ahead, aside)
     this.root.position.set(p.x, p.y, p.z)
-    if (p.alive) this.down = 0; else this.down = Math.min(1, this.down + dt * 2.2)
+    if (p.alive) this.down = 0; else this.down = Math.min(1, this.down + dt * 3)
     const f = this.down * this.down * (3 - 2 * this.down), up = 1 - f
     this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 14)
     this.root.rotation.y = p.yaw
@@ -170,7 +170,6 @@ export class Soldier extends Frame {
       b.rotation.x = knee
       c.rotation.x = -(thigh + knee) * (.85 - .45 * walk) * up - Math.max(0, -w) * .5 * walk - f * .5
     })
-    if (p.sinks) this.root.position.y -= p.sinks
     this.carry(p, dt, f)
     this.pose()
   }

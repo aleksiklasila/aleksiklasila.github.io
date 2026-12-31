@@ -230,7 +230,7 @@ export class Beast {
 
   show(p, dt) {
     p = pose(this, p, dt)
-    const speed = Math.hypot(p.vx, p.vz), f0 = this.down = p.alive ? 0 : Math.min(1, this.down + dt * 2.4), f = f0 * f0 * (3 - 2 * f0)
+    const speed = Math.hypot(p.vx, p.vz), f0 = this.down = p.alive ? 0 : Math.min(1, this.down + dt * 3), f = f0 * f0 * (3 - 2 * f0)
     this.swing = Math.max(0, this.swing - dt * 1.9); this.howl = Math.max(0, this.howl - dt * 1.2)
     const turn = this.was === undefined ? 0 : Math.atan2(Math.sin(p.yaw - this.was), Math.cos(p.yaw - this.was)) / Math.max(dt, .001); this.was = p.yaw
     this.turn += (Math.max(-3, Math.min(3, turn)) - this.turn) * Math.min(1, dt * 6)
@@ -239,7 +239,7 @@ export class Beast {
     const S = this.p.size || 1
     this.flip += ((p.climbs ? 1 : 0) - this.flip) * Math.min(1, dt * (p.climbs ? 7 : 11)); this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 9)
     if (p.alive) this.drop = this.fast = 0; else if (p.floor !== undefined && p.y - this.drop > p.floor + .02) { this.fast += dt * 15; this.drop = Math.min(p.y - p.floor, this.drop + this.fast * dt) }
-    this.root.position.set(p.x, p.y - this.drop - (p.sinks || 0) + this.flip * HANG * S, p.z); this.root.rotation.set(0, p.yaw, this.flip * PI)
+    this.root.position.set(p.x, p.y - this.drop + this.flip * HANG * S, p.z); this.root.rotation.set(0, p.yaw, this.flip * PI)
     this.body.position.copy(this.root.position)
     if (this.rats) { this.scurry(p, dt, speed); return }
     const s = this.swing, back = s > .6 ? ease(1, .6, s) : 0, hit = s && s <= .6 ? ease(.6, .35, s) * ease(0, .25, s) : 0, h = Math.sin(this.howl * PI) * (1 - f)

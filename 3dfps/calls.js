@@ -1,6 +1,7 @@
 // What a survival says and sounds like: the texts and noises for all that only
 // it has. main.js hands over what happened, with who sits at this screen.
 import { TELL } from './giants.js'
+import { WEAPONS } from './weapons.js'
 import { ZEDS, formOf } from './zeds.js'
 import { caught } from './brief.js'
 import { GRACE } from './stage.js'
@@ -30,7 +31,7 @@ export function called(g, e, { all, play, own }) {
   else if (e.e === 'roar') play(ZEDS[p?.zed]?.boss ? 'roar' : VOICE[p?.zed] || 'roar', 1.5, p)
   else if (e.e === 'spit') play('spit', 1, p)
   else if (e.e === 'boom' && e.acid) play('burst', 1.3, e)
-  else if (e.e === 'took' && e.what) all((s, me) => { if (me === p) { play('take'); s.hud.news({ heal: 'Health', few: 'Bullets for this gun', all: 'All bullets and grenades' }[e.what], 1200) } })
+  else if (e.e === 'took' && e.what) all((s, me) => { if (me === p) { play('take'); s.hud.news({ heal: 'Health', few: 'Bullets for this gun', all: 'All bullets and grenades' }[e.what] || `${WEAPONS[e.what]?.name}: a ${WEAPONS[e.what]?.kind.toLowerCase()}, until it is empty`, 1200) } })
   else if (e.e === 'kill' && p?.zed) {
     play('fallen', .8, p)
     all((s, me) => {

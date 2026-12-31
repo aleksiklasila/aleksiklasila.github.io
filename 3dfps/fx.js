@@ -91,6 +91,8 @@ export class Fx {
     })
     a.needsUpdate = uv.needsUpdate = color.needsUpdate = true
   }
+  // Somebody who is no more.
+  puff(x, y, z, size, zed) { const [r, g, b] = zed ? [.34, .4, .2] : [.78, .8, .84]; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283 + rnd(-.3, .3); this.dot({ x: x + Math.cos(a) * .25 * size, y: y + rnd(0, .3) * size, z: z + Math.sin(a) * .25 * size, vx: Math.cos(a) * 1.3 * size, vy: rnd(.5, 1.5), vz: Math.sin(a) * 1.3 * size, r, g, b, a: .75, size: .17 * size, grow: .5 * size, life: rnd(.25, .45) }) } }
   blood(x, y, z, head) { for (let i = 0; i < (head ? 11 : 7); i++) this.dot({ x, y, z, vx: rnd(-1.8, 1.8), vy: rnd(-.2, 2.4), vz: rnd(-1.8, 1.8), r: .5, g: .015, b: .025, size: rnd(.018, .05), grow: -.05, life: rnd(.25, .5), fall: 8, art: DROP }) }
   flash(x, y, z, big = 1) {
     this.dot({ x, y, z, r: 1, g: .72, b: .3, size: .24 * big, grow: 1.5, life: .05, glow: .8 })

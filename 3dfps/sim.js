@@ -103,6 +103,9 @@ export class Field {
     p.kx *= calm; p.ky *= calm
 
     if (want.swap !== undefined) this.swap(p, want.swap)
+    // A found gun that is empty is left behind.
+    const old = p.guns[p.held]
+    if (old?.found && !old.mag && !old.spare && p.wait <= 0) { p.guns = p.guns.filter(q => q !== old); p.held = 0; p.last = 1; p.load = p.aim = 0; p.up = this.gun(p).draw }
     w = this.gun(p)
     const g = p.guns[p.held]
     const sights = want.aim && !w.melee && p.load <= 0 && p.up <= 0 && !p.running && !p.climbs

@@ -393,7 +393,7 @@ export class Input {
       x, z, yaw: this.yaw, pitch: this.pitch, jump: !!o.jump || p.climbs && !!(this.held.jump || this.held.jumpPad || does('jump')), low: this.lows || !this.set.lowTap && !!does('low'),
       sprint: !!run && !aim, fire, aim, load: !!o.load, throws: !!o.nade, stab: !!o.stab, swap: o.slot ?? (o.wheel || (o.swap ? 'swap' : undefined))
     }
-    if (want.swap === 'swap') want.swap = p.held === 0 ? Math.min(1, p.guns.length - 1) : 0
+    if (want.swap === 'swap') want.swap = p.held === 0 ? p.guns[3] ? 3 : Math.min(1, p.guns.length - 1) : p.held === 3 ? 1 : 0
     if (want.swap !== undefined || !p.alive) { this.aims = this.mouseAim = this.pad.taps = false; this.show() }
     if (this.lows && run && z > .9 && !(p.slide > 0) && performance.now() - (this.lowAt || 0) > 350) { this.lows = false; this.show() }
     this.once = {}

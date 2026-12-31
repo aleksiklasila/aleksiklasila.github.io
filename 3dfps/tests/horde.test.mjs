@@ -205,6 +205,17 @@ test('packs give what they say', () => {
   assert.equal(p.guns[1].spare, WEAPONS[p.guns[1].key].spare)
 })
 
+test('a found gun is one more, and is left behind when it is empty', () => {
+  const g = game('cube'), p = g.people[0], own = p.guns.map(q => q.key)
+  gives(p, 'urchin')
+  assert.deepEqual([p.guns.length, p.guns[3].key, p.held], [4, 'urchin', 3])
+  gives(p, 'barb')
+  assert.deepEqual([p.guns.length, p.guns[3].key, p.held], [4, 'barb', 3], 'only one of them')
+  p.guns[3].mag = p.guns[3].spare = p.wait = 0
+  g.act(p, STILL)
+  assert.deepEqual([p.guns.map(q => q.key), p.held], [own, 0])
+})
+
 test('a guest has the same round, the same gates and the same dead', () => {
   const g = game('house')
   run(g, 14, () => { for (const p of g.people) p.hp = 100 })
