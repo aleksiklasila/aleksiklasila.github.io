@@ -12,7 +12,7 @@
 //             that all ways bend there
 import { Build, BLUE, RUST, SAND, TEAL, WHITE, DARK, YELLOW, ORANGE, RED } from './build.js'
 import { drill, quarters, works, plant, pad } from './landmarks.js'
-import { cover, pick, between, lifeboat } from './props.js'
+import { cover, pick, between, lifeboat, PROPS } from './props.js'
 
 const GAP = 10.5, LONG = 47, SIDE = 20.5, LOW = -4, TOP = 4, IN = 14.5
 
@@ -154,7 +154,7 @@ function platform(b, p, i, { c, d, gate, starts }) {
       if (!b.free(x - 1.3, z - 3.1, back + 1.2, z + 3.1, 0, 5, .5)) continue
       b.container(x, 0, z, 'z', pick(b.q, b.paints)); b.take(x - 1.3, z - 3.1, x + 1.3, z + 3.1, 0, 5); b.take(x + 1.3, z - 1, back + 1.3, z + 1, 0, 5, 'way')
       // Bags at its edge, and nothing at all behind one's back.
-      b.ladder(back, z, 'w', 0, 2.6); for (const v of [-1.9, .1]) b.box(x - 1.15, 2.6, z + v, x - .6, 3.65, z + v + 1.7, 'cloth', SAND)
+      b.ladder(back, z, 'w', 0, 2.6); for (const v of [-1.5, 1.5]) PROPS.bags[3](b, b.q, x - .78, 2.6, z + v, true)
       b.nest(x, 2.6, z); b.spot(x, 2.6, z - 1.6); break
     }
   }
