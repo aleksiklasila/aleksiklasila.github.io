@@ -116,7 +116,7 @@ test('a wave over the floor hits who stands, not who jumps, and a web holds for 
   const hit = jumps => { p.hp = 100; p.safe = 0; p.stuck = 0; b.x = p.x; b.y = p.y; b.z = p.z; GREAT.quake.lands(g, b); { const a = clear(g, p); g.waves[0].x = p.x - Math.sin(a) * 2.4; g.waves[0].z = p.z - Math.cos(a) * 2.4 } for (let i = 0; i < 60; i++) g.step({ ...STILL, jump: jumps && i > 3 && i < 7 }); return 100 - p.hp }
   assert.ok(hit(false) > 15); assert.equal(hit(true), 0)
   webs(g.soldiers, { x: p.x, y: p.y, z: p.z })
-  const x = p.x, z = p.z, run = () => { const a = [p.x, p.z]; for (let i = 0; i < 20; i++) g.step({ ...STILL, x: 0, z: 1 }); const d = Math.hypot(p.x - a[0], p.z - a[1]); Object.assign(p, { x, z }); return d }
+  const x = p.x, z = p.z, yaw = clear(g, p), run = () => { const a = [p.x, p.z]; for (let i = 0; i < 20; i++) g.step({ ...STILL, yaw, x: 0, z: 1 }); const d = Math.hypot(p.x - a[0], p.z - a[1]); Object.assign(p, { x, z }); return d }
   const slow = run(); p.stuck = 0
   assert.ok(slow < run() * .6)
 })

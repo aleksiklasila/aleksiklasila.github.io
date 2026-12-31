@@ -15,6 +15,9 @@ function divide(r, a, deep = 0) {
   return x ? [...divide(r, { ...a, x2: a.x1 + t }, deep + 1), ...divide(r, { ...a, x1: a.x1 + t }, deep + 1)] : [...divide(r, { ...a, z2: a.z1 + t }, deep + 1), ...divide(r, { ...a, z1: a.z1 + t }, deep + 1)]
 }
 
+// Nothing high in front of a window. s: which sides of the wall, both or one.
+const view = (b, along, at, a, e, y, s = [-1, 1]) => { for (const k of s) { const u = Math.min(at, at + k), v = Math.max(at, at + k); along === 'x' ? b.take(a, u, e, v, y + 1.1, y + 2.2, 'way') : b.take(u, a, v, e, y + 1.1, y + 2.2, 'way') } }
+
 // doors: { n: [where, ...] } a number is where it should be about, null anywhere.
 // busy: { n: [[from, to]] } where a side is taken. gaps: openings in the edge of
 // the roof [side, from, to]. inner: stairs to the roof inside. deep: the more, the
@@ -72,7 +75,7 @@ export function house(b, o) {
       door(b, e.along, e.at, a, a + wide, y)
       break
     }
-    if (!e.open.length && l > 3 && r() < .35) { const a = between(r, e.from + .5, e.to - 2.1); if (!onStair(e.along, e.at, a, a + 1.6)) e.open.push([a, a + 1.6, 1.05, 2.15]) }
+    if (!e.open.length && l > 3 && r() < .35) { const a = between(r, e.from + .5, e.to - 2.1); if (!onStair(e.along, e.at, a, a + 1.6)) { e.open.push([a, a + 1.6, 1.05, 2.15]); view(b, e.along, e.at, a, a + 1.6, y) } }
   }
   for (const e of inner) b.wall(e.along, e.at, e.from + (e.from === (e.along === 'x' ? x1 : z1) ? T : 0), e.to - (e.to === (e.along === 'x' ? x2 : z2) ? T : 0), y, y + h, m, c2, e.open, .2)
 
@@ -95,7 +98,7 @@ export function house(b, o) {
     if (windows) for (const [p, v] of mine) for (let a = p + .7; a + 1.8 < v; a += 2.6) {
       const wide = between(r, 1.6, 2.4), e = Math.min(a + wide, v - .6)
       if (r() > windows || e - a < 1.2 || taken.some(([p, v]) => a < v + .2 && e > p - .2) || open.some(([p, v]) => a < v + .5 && e > p - .5)) continue
-      open.push([a, e, 1.1, 2.2])
+      open.push([a, e, 1.1, 2.2]); view(b, along, at, a, e, y, [s === 'n' || s === 'w' ? 1 : -1])
     }
     const t = at + (s === 'n' || s === 'w' ? T / 2 : -T / 2)
     b.wall(along, t, X ? lo : lo + T, X ? hi : hi - T, y, y + h, m, c, open, T)

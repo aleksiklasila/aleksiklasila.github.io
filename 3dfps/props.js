@@ -137,6 +137,9 @@ export const PROPS = {
   fuse: [1.5, .5, 2.1, (b, q, x, y, z, t, s = 1) => { const p = here(b, x, y, z, t); p.box(-.72, 0, -.22, .72, 2.1, .22, 'panel', '#7f8f86'); p.look(-.6, 1.2, s * .24 - .01, .6, 1.9, s * .24 + .01, 'vent', GRAY); p.look(-.5, .5, s * .24 - .01, -.2, .9, s * .24 + .01, 'hazard'); p.look(.1, .55, s * .24 - .01, .5, .8, s * .24 + .01, 'screen') }],
   bench: [2.4, .8, 1.5, (b, q, x, y, z, t, s = 1) => { const p = here(b, x, y, z, t); p.box(-1.2, 0, -.38, 1.2, .85, .38, 'planks', '#8d7250'); p.look(-1.2, .85, -s * .38 - .03, 1.2, 1.7, -s * .38 + .03, 'planks', '#a78d66'); p.look(-.8, .85, -.15, -.45, 1.12, .2, 'paint', RED); p.look(.2, .85, -.2, .7, .95, .1, 'steel', GRAY); for (let u = -.9; u < 1; u += .35) p.look(u, 1.1, -s * .33 - .02, u + .06, 1.5, -s * .33 + .02, 'steel', DARK) }],
   seats: [2.6, .8, 1.1, (b, q, x, y, z, t, s = 1) => { const p = here(b, x, y, z, t); p.box(-1.3, 0, -.3, 1.3, .45, .35, 'paint', '#7a3f35'); p.box(-1.3, .45, -s * .3 - .06, 1.3, 1.05, -s * .3 + .06, 'paint', '#7a3f35') }],
+  tomb: [2.4, 1.15, 1.05, (b, q, x, y, z, t) => { const p = here(b, x, y, z, t), c = pick(q, ['#a09a8c', '#8f8b82', '#aaa08c']); p.box(-1.15, 0, -.52, 1.15, 1, .52, null); p.look(-1.18, 0, -.55, 1.18, .16, .55, 'concrete', '#77736a'); p.look(-1.05, .16, -.44, 1.05, .8, .44, 'concrete', c)
+    const o = q() < .3 ? .12 : 0; p.look(-1.15 + o, .8, -.52, 1.15 + o, .92, .52, 'concrete', c); p.look(-1 + o, .92, -.38, 1 + o, 1.02, .38, 'concrete', c); p.look(-.6 + o, 1.02, -.05, .6 + o, 1.06, .05, 'concrete', '#77736a'); p.look(.2 + o, 1.02, -.24, .3 + o, 1.06, .24, 'concrete', '#77736a')
+    for (const v of [-1, 1]) for (const u of [-.62, 0, .62]) p.look(u - .24, .26, v * .455 - .02, u + .24, .7, v * .455 + .02, 'concrete', '#77736a') }],
   // ---- of a home
   sofa: [2.3, .95, .95, (b, q, x, y, z, t, s = 1) => { const p = here(b, x, y, z, t), c = pick(q, ['#6b7f6a', '#8a4f45', '#5b6f86', '#9a7f4e']); p.box(-1.12, 0, -.44, 1.12, .44, .44, 'cloth', c); p.box(-1.12, .44, -s * .32 - .13, 1.12, .92, -s * .32 + .13, 'cloth', c)
     for (const u of [-1, 1]) p.look(u * 1.03 - .11, .4, -.44, u * 1.03 + .11, .64, .44, 'cloth', c); for (const u of [-.46, .46]) p.look(u - .43, .42, s * .1 - .32, u + .43, .55, s * .1 + .32, 'cloth', '#c2b28f') }],
@@ -206,9 +209,9 @@ export function cover(b, x1, z1, x2, z2, { y = 0, l, per = 24, gap = 1.45, most 
 export const ROOMS = {
   pumps: [['fuse', 2], ['pump', 3], ['barrels', 2]], control: [['console', 4], ['desk', 3], ['fuse', 2]], bunks: [['bunk', 5], ['lockers', 3], ['desk', 1]], mess: [['counter', 4], ['shelf', 2], ['seats', 2]],
   store: [['shelf', 5], ['crates', 3], ['pallets', 2], ['barrels', 1]], shop: [['bench', 4], ['shelf', 2], ['lockers', 2], ['fuse', 1]], power: [['fuse', 4], ['machine', 3], ['barrels', 1]], lockers: [['lockers', 6], ['seats', 3]], office: [['desk', 4], ['shelf', 3], ['lockers', 1]], wait: [['seats', 5], ['desk', 1], ['shelf', 1]],
-  kitchen: [['stove', 4], ['shelf', 2], ['wardrobe', 1]], living: [['sofa', 4], ['books', 3], ['wardrobe', 1]], bedroom: [['bed', 4], ['wardrobe', 3], ['books', 1]], study: [['books', 5], ['desk', 2], ['sofa', 1]]
+  crypt: [['tomb', 5], ['shelf', 1]], kitchen: [['stove', 4], ['shelf', 2], ['wardrobe', 1]], living: [['sofa', 4], ['books', 3], ['wardrobe', 1]], bedroom: [['bed', 4], ['wardrobe', 3], ['books', 1]], study: [['books', 5], ['desk', 2], ['sofa', 1]]
 }
-const ISLE = { pumps: ['pump', 'boiler'], control: ['console'], bunks: ['table'], mess: ['table'], store: ['crates', 'pallets'], shop: ['machine', 'reel'], power: ['machine', 'boiler'], lockers: ['seats'], office: ['desk', 'table'], wait: ['seats'], kitchen: ['dining'], living: ['dining', 'sofa'], bedroom: ['bed'], study: ['dining'] }
+const ISLE = { pumps: ['pump', 'boiler'], control: ['console'], bunks: ['table'], mess: ['table'], store: ['crates', 'pallets'], shop: ['machine', 'reel'], power: ['machine', 'boiler'], lockers: ['seats'], office: ['desk', 'table'], wait: ['seats'], crypt: ['tomb'], kitchen: ['dining'], living: ['dining', 'sofa'], bedroom: ['bed'], study: ['dining'] }
 export function furnish(b, x1, z1, x2, z2, y, kind) {
   const { q } = b, w = x2 - x1, d = z2 - z1, n = Math.max(1, Math.round((w + d) / 4.2))
   let put = 0

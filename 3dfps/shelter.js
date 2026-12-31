@@ -195,7 +195,7 @@ function church(r, q) {
     b.slab(-X, -Z, X, Z, -H, .3, 'concrete', '#85827a')
     cellar(k, r, -X, -Z, X, Z, crypt, [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z]])
     for (const u of [-X * .45, X * .1, X * .6]) for (const v of [-Z * .2, Z * .45]) if (b.free(u - .4, v - .4, u + .4, v + .4, -H, -.3, .6)) { b.box(u - .3, -H, v - .3, u + .3, -.3, v + .3, 'brick', '#8f8578'); b.take(u - .3, v - .3, u + .3, v + .3, -H, -.3) }
-    rooms(k, [[-X, -Z, 0, Z], [0, -Z, X, Z]], -H, ['store', 'store'], H - .3, .95)
+    rooms(k, [[-X, -Z, 0, Z], [0, -Z, X, Z]], -H, ['crypt'], H - .3, .95)
     k.region(-X - .6, -Z - .6, X + .6, Z + .6, -H - .7, -.7, { from: crypt }, [0, -H, 1])
     const peak = roof(b, -X, -Z, X, Z, top, W, between(r, .7, 1))
     // The tower.
