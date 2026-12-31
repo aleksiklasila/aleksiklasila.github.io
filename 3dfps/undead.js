@@ -1,6 +1,7 @@
 // How the dead look and move. They have the bones of a soldier, but no gun: their
 // arms are their own. Poses after the way the dead of the cinema go: reaching ahead,
 // dragging a leg, a wide swing back before the blow.
+import { pose } from './giants.js'
 import { ink } from './mesh.js'
 import { Clay, GLOSS } from './models.js'
 import { Form, heap, bare, clip, folds, noise, ease } from './sculpt.js'
@@ -184,12 +185,12 @@ export class Undead extends Soldier {
   }
   hold() { }
   claw() { this.swing = 1; this.side = !this.side }
-  roar() { this.howl = 1 }
+  roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
   show(p, dt) {
     this.swing = Math.max(0, this.swing - dt * 1.7)
     this.howl = Math.max(0, this.howl - dt * 1.2)
     this.fast = (this.fast || 0) + ((Math.hypot(p.vx, p.vz) > 3 ? 1 : 0) - (this.fast || 0)) * Math.min(1, dt * 5)
-    super.show({ ...p, pitch: 0 }, dt)
+    super.show({ ...pose(this, p, dt), pitch: 0 }, dt)
   }
   carry(p, dt, f) {
     const s = this.swing, t = this.phase, o = this.odd, up = 1 - f, h = Math.sin(this.howl * Math.PI) * up, r = this.fast, k = KINDS[p.zed || this.p.zed], big = this.p.size > 1.3, both = big || k.strong, wave = Math.sin(t), slow = this.p.zed === 'walker' ? 1 - r : 0

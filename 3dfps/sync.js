@@ -3,6 +3,7 @@
 // answer, and see the others a tenth of a second late, so that they move evenly.
 // With every shot goes the time of the picture that it was aimed at, and the
 // host looks where the others were then.
+import { webs } from './giants.js'
 import { highOf } from './zeds.js'
 import { Field, sheet, refill, RESPAWN } from './sim.js'
 import { WEAPONS, NADE, PRIMARY, SIDE, RACE, given } from './weapons.js'
@@ -176,7 +177,7 @@ export class Mirror extends Field {
     else if (e.e === 'hold') this.holds = e.t
     else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big, this.arms) }
     else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left, acid: e.acid }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
-    else if (e.e === 'boom') this.nades = this.nades.filter(n => n.id !== e.id)
+    else if (e.e === 'boom') { this.nades = this.nades.filter(n => n.id !== e.id); if (e.acid === 2) webs(this.mine, e) }
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
     this.guest?.happened(this, e)
     if (e.e === 'shot' && p) { p.shots++; p.shotAt = this.time }

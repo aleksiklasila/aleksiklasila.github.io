@@ -81,13 +81,13 @@ export class Fx {
     for (let i = 0; i < 2; i++) this.dot({ x: x + nx * .06, y: y + ny * .06, z: z + nz * .06, vx: nx * rnd(.5, 1.1) + rnd(-.3, .3), vy: ny * .7 + rnd(.1, .6), vz: nz * rnd(.5, 1.1) + rnd(-.3, .3), r: .66, g: .64, b: .6, size: rnd(.04, .06), grow: .22, life: rnd(.25, .42), drag: 2, art: PUFF })
   }
   // On a wall or the floor. splat: how large, or a hole when there is none.
-  mark(x, y, z, nx, ny, nz, splat = 0, ink = [.02, .018, .03]) {
+  mark(x, y, z, nx, ny, nz, splat = 0, ink = [.02, .018, .03], cell = splat ? 1 : 0) {
     const s = splat || rnd(.045, .06), t = splat ? rnd(0, 6.28) : 0, C = Math.cos(t) * s, S = Math.sin(t) * s, flat = Math.abs(ny) > .5, A = flat ? [1, 0, 0] : [-nz, 0, nx], B = flat ? [0, 0, 1] : [0, 1, 0]
-    const { position: a, uv, color } = this.holeGeo.attributes, i = this.holeAt++ % HOLES, off = .008 + (i % 9) * .0006, c = [x + nx * off, y + ny * off, z + nz * off], left = splat ? .5 : 0
+    const { position: a, uv, color } = this.holeGeo.attributes, i = this.holeAt++ % HOLES, off = .008 + (i % 9) * .0006, c = [x + nx * off, y + ny * off, z + nz * off], left = cell / 3
     ;[[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([p, q], k) => {
       const u = p * C - q * S, v = p * S + q * C
       for (let j = 0; j < 3; j++) { a.array[i * 12 + k * 3 + j] = c[j] + A[j] * u + B[j] * v; color.array[i * 12 + k * 3 + j] = splat ? ink[j] : 1 }
-      uv.array[i * 8 + k * 2] = left + (p + 1) / 4; uv.array[i * 8 + k * 2 + 1] = (q + 1) / 2
+      uv.array[i * 8 + k * 2] = left + (p + 1) / 6; uv.array[i * 8 + k * 2 + 1] = (q + 1) / 2
     })
     a.needsUpdate = uv.needsUpdate = color.needsUpdate = true
   }
@@ -116,9 +116,15 @@ export class Fx {
     for (let i = 0; i < 3; i++) this.dot({ x: rnd(x1 + .2, x2 - .2), y: y + .1, z: rnd(z1 + .2, z2 - .2), vx: rnd(-.3, .3), vy: rnd(2, 4.2), vz: rnd(-.3, .3), r: 1, g: rnd(.24, .4), b: .06, size: rnd(.26, .46), grow: -.4, life: rnd(.35, .65), art: FLAME })
     if (Math.random() < .12) this.dot({ x: rnd(x1, x2), y: y + 1.7, z: rnd(z1, z2), vy: 1.1, r: .2, g: .19, b: .21, size: .25, grow: .4, life: 1.1, art: PUFF })
   }
-  acid(x, y, z) {
-    for (let i = 0; i < 22; i++) this.dot({ x, y: y + .3, z, vx: rnd(-5, 5), vy: rnd(0, 5), vz: rnd(-5, 5), r: rnd(.35, .5), g: rnd(.75, .95), b: .1, size: rnd(.06, .18), grow: -.08, life: rnd(.4, .9), fall: 8, drag: 1.2, art: DROP })
-    for (let i = 0; i < 9; i++) this.dot({ x: x + rnd(-.8, .8), y: y + rnd(.1, .6), z: z + rnd(-.8, .8), vy: rnd(.3, 1.1), r: .5, g: .72, b: .14, size: rnd(.3, .5), grow: .5, life: rnd(.8, 1.5), drag: 1, art: PUFF })
+  acid(x, y, z, web) {
+    const ink = web ? () => { const v = rnd(.78, .96); return { r: v, g: v, b: v } } : () => ({ r: rnd(.35, .5), g: rnd(.75, .95), b: .1 })
+    for (let i = 0; i < 22; i++) this.dot({ x, y: y + .3, z, vx: rnd(-5, 5), vy: rnd(0, 5), vz: rnd(-5, 5), ...ink(), size: rnd(.06, .18), grow: -.08, life: rnd(.4, .9), fall: 8, drag: 1.2, art: web ? STAR : DROP, spin: rnd(-4, 4) })
+    if (!web) for (let i = 0; i < 9; i++) this.dot({ x: x + rnd(-.8, .8), y: y + rnd(.1, .6), z: z + rnd(-.8, .8), vy: rnd(.3, 1.1), r: .5, g: .72, b: .14, size: rnd(.3, .5), grow: .5, life: rnd(.8, 1.5), drag: 1, art: PUFF })
+  }
+  // Runs out as fast as the wave in giants.js does.
+  quake(x, y, z) {
+    for (let i = 0; i < 34; i++) { const a = (i + rnd(0, .6)) / 34 * 6.283, s = Math.sin(a), c = Math.cos(a), v = rnd(.5, .62); this.dot({ x: x + s * .6, y: y + .12, z: z + c * .6, vx: s * 10.5, vy: rnd(0, .3), vz: c * 10.5, r: v, g: v * .93, b: v * .82, size: rnd(.12, .2), grow: .3, life: .8, art: PUFF, spin: rnd(-3, 3) }) }
+    for (let i = 0; i < 12; i++) this.dot({ x, y: y + .1, z, vx: rnd(-5, 5), vy: rnd(3, 7), vz: rnd(-5, 5), r: .3, g: .27, b: .24, size: rnd(.04, .1), life: rnd(.5, .9), fall: 14, art: DROP })
   }
   splash(x, y, z) { for (let i = 0; i < 26; i++) this.dot({ x: x + rnd(-.6, .6), y, z: z + rnd(-.6, .6), vx: rnd(-2, 2), vy: rnd(3, 11), vz: rnd(-2, 2), r: .8, g: .92, b: .97, size: rnd(.08, .3), grow: .1, life: rnd(.6, 1.2), fall: 10, art: DROP }) }
   flare(x, y, z, dt) {

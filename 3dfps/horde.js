@@ -1,6 +1,7 @@
 // Survival: a few people against the dead, round after round, on a map that
 // opens and closes with the rounds. The host runs this one; a guest has the
 // same rules of the stage in its Mirror.
+import { roll } from './giants.js'
 import { Game } from './sim.js'
 import { settle } from './maps.js'
 import { Stage, move, has } from './stage.js'
@@ -104,6 +105,7 @@ export class Horde extends Game {
     }
     if (this.litter) { this.litter.forEach(([z, x, y, zz], i) => { const p = summon(this, z, [x, y + .1, zz], { round: this.round, hard: this.hard[0], many: this.many }); p.vx = Math.cos(i * 1.7) * 3; p.vz = Math.sin(i * 1.7) * 3 }); this.litter = null }
     if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 3)) this.remove(p) }
+    roll(this)
     if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
   }
   // Those who play: whether they are where they may be.

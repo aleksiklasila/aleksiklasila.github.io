@@ -576,7 +576,7 @@ export class View {
       if (!m) { m = new Mesh(this.ballShape ??= new SphereGeometry(.075, 10, 8), this.ballLook); this.balls.set(n.id, m); this.scene.add(m) }
       m.position.set(n.x, n.y, n.z)
       if (Math.random() < .4) this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .8, g: .8, b: .8, a: .18, size: .04, grow: .2, life: .4 })
-      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, r: .45, g: .9, b: .12, size: .13, grow: -.2, life: .3, art: 4 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
+      if (n.acid) { this.fx.dot({ x: n.x, y: n.y, z: n.z, ...n.acid === 2 ? { r: .9, g: .92, b: .95 } : { r: .45, g: .9, b: .12 }, size: .13, grow: -.2, life: .3, art: 4 }) } else if (n.left < 1.2 && Math.sin(n.left * 28) > 0) this.fx.dot({ x: n.x, y: n.y + .08, z: n.z, r: 1, g: .2, b: .1, size: .13, life: .03, glow: 1 })
     }
     for (const [id, m] of this.balls) if (!f.nades.some(k => k.id === id)) { this.scene.remove(m); this.balls.delete(id) }
   }
@@ -677,8 +677,9 @@ export class View {
       }
     } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
     else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
-    else if (e.e === 'roar') this.people.get(e.p)?.roar?.()
-    else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid ? 1.1 : .9, e.acid ? [.2, .36, .03] : [.05, .04, .06]); if (e.acid) fx.acid(e.x, e.y, e.z); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'roar') this.people.get(e.p)?.roar?.(e.act)
+    else if (e.e === 'quake') { fx.quake(e.x, e.y, e.z); for (const c of this.cams) if (c.me) c.shake = Math.max(c.shake, .09 / (1 + Math.hypot(c.me.x - e.x, c.me.z - e.z) * .15)) }
+    else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid === 2 ? 2.7 : e.acid ? 1.1 : .9, e.acid === 2 ? [.6, .62, .66] : e.acid ? [.2, .36, .03] : [.05, .04, .06], e.acid === 2 ? 2 : 1); if (e.acid) fx.acid(e.x, e.y, e.z, e.acid === 2); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

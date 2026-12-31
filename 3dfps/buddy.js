@@ -1,6 +1,7 @@
 // A bot against a crowd: it keeps its distance, goes back while it shoots, and
 // never stands in a corner if it can help it. Built on the hands and feet of
 // the usual one.
+import { wave } from './giants.js'
 import { Brain } from './bot.js'
 import { ZEDS, headOf } from './zeds.js'
 import { eye, tall } from './physics.js'
@@ -95,6 +96,8 @@ export class Buddy extends Brain {
       if (p.nades > 0 && d > 7 && d < 16 && crowd > (g.round > 9 ? 4 : 5) && g.dice() < STEP * 2) { want.throws = true; this.goPitch = d * .008 }
     } else if (!foe && gun && !w.melee && gun.mag < w.mag * .6 && gun.spare) want.load = true
     this.edge(want)
+    // Over the wave, if it is quick enough to see it.
+    if (p.ground && wave(g, p) && (this.leaps ??= g.dice() < .35 + s.head * .8)) want.jump = true; else if (!g.waves?.length) this.leaps = undefined
     const t = turn(p.yaw, this.goYaw), go = clamp(t * 11, -speed, speed) * STEP
     want.yaw = p.yaw + go
     want.pitch = p.pitch + clamp((this.goPitch - p.pitch) * 11, -speed, speed) * STEP

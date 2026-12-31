@@ -1,5 +1,6 @@
 // What a survival says and sounds like: the texts and noises for all that only
 // it has. main.js hands over what happened, with who sits at this screen.
+import { TELL } from './giants.js'
 import { ZEDS, formOf } from './zeds.js'
 import { caught } from './brief.js'
 import { GRACE } from './stage.js'
@@ -17,13 +18,14 @@ export function called(g, e, { all, play, own }) {
     const z = ZEDS[e.boss]
     play('round', e.boss ? 1 : .7)
     if (e.boss) play('roar', .8)
-    all(s => s.hud.call(`Round ${e.n}`, z ? `${named(g, e.boss)}${z.tell ? `: ${z.tell}` : z.boss ? ': bring it down' : ''}` : e.n === g.goal ? 'The last one' : ''))
+    all(s => s.hud.call(`Round ${e.n}`, z ? `${named(g, e.boss)}${z.tell ? `: ${z.tell}` : z.boss ? `: ${TELL[g.map.cast?.boss] || 'bring it down'}` : ''}` : e.n === g.goal ? 'The last one' : ''))
   } else if (e.e === 'stage') {
     play('over', .5)
     const opens = g.map.regions.some(o => o.from === e.n), lost = g.map.regions.some(o => o.until === e.n - 1), lift = g.map.lifts?.some(l => l.from === e.n)
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200); s.hud.call('Round over', lift ? 'The lift works now' : opens ? 'The way on is open' : 'All bullets are back'); if (lost) s.hud.news(`This part is lost in ${GRACE} seconds: go on`, 5200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
   else if (e.e === 'claw') play('claw', .8, p)
+  else if (e.e === 'quake') { play('thud', 2, e); play('boom', .5, e) }
   else if (e.e === 'slam') { play('thud', 1.2, p); play('roar', .8, p) }
   else if (e.e === 'roar') play(ZEDS[p?.zed]?.boss ? 'roar' : VOICE[p?.zed] || 'roar', 1.5, p)
   else if (e.e === 'spit') play('spit', 1, p)

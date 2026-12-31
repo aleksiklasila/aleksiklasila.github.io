@@ -203,14 +203,18 @@ export const label = (text, color) => texture(draw(256, 64, (g, w, h) => {
   g.beginPath(); g.moveTo(w / 2 - 8, 46); g.lineTo(w / 2 + 8, 46); g.lineTo(w / 2, 56); g.fill()
 }), 1, 1, false)
 
-// Left: a bullet hole. Right: a splash, white, to be given a color.
-export const hole = () => texture(draw(256, 128, (g, w, h, r) => {
+// A bullet hole, a splash and a web. The last two are white, to be given a color.
+export const hole = () => texture(draw(384, 128, (g, w, h, r) => {
   const star = (x, y, a, b, n, c) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n * 6.2832, s = i % 2 ? a : b * (.75 + r() * .5); g.lineTo(x + Math.cos(t) * s, y + Math.sin(t) * s) } g.fill() }
   star(64, 64, 30, 56, 18, 'rgba(225,222,214,.55)'); star(64, 64, 17, 34, 14, '#0c0b10'); star(64, 64, 10, 14, 10, '#000')
   g.fillStyle = '#fff'
   const spot = (x, y, s) => { g.beginPath(); g.arc(x, y, s, 0, 7); g.fill() }
   spot(192, 64, 24)
   for (let i = 0; i < 13; i++) { const t = r() * 6.28, d = 20 + r() * 22; spot(192 + Math.cos(t) * d * .6, 64 + Math.sin(t) * d * .6, 7 + r() * 8); if (d > 26) { g.lineWidth = 3 + r() * 4; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(192, 64); g.lineTo(192 + Math.cos(t) * d, 64 + Math.sin(t) * d); g.stroke() } spot(192 + Math.cos(t) * (d + 10), 64 + Math.sin(t) * (d + 10), 2 + r() * 5) }
+  g.strokeStyle = '#fff'; g.lineCap = 'round'
+  const a = Array.from({ length: 9 }, (_, i) => [(i + r() * .5) / 9 * 6.283, 46 + r() * 15]), at = ([t, d], k) => [320 + Math.cos(t) * d * k, 64 + Math.sin(t) * d * k]
+  g.lineWidth = 2.6; for (const o of a) { g.beginPath(); g.moveTo(320, 64); g.lineTo(...at(o, 1)); g.stroke() }
+  g.lineWidth = 1.8; for (const k of [.2, .38, .57, .77, .95]) { g.beginPath(); a.forEach((o, i) => { const e = a[(i + 1) % 9], [x, y] = at(o, k), [u, v] = at(e, k), c = .8; if (!i) g.moveTo(x, y); g.quadraticCurveTo(320 + ((x + u) / 2 - 320) * c, 64 + ((y + v) / 2 - 64) * c, u, v) }); g.stroke() }
 }), 1, 1, false)
 // The shade under who stands there: with an edge, as all else.
 export const blob = () => texture(draw(64, 64, (g, w) => {

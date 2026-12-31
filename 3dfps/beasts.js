@@ -9,6 +9,7 @@ import { Form, heap, bare, clip, noise, ease } from './sculpt.js'
 import { recipe, ask, get } from './forge.js'
 import { bounds, NEAR, FAR } from './soldier.js'
 import { HANG } from './wild.js'
+import { pose } from './giants.js'
 import { formOf } from './zeds.js'
 
 const glow = (c, k = 3) => ink(c).map(v => v * k), BONE = '#c9bd9c', CLAW = '#2b2620', BLOOD = [.1, .012, .01], PI = Math.PI
@@ -224,10 +225,11 @@ export class Beast {
   }
   hold() { }
   claw() { this.swing = 1; this.side = !this.side }
-  roar() { this.howl = 1 }
+  roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
   far(yes) { const g = shape(this.form, yes ? FAR : NEAR); if (this.body.geometry !== g) this.body.geometry = g }
 
   show(p, dt) {
+    p = pose(this, p, dt)
     const speed = Math.hypot(p.vx, p.vz), f0 = this.down = p.alive ? 0 : Math.min(1, this.down + dt * 2.4), f = f0 * f0 * (3 - 2 * f0)
     this.swing = Math.max(0, this.swing - dt * 1.9); this.howl = Math.max(0, this.howl - dt * 1.2)
     const turn = this.was === undefined ? 0 : Math.atan2(Math.sin(p.yaw - this.was), Math.cos(p.yaw - this.was)) / Math.max(dt, .001); this.was = p.yaw

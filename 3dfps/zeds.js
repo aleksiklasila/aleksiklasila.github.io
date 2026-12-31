@@ -5,6 +5,7 @@ import { walk } from './physics.js'
 import { clamp, turn, yawTo, STEP } from './shared.js'
 import { VAULT, LEAP, LIFT } from './nav.js'
 import { HABITS, HANG, cover, falls } from './wild.js'
+import { GREAT } from './giants.js'
 
 // hp: at first, up: more with every round. pace: how fast. body and head: how
 // much of a hit counts there. claw: what a blow takes. tell: what one gets to
@@ -38,7 +39,7 @@ export const ballsOf = p => p.zed === 'boss' ? GIANTS[p.look]?.[3] : ZEDS[p.zed]
 // How high the head is above the feet of it, as it stands or hangs now.
 export const headOf = p => { const b = ballsOf(p)?.find(b => b[4]); return b && (p.climbs ? HANG - b[1] : b[1]) * p.size }
 // The one at the end does what fits what it is made of.
-const DOES = { boss: ['charge', 'call', 'spit'], rex: ['charge', 'charge', 'call'], queen: ['pounce', 'call', 'spit'], king: ['charge', 'spit', 'call'] }
+const DOES = { boss: ['charge', 'call', 'spit', 'quake'], rex: ['charge', 'call', 'sweep', 'quake'], queen: ['pounce', 'call', 'web', 'web', 'spit'], king: ['charge', 'spit', 'quake', 'sweep'] }
 export const highOf = p => (p.zed === 'boss' ? GIANTS[p.look]?.[2] : ZEDS[p.zed]?.high) || 0
 const REACH = 1.45, HIT = .38, AGAIN = 1
 
@@ -192,14 +193,15 @@ export class Dead {
   // Gives how much faster it is for it.
   tricks(g, q, d) {
     const { p, k } = this, sees = () => g.world.sees(p.x, p.y + 1.6 * p.size, p.z, q.x, q.y + 1.2, q.z)
-    if (this.roar > 0) { this.roar -= STEP; if (this.roar <= 0) { this.rush = this.hops ? .55 : 1.3; if (this.hops && p.ground) { p.vy = 4.4; p.ground = false } } return .1 }
+    if (this.roar > 0) { this.roar -= STEP; if (this.roar <= 0 && GREAT[this.next]) { this.rest = .6; GREAT[this.next].lands(g, p, q); this.next = null } else if (this.roar <= 0) { this.rush = this.hops ? .55 : 1.3; if (this.hops && p.ground) { p.vy = 4.4; p.ground = false } } return .1 }
     if (this.rush > 0) { this.rush -= STEP; return this.hops ? 2.1 : 2.7 }
     if ((this.cool -= STEP) > 0) return 1
-    const l = this.does.filter(t => t === 'pounce' ? d > 2.6 && d < 7 && this.straight && p.ground : t === 'charge' ? d > 4 && d < 15 && (this.straight || d > 7 && Math.abs(q.y - p.y) < .6 && this.nav.walks(p.x, p.y, p.z, q.x, q.z) !== null) : t === 'spit' ? d > 5 && d < 24 && sees() : g.called !== undefined && g.calls())
+    const l = this.does.filter(t => GREAT[t] ? GREAT[t].when(d, sees) && p.ground && !p.climbs && Math.abs(q.y - p.y) < 3 : t === 'pounce' ? d > 2.6 && d < 7 && this.straight && p.ground : t === 'charge' ? d > 4 && d < 15 && (this.straight || d > 7 && Math.abs(q.y - p.y) < .6 && this.nav.walks(p.x, p.y, p.z, q.x, q.z) !== null) : t === 'spit' ? d > 5 && d < 24 && sees() : g.called !== undefined && g.calls())
     if (!l.length) { this.cool = .5; return 1 }
     this.cool = k.every * (.8 + g.dice() * .5)
     const t = l[g.dice() * l.length | 0]
-    this.hops = t === 'pounce'
+    this.hops = t === 'pounce'; this.next = t
+    if (GREAT[t]) { this.roar = GREAT[t].time; g.say({ e: 'roar', p: p.id, act: t }); return .1 }
     if (t === 'pounce') { this.roar = .34; g.say({ e: 'roar', p: p.id }) }
     else if (t === 'charge') { this.roar = .75; g.say({ e: 'roar', p: p.id }) }
     else if (t === 'call') { g.called = 4; g.say({ e: 'roar', p: p.id }) }

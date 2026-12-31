@@ -2,6 +2,7 @@
 // the host of a room. Guests run the same Field, but only their own soldier.
 import { ballsOf } from './zeds.js'
 import { HANG } from './wild.js'
+import { WEB, webs } from './giants.js'
 import { World, walk, fly, eye, tall } from './physics.js'
 import { WEAPONS, NADE, RACE, ARMS, given, damage } from './weapons.js'
 import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
@@ -87,7 +88,8 @@ export class Field {
     p.pitch = clamp(want.pitch, -1.5, 1.5)
     let w = this.gun(p)
     const firing = want.fire && !p.running && !(p.pulls > 0)
-    walk(this.world, p, { ...want, sprint: want.sprint && !want.fire && !(p.load > 0 && w.scope), aim: p.aim > .5 }, STEP, w.slow)
+    walk(this.world, p, { ...want, sprint: want.sprint && !want.fire && !(p.load > 0 && w.scope), aim: p.aim > .5 }, STEP, w.slow * (p.stuck > 0 ? WEB.slow : 1))
+    if (p.stuck > 0) p.stuck -= STEP
     if (p.y < this.map.drowned) { this.drown(p); return }
     if (p.fell > HARD) { this.lands(p, p.fell); if (!p.alive) return }
 
@@ -405,7 +407,8 @@ export class Game extends Field {
   }
 
   boom(n) {
-    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z, ...n.radius && (n.big ? { big: 1 } : { acid: 1 }) })
+    this.say({ e: 'boom', id: n.id, x: n.x, y: n.y, z: n.z, ...n.radius && (n.big ? { big: 1 } : { acid: n.acid || 1 }) })
+    if (n.acid === 2) webs(this.soldiers, n)
     const by = this.find(n.by), R = n.radius || NADE.radius
     for (const p of this.soldiers) {
       if (!p.alive || p !== by && by && !this.foes(by, p) || p === by && p.zed) continue
