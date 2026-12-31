@@ -15,7 +15,7 @@ import { lowPlan } from './plan.js'
 import { dice } from './shared.js'
 import { house } from './house.js'
 import { SPANS, DOWN } from './spans.js'
-import { TOP, FLOOR, WAGONS, COLORS, signal, gap, tops } from './trains.js'
+import { TOP, FLOOR, WAGONS, COLORS, signal, gap } from './trains.js'
 import { cover, pick, between, weigh } from './props.js'
 
 export { SPANS }
@@ -31,7 +31,7 @@ const THEME = {
   home: [['sleepers', 2], ['crates', 3], ['drift', 3], ['container', 2], ['bags', 2]],
   valley: [['boulder', 4], ['rocks', 4], ['drift', 3], ['sleepers', 1], ['culvert', 1]],
   open: [['container', 3], ['two', 1], ['crates', 3], ['sleepers', 3], ['bags', 3], ['barrier', 3], ['reel', 1]],
-  roof: [['crates', 3], ['bags', 3], ['barrier', 2]], below: [['crate', 3], ['barrels', 2], ['barrier', 1]]
+  roof: [['crates', 3], ['bags', 3], ['barrier', 2]], train: [['crate', 4], ['bags', 2], ['barrier', 1]], below: [['crate', 3], ['barrels', 2], ['barrier', 1]]
 }
 
 // Which wagons stand on a track, from x to where the train ends.
@@ -148,7 +148,6 @@ export function bridge(r, q, plan) {
     b.box(w.from - .3, TOP - .1, Math.min(0, d) - .5, w.x1 + .3, TOP + .02, Math.max(0, d) + .5, 'planks', '#b99a6c')
   })
   for (const w of wagons) if (w.mid) wagon(w)
-  if (!across) for (const w of wagons) if (w.mid) tops(b, w, [])
   // The first ways up onto the train.
   const upAt = own.filter(w => (w.from > 5 && w.link || !w.link && how === 'ends') && Math.abs(w.x1 - .5 - foot) > 2.2), up = [pick(r, upAt), pick(r, upAt), ...r() < .5 ? [pick(r, upAt)] : []].filter((w, i, l) => w && l.indexOf(w) === i).slice(twin ? 0 : r() < .5 ? 1 : 0)
   // Two trains: planks from roof to roof.
@@ -231,8 +230,12 @@ export function bridge(r, q, plan) {
     cover(b, river + 1.6, -22, CLIFF - 1, 22, { y: DEEP, l: T.valley, per: 62, gap: 1.8, most: 22 })
     b.spot(river + 4, DEEP, -8); b.spot(22, DEEP, 8); b.spot(3, DEEP - .4, 0)
 
-    // ---- cover on the train
-    for (const w of own) tops(b, w, onto)
+    // ---- cover on the roofs of the train: at one edge, and past it at the other
+    for (const w of own) if (w.kind === 'box' || w.kind === 'coach') {
+      for (const u of onto) if (u > w.x1 - 1 && u < w.x2 + 1) b.take(u - 1.1, w.z - 1.6, u + 1.1, w.z + 1.6, TOP, TOP + 2.4, 'way')
+      const e = b.q() < .5 ? -1 : 1
+      cover(b, w.x1 + 1.4, w.z + (e > 0 ? .22 : -1.5), w.x2 - 1.4, w.z + (e > 0 ? 1.5 : -.22), { y: TOP, l: T.train, per: 8, gap: 1.6, most: 2 })
+    }
 
     // ---- cover along the walkways, more on one side than on the other
     lanes.forEach((k, i) => {
