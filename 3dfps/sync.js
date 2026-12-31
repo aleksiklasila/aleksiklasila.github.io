@@ -14,7 +14,7 @@ export const EVERY = 3
 const LATE = .1, KEYS = Object.keys(WEAPONS)
 const ALIVE = 1, LOW = 2, RUNS = 4, GROUND = 8, AIMS = 16, LOADS = 32, CLIMBS = 64, SAFE = 128
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000
-const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag', 'point'])
+const TOLD = new Set(['shot', 'stab', 'nade', 'boom', 'splash', 'hurt', 'kill', 'spawn', 'pack', 'took', 'join', 'leave', 'over', 'hold', 'round', 'stage', 'lift', 'claw', 'roar', 'spit', 'phase', 'bomb', 'turn', 'flag', 'point', 'tag', 'hill'])
 
 // ---- the host
 

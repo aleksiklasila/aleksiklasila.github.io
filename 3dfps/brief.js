@@ -2,6 +2,7 @@
 // are in rounds.js and flags.js, survival has its own in calls.js.
 import { SET, HEALS } from './rounds.js'
 import { at } from './points.js'
+import { on } from './hill.js'
 import { left } from './one.js'
 import { TEAMS } from './shared.js'
 
@@ -18,6 +19,8 @@ export function intro(g, me) {
   if (g.mode === 'flag') return `You are ${t}. First to ${g.goal} flags`
   if (g.mode === 'hold') return `You are ${t}. Hold the ${g.map.middle.name.toLowerCase()}`
   if (g.mode === 'point') return `You are ${t}. Take A, B and C, first to ${g.goal}`
+  if (g.mode === 'tags') return `You are ${t}. Pick up their tags, first to ${g.goal}`
+  if (g.mode === 'hill') return `You are ${t}. Be alone in the place that is marked`
   if (g.mode === 'one') return `${g.goal} lives, one bullet. A kill gives it back`
   if (g.mode === 'race') return 'A kill gives the next gun'
   return g.rules.teams ? `You are ${t}. First team to ${g.goal}` : `First to ${g.goal}`
@@ -49,6 +52,12 @@ export function briefed(g, e, { all, play, own }) {
   } else if (e.e === 'point') {
     play(e.t ? 'multi' : 'tap', .5)
     all((s, me) => s.hud.news(!e.t ? me.team === e.by ? `${e.s} is nobody's now` : `You lost ${e.s}` : me.team === e.t ? `Your team has ${e.s}` : `${TEAMS[e.t].name} has ${e.s}`, 1800))
+  } else if (e.e === 'tag') {
+    if (own(p)) play(e.own ? 'tap' : 'kill', .7)
+    all((s, me) => { if (p === me) s.hud.news(e.own ? 'Denied' : 'Confirmed', 1100) })
+  } else if (e.e === 'hill') {
+    if (e.do === 'moves') { play('multi', .7); all(s => s.hud.call('It moves', 'Look for the new place')) }
+    else if (e.t === 1 || e.t === 2) { play('tap'); all((s, me) => s.hud.news(e.t === me.team ? 'Your team holds it' : `${TEAMS[e.t].name} holds it`, 1300)) }
   } else if (e.e === 'flag') {
     const flag = me => me.team === e.t ? 'your flag' : 'their flag'
     if (e.do === 'take') { play('multi', .5); all((s, me) => s.hud.news(p === me ? 'You have it: bring it to your own flag' : `${p?.name} has ${flag(me)}`, 2600)) }
@@ -71,6 +80,10 @@ export function hint(g, me) {
   if (g.mode === 'point') {
     const o = g.points.find(o => at(me, o))
     if (o && o.team !== me.team) return g.soldiers.some(q => q.team !== me.team && at(q, o)) ? `They are at ${o.name} too` : `${o.team ? 'Clearing' : 'Taking'} ${o.name}: ${Math.round((o.by === me.team ? o.k : 0) * 100)} %`
+  }
+  if (g.mode === 'hill') {
+    if (g.moves < 10) return `It moves in ${Math.ceil(g.moves)}`
+    if (on(me, g.hill)) return g.holds === 3 ? 'They are in here too' : ''
   }
   if (g.mode === 'flag') {
     const own = g.flags[me.team - 1]

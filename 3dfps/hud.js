@@ -84,7 +84,7 @@ export class Hud {
       if (Math.abs(up) > 2.4) { const o = up > 0 ? -1 : 1; g.moveTo(sx - w, sy - o * w * .7); g.lineTo(sx + w, sy - o * w * .7); g.lineTo(sx, sy + o * w); g.closePath() } else g.arc(sx, sy, w, 0, 7)
       g.fill(); g.stroke()
     }
-    for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, true, m.text)
+    for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, !m.small, m.text === 'Hold' || m.text === 'Next' ? '' : m.text)
     for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || (k.big ? '#ffb84d' : '#b8e06a'))
     // Where one has to go, when one has to go.
     const to = f.stage && (f.stage.peril(p) || f.stage.leaves(p)) && f.stage.newest().at
@@ -187,7 +187,7 @@ export class Hud {
 
 // Everyone and what they did, best first.
 export function table(f) {
-  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : ['flag', 'bomb', 'quarantine', 'point'].includes(f.mode) ? 'Points' : 'Kills'), el('span', '', 'Deaths')); return li }
+  const rows = [], head = t => { const li = el('li', 'table-row top'); li.append(el('span', '', t), el('span', '', f.mode === 'race' ? 'Gun' : ['flag', 'bomb', 'quarantine', 'point', 'tags'].includes(f.mode) ? 'Points' : 'Kills'), el('span', '', 'Deaths')); return li }
   const line = p => { const li = el('li', `table-row${p === f.me || p.here ? ' me' : ''}`), n = el('span', '', p.name); if (p.bot) n.append(el('em', '', 'bot')); li.style.setProperty('--c', p.team ? TEAMS[p.team].color : '#0000'); li.append(n, el('span', '', f.mode === 'race' ? Math.min(p.rank + 1, RACE.length) : p.frags), el('span', '', p.deaths)); return li }
   const l = ranking(f)
   if (f.rules.horde) rows.push(head(`Round ${f.round} of ${f.goal}`), ...l.map(line))

@@ -173,6 +173,27 @@ test('three places are apart from each other and as far for both, on all maps', 
   }
 })
 
+test('a tag counts for the others and not for its own side', () => {
+  const g = match('tags', 4, { goal: 15 }), [a, b, c, d] = g.soldiers, to = (p, x, z) => { p.x = p.ox = x; p.z = p.oz = z; p.y = 0; p.vx = p.vz = 0 }
+  to(a, 0, 0); to(b, 3, 3); to(c, -14, 0); to(d, 14, 0); g.step(still)
+  down(g, b, a); assert.equal(g.score[a.team], 0); assert.equal(g.tags.length, 1)
+  for (let i = 0; i < 1 / STEP; i++) { b.back = 9; to(a, 3, 3); g.step(still) }
+  assert.equal(g.score[a.team], 1); assert.equal(g.tags.length, 0); assert.equal(a.frags, 2)
+  // Their own one takes it away.
+  down(g, d, a); for (let i = 0; i < 1 / STEP; i++) { d.back = b.back = 9; if (i === 5) { b.alive = true; b.hp = 100 } to(b, 14, 0); to(a, 0, 0); g.step(still) }
+  assert.equal(g.score[a.team], 1); assert.equal(g.tags.length, 0)
+  // Whoever falls by themselves leaves none.
+  g.hurt(a, 999, a, 'fall', false); assert.equal(g.tags.length, 0)
+})
+
+test('the place that counts pays who is alone in it, and moves on', () => {
+  const g = match('hill', 2, { goal: 100 }), [a, b] = g.soldiers, to = (p, o, x) => { p.x = p.ox = o.x + x; p.z = p.oz = o.z; p.y = o.y; p.vx = p.vz = 0 }, first = g.hill
+  const run = (t, f) => { for (let i = 0; i < t / STEP; i++) { f(); g.step(still) } }
+  run(3.1, () => { to(a, first, 0); to(b, first, 9) }); assert.equal(g.score[a.team], 3)
+  run(2, () => { to(a, first, 0); to(b, first, 1) }); assert.equal(g.score[a.team], 3); assert.equal(g.holds, 3)
+  run(41, () => { to(a, first, 9); to(b, first, 9) }); assert.notEqual(g.hill, first)
+})
+
 test('one bullet: a hit kills, a kill gives it back, and who has no life left is out', () => {
   const g = match('one', 3, { goal: 3 }), [a, b, c] = g.soldiers
   assert.deepEqual(a.guns.map(q => [q.key, q.mag, q.spare]), [['stub', 1, 0], ['knife', WEAPONS.knife.mag, WEAPONS.knife.spare]])
@@ -186,10 +207,10 @@ test('one bullet: a hit kills, a kill gives it back, and who has no life left is
 })
 
 test('every new mode comes to an end with bots, and a guest sees the same', () => {
-  for (const mode of ['last', 'bomb', 'quarantine', 'flag', 'point', 'one']) {
+  for (const mode of ['last', 'bomb', 'quarantine', 'flag', 'point', 'tags', 'hill', 'one']) {
     const map = prepare('yard', seeds('yard')[0])
     settle(map)
-    const g = open({ map, mode, goal: 2, level: 2, limit: mode === 'flag' || mode === 'one' ? 240 : 0 })
+    const g = open({ map, mode, goal: mode === 'hill' ? 20 : 2, level: 2, limit: mode === 'flag' || mode === 'one' ? 240 : 0 })
     for (let i = 0; i < 8; i++) { const p = g.add({ name: 'B' + i, bot: true, kit: botKit(g.dice) }); p.brain = new Brain(p, map.nav, 2) }
     const p = g.add({ name: 'Guest', kit: ['mako', 'stub'] })
     p.link = {}
@@ -207,6 +228,8 @@ test('every new mode comes to an end with bots, and a guest sees the same', () =
         assert.deepEqual([...m.score], [...g.score], mode)
         for (const q of g.soldiers) { const o = m.find(q.id); assert.equal(!!o.turned, !!q.turned, `${mode} ${q.name}`); assert.equal(o.team, q.team) }
         if (g.flags) assert.deepEqual(m.flags.map(f => f.by), g.flags.map(f => f.by))
+        if (g.tags) assert.deepEqual(m.tags.map(t => t.id), g.tags.map(t => t.id))
+        if (g.hills) assert.deepEqual([m.hill, m.holds], [g.hill, g.holds])
         if (g.sites) { assert.equal(m.raids, g.raids); assert.equal(!!m.bomb, !!g.bomb) }
       }
       m.step(still)
