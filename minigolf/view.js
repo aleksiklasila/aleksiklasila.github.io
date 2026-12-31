@@ -4,7 +4,7 @@ import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, D
 import { BALL, TAU, clamp, lerp, turn } from './shared.js'
 import { parts, lifted } from './field.js'
 import { LOOKS, COLORS } from './looks.js'
-import { course, mover, around, lay, bridge, sign } from './mesh.js'
+import { course, mover, around, lay, bridge, sign, table } from './mesh.js'
 
 const ease = u => u * u * (3 - 2 * u)
 const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
@@ -134,16 +134,7 @@ export class View {
   // Arrows that run on belts, and streaks in the wind.
   moving(hole, g) {
     this.runs = []; this.tables = []
-    // Arrows that go around on a turntable.
-    for (const p of hole.patches) for (const z of p.zones) if (z.type === 'table') {
-      const box = new Group(), [x, w] = p.world(z.s, z.t), way = Math.sign(z.v)
-      for (const [r, n] of [[z.rs * .82, 8], [z.rs * .5, 5]]) for (let i = 0; i < n; i++) {
-        const at = (k, d) => { const a = i / n * TAU + way * k / r; return [Math.cos(a) * (r + d), 0, Math.sin(a) * (r + d)] }, q = new BufferGeometry(), h = z.rs * .1
-        q.setAttribute('position', new BufferAttribute(new Float32Array([...at(-.07, -h), ...at(.09, 0), ...at(0, 0), ...at(-.07, h), ...at(.09, 0), ...at(0, 0)]), 3))
-        box.add(new Mesh(q, new MeshBasicMaterial({ color: '#fff', side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 })))
-      }
-      box.position.set(x, p.h(z.s, z.t) + .014, w); box.v = z.v; g.add(box); this.tables.push(box)
-    }
+    for (const p of hole.patches) for (const z of p.zones) if (z.type === 'table') { const o = table(z, this.look2, o => this.material(o)), [x, w] = p.world(z.s, z.t); o.position.set(x, p.h(z.s, z.t) + .004, w); o.v = z.v; g.add(o); this.tables.push(o) }
     for (const p of hole.patches) for (const z of p.zones) if (z.type === 'belt' || z.type === 'wind') {
       const wind = z.type === 'wind', along = Math.abs(Math.cos(z.a)) > .5 ? z.rs : z.rt, across = Math.abs(Math.cos(z.a)) > .5 ? z.rt : z.rs, box = new Group(), [x, w] = p.world(z.s, z.t), a = p.way(z.s) + z.a, list = [], n = wind ? 7 : Math.max(3, Math.round(along * 2 / .3))
       box.position.set(x, 0, w); box.rotation.y = -a

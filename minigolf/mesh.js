@@ -92,11 +92,11 @@ function edges(heap, p, look, low, hole) {
   }
 }
 
-const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046', table: '#7a5a94' }
+const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046' }
 function zones(heap, p) {
   for (const z of p.zones) {
-    // Wind has no ground of its own.
-    if (z.type === 'wind') continue
+    // Wind has no ground of its own, and a turntable moves, see table().
+    if (z.type === 'wind' || z.type === 'table') continue
     const c = col(TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
     if (z.box) { const m = 6; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = z.s - z.rs + 2 * z.rs * i / n, s1 = s0 + 2 * z.rs / n, t0 = z.t - z.rt + 2 * z.rt * j / m, t1 = t0 + 2 * z.rt / m; put([[s0, t0], [s1, t0], [s1, t1]], c, .004); put([[s0, t0], [s1, t1], [s0, t1]], c, .004) } }
     else for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) {
@@ -187,11 +187,6 @@ export function course(hole, mat) {
       const hub = solid(new CylinderGeometry(.06, .06, .3, 12), roof, -.27, .84, 0); hub.rotation.z = Math.PI / 2; g.add(hub)
     }
     if (d.kind === 'pillar') g.add(solid(new CylinderGeometry(.035, .05, d.h + .3, 8), mat({ color: look.side }), 0, d.h / 2 - .15, 0))
-    // Posts and an arch, in the colours of the place, every other one lighter.
-    if (d.kind === 'hoop') {
-      const m = mat({ color: d.i % 2 ? look.edge : look.block }), t = solid(new TorusGeometry(d.r, .032, 7, 22, Math.PI), m, 0, .22, 0); t.rotation.y = Math.PI / 2; t.scale.y = .62; g.add(t)
-      for (const q of [-1, 1]) g.add(solid(new CylinderGeometry(.032, .032, .5, 8), m, 0, -.03, q * d.r))
-    }
     if (d.kind === 'fan') {
       const metal = mat({ color: '#dfe5ea' }), blades = new Group(), h = d.y - hole.low + .05
       g.add(solid(new CylinderGeometry(.03, .05, h, 10), mat({ color: look.block }), 0, -h / 2 + .05, 0), solid(new CylinderGeometry(.06, .06, .14, 12), metal, 0, .2, 0))
@@ -284,6 +279,17 @@ export function sign(hole, look, mat) {
   face.position.z = .022; g.add(solid(new BoxGeometry(.46, .385, .035), wood, 0, 0, 0), face, solid(new CylinderGeometry(.025, .03, h, 8), wood, 0, -h / 2, -.03))
   g.position.set(at[0], y + .3, at[1]); g.rotation.y = -a - Math.PI / 2 - at[2] * -.3
   return g
+}
+// A turntable: turf like the rest, in two shades, so that one sees it turn.
+export function table(z, look, mat) {
+  const h = new Heap(), n = 48, at = (r, i) => [Math.cos(i / n * TAU) * r, 0, Math.sin(i / n * TAU) * r]
+  for (let i = 0; i < n; i++) {
+    const k = col(look.turf).multiplyScalar(i % 8 < 4 ? .72 : .9), rim = col(look.turf).multiplyScalar(.5), R = z.rs - .035
+    h.up([0, 0, 0], at(R, i), at(R, i + 1), k); h.up(at(R, i), at(z.rs, i), at(z.rs, i + 1), rim); h.up(at(R, i), at(z.rs, i + 1), at(R, i + 1), rim)
+  }
+  const m = h.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }))
+  m.castShadow = false
+  return m
 }
 // The two halves of a drawbridge, each on its hinge.
 export function bridge(p, look, mat) {
