@@ -188,7 +188,12 @@ function church(r, q) {
     const low = openings(k, r, [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, gx - 1], ['w', 'z', -X, -Z, Z]], 0, 4 + (r() * 3 | 0), 2, { boards: () => r() < .45 ? 3 + (r() * 5 | 0) : 0 })
     const high = openings(k, r, [['s', 'x', Z, -X, gx - 1.5], ['w', 'z', -X, -Z, Z]], H, 2 + (r() * 2 | 0), 0, { boards: () => 4 + (r() * 4 | 0) })
     walls(k, -X, -Z, X, Z, 0, H, W, { ...low, e: [door] }); walls(k, -X, -Z, X, Z, H, top, W, high)
-    for (let u = -X + 2.4; u < X - 1; u += 3.6) b.look(u - .45, H + .7, -Z - .17, u + .45, H + 3, -Z + .17, 'paint', pick(q, ['#8a5a8c', '#4f7a9c', '#a8743c']))
+    // Coloured panes between lead, with a stone frame.
+    for (let u = -X + 2.4; u < X - 1; u += 3.6) {
+      b.look(u - .6, H + .5, -Z - .19, u + .6, H + 3.15, -Z + .19, 'concrete', '#6f6a62'); b.look(u - .47, H + .65, -Z - .21, u + .47, H + 3, -Z + .21, 'dark', '#1d2022')
+      const l = shuffle(q, ['#7a3a44', '#3f6480', '#9a7434', '#4a6e52'])
+      for (let i = 0; i < 5; i++) for (const k of [0, 1]) b.look(u - .43 + k * .44, H + .69 + i * .46, -Z - .23, u - .01 + k * .44, H + 1.11 + i * .46, -Z + .23, 'paint', l[(i + k * 2 + (i === 2 ? 1 : 0)) % 4])
+    }
     const r2 = { e: [], n: [], s: [] }, more = openings(k, r, [['e', 'z', X + depth, w1, w2], ['s', 'x', w2, X + .2, X + depth], ['n', 'x', w1, X + .2, X + depth]], 0, 2 + (r() < .5), 0, {})
     b.wall('x', w1, X + .15, X + depth + .15, 0, H, W[0], W[1], more.n || r2.n); b.wall('x', w2, X + .15, X + depth + .15, 0, H, W[0], W[1], more.s || r2.s); b.wall('z', X + depth, w1 + .15, w2 - .15, 0, H, W[0], W[1], more.e || r2.e)
     b.box(X + .15, H, w1 - .3, X + depth + .3, H + .3, w2 + .3, 'planks', W[2])
