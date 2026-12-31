@@ -483,7 +483,7 @@ function card(next = false) {
 function pause() {
   if (sheet || !round) return
   open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole ? button('Start again', () => start(course, round.players)) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
-    button(course.no !== undefined ? 'All levels' : 'Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}, ${(LONGS[course.long]?.name || 'Mixed').toLowerCase()} holes. ${course.hole ? hole.name : `Code: ${codeOf(course)}`}`))
+    button(course.no !== undefined ? 'All levels' : 'Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}, ${(LONGS[course.long]?.name || 'Mixed').toLowerCase()} holes. ${course.hole ? hole.name : `Code: ${codeOf(course)}`}`), foot())
 }
 
 // ---- the menu
@@ -513,7 +513,8 @@ function home() {
     set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
     set.people + set.bots > 1 ? el('div', { className: 'row' }, pick('Turns', TURNS, set.turns, turns => change({ turns })), set.turns === 'all' && set.people > 1 ? el('p', { className: 'about' }, set.people > MOST ? `At once at most ${MOST} can play here, so everyone takes turns.` : 'Everyone has a part of the screen: with a controller each, on the screen itself, or two on the keys.') : null) : null,
     el('div', { className: 'acts' }, button('Play', () => start(fresh({ place: set.place, level: set.level, count: set.count, long: set.long }, records)), true), button('Levels', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
-    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once, then they are shuffled`)
+    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once, then they are shuffled`),
+    foot()
   )
 }
 function rules() {
@@ -607,13 +608,34 @@ function settings(back) {
     part('Sound', yes('Sound', 'sound'), ...(set.sound ? [slide('Volume', 'loud', 0, 1, .05, knock), slide('Ball and obstacles', 'effects', 0, 1, .05, knock), slide('Wind', 'around', 0, 1, .05)] : [])),
     part('Vibration', yes('Vibration (phone and controller)', 'vibrate', () => rumble(.6, 120))),
     part('Controls', slide('Aiming speed', 'sens', .3, 2.2, .1), yes('Up and down the other way round', 'flip'), yes('Controller: strike with the right stick', 'swing'), slide('Controller: dead zone', 'dead', .04, .35, .01)),
-    part('Picture', sharp, yes('Shadows', 'shadows'), yes('Trail behind the ball', 'trail'), line('Full screen', button(document.fullscreenElement ? 'Leave' : 'Open', full))),
+    part('Picture', sharp, yes('Shadows', 'shadows'), yes('Trail behind the ball', 'trail'), canWide ? line('The whole screen', wideButton()) : null),
     part('Camera', slide('Distance', 'far', .6, 1.8, .1, () => { for (const c of screens) c.eye.zoom = set.far }), yes('Turns with the rolling ball', 'follow'), yes('Fly over each hole first', 'fly')),
     part('Easier to see', yes('Mark over the cup', 'mark'), yes('Thick line around the balls', 'ring'), yes('Names over other balls', 'tags'), yes('Large text and buttons', 'big'), yes('Thick aiming line', 'fat'), pick('Colour of the aiming line', [['#ffffff', 'White'], ['#ffe600', 'Yellow'], ['#00e5ff', 'Light blue'], ['#ff4fa3', 'Pink'], ['#000000', 'Black']], set.ink, v => { set.ink = v; again() })),
     part('Game', pick('Speed of the game', [[.5, 'Half'], [.75, 'Slower'], [1, 'Normal']], set.pace, v => { set.pace = v; again() }), pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, v => { set.line = v; stale(); again() }), pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, v => { set.foe = v; again() }), yes('Show results over the cup', 'names'), ...(round ? [] : [line('Play a course by its code', el('div', { className: 'acts' }, code, button('Play', go))), says])),
     el('div', { className: 'acts' }, button('Back', back, true), button('Reset settings', () => { Object.assign(set, PREFS); again() }))]
 }
-function full() { try { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })?.catch(() => { }) } catch { } }
+// Full screen, if the browser lets us: it asks for a real click or key, and a
+// controller is none to it. Then the next click or key does it.
+const root = document.documentElement, whole = () => !!(document.fullscreenElement || document.webkitFullscreenElement)
+const canWide = !!(root.requestFullscreen || root.webkitRequestFullscreen) && !matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches && !navigator.standalone
+let wants = false
+async function full() {
+  wants = false
+  const on = !whole()
+  try {
+    if (!on) return void await (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' }); else root.webkitRequestFullscreen()
+  } catch { wants = on; widened(); return }
+  // Escape then only pauses.
+  try { await navigator.keyboard?.lock?.(['Escape']) } catch { }
+}
+const wideName = () => wants ? 'Now click or press a key' : whole() ? 'Leave full screen' : 'Full screen'
+const wideButton = () => { const b = button(wideName(), full); b.classList.add('wide'); return b }
+function widened() { if (!whole()) navigator.keyboard?.unlock?.(); for (const b of document.querySelectorAll('.wide')) b.textContent = wideName() }
+for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, widened)
+for (const t of ['pointerup', 'keydown']) addEventListener(t, e => { if (wants && e.isTrusted && e.code !== 'Escape' && !e.target.closest?.('.wide')) full() }, true)
+// Under the menu and the pause, as in the other games.
+const foot = () => el('footer', {}, el('a', { href: '../' }, 'Front page'), canWide ? wideButton() : null)
 
 // Behind the menu one flies around some hole of the place.
 function showcase() {
