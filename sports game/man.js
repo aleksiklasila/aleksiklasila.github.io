@@ -100,3 +100,25 @@ export function swimmer(c, x, y, s, at, look, breathes) {
   one(-p, look.skin)
   c.restore()
 }
+
+// One in the air, from the points the body really has: head, neck, hips, knees and
+// feet, on the screen. hands: where they are, as [x, y] on the screen.
+export function flyer(c, p, s, look, hands) {
+  const [head, neck, hip, knee, foot] = p, S2 = shade(look.skin), to = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]
+  const line = (l, w, col) => { c.lineWidth = w * s; c.strokeStyle = col; c.beginPath(); l.forEach((q, i) => i ? c.lineTo(...q) : c.moveTo(...q)); c.stroke() }, limb = (l, w, col) => { line(l, w + .045, INK); line(l, w, col) }
+  const len = Math.hypot(foot[0] - knee[0], foot[1] - knee[1]) || 1, n = [-(foot[1] - knee[1]) / len * s * .1, (foot[0] - knee[0]) / len * s * .1], off = q => [q[0] + n[0], q[1] + n[1]]
+  c.lineCap = c.lineJoin = 'round'
+  const arm = (h, k, col) => { const m = to(neck, h, .5); limb([neck, [m[0] + k * s * .06, m[1] + s * .05], h], .088, col) }
+  arm(hands[1], 1, S2)
+  limb([hip, off(knee), off(foot)], .115, S2)
+  limb([hip, to(neck, hip, .08)], .24, look.shirt); line([hip, to(hip, neck, .12)], .23, look.short)
+  line([to(hip, neck, .52), to(hip, neck, .56)], .2, '#ffffffb0')
+  limb([hip, knee, foot], .125, look.skin); line([hip, to(hip, knee, .62)], .165, look.short); limb([foot, to(knee, foot, 1.16)], .085, '#fff')
+  limb([neck, to(neck, head, .5)], .09, look.skin)
+  const t = Math.atan2(head[1] - neck[1], head[0] - neck[0]) + Math.PI / 2
+  c.save(); c.translate(...head); c.rotate(t); c.scale(s, -s); c.lineWidth = .025; c.strokeStyle = INK
+  c.fillStyle = look.skin; c.beginPath(); c.arc(0, 0, HEAD, 0, 7); c.fill(); c.stroke()
+  c.fillStyle = look.hair; c.beginPath(); c.arc(0, 0, HEAD + .012, .35, Math.PI + .75); c.quadraticCurveTo(-.03, .03, HEAD * .95, .06); c.closePath(); c.fill()
+  c.fillStyle = INK; c.beginPath(); c.arc(HEAD * .55, -.005, .023, 0, 7); c.fill(); c.restore()
+  arm(hands[0], -1, look.skin)
+}

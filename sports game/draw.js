@@ -1,16 +1,18 @@
 // What one sees: the stadium, the pool, those who take part and the signs. One
 // canvas for all, a part of it for each player who has an own view.
-import { HURDLES, HIGH, ZONE, SECTOR, MEDALS, medal, target, show } from './events.js'
-import { SCENES, kayak } from './scenes.js'
+import { HURDLES, HIGH, SECTOR, MEDALS, medal, target, show } from './events.js'
+import { SCENES as OLD, kayak } from './scenes.js'
+import { STAGE } from './stage.js'
 import { man, swimmer, run, mix, POSE, INK, TALL } from './man.js'
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, RAD = Math.PI / 180
 const FONT = '"Trebuchet MS","Segoe UI",Verdana,sans-serif'
 const GOLD = '#ffd23f'
+const SCENES = { ...OLD, ...STAGE }
 // What the buttons do, in a word.
 const WORDS = {
-  sprint: ['Run', ''], hurdles: ['Run', 'Jump'], swim: ['Swim', 'Breathe'], kayak: ['Pull in rhythm', ''], long: ['Run', 'Hold: jump'], triple: ['Run', 'Hold: jump'], high: ['Run', 'Hold: jump'], vault: ['Run', 'Hold: plant'],
-  javelin: ['Run', 'Hold: throw'], shot: ['Power', 'Hold: put'], hammer: ['Spin', 'Let go'], archery: ['Aim', 'Hold: draw'], lift: ['Pull, balance', 'Get under'], ski: ['Balance', 'Push off, land'], skeet: ['Shoot', 'Golden'], tramp: ['Spin', 'Push off, stretch']
+  sprint: ['Run', 'Load, kick, dip'], hurdles: ['Step', 'Jump'], swim: ['Swim', 'Breathe'], kayak: ['Pull in rhythm', ''], long: ['Run, cycle', 'Jump, legs out'], triple: ['Run', 'Hold: jump'], high: ['Run', 'Jump, arch'], vault: ['Run, legs up', 'Plant, let go'],
+  javelin: ['Run, steer', 'Throw'], shot: ['Leg, hip', 'Sink, arm'], hammer: ['Spin', 'Let go'], archery: ['Aim', 'Hold: draw'], lift: ['Pull, balance', 'Get under'], ski: ['Balance', 'Push off, land'], skeet: ['Shoot', 'Golden'], tramp: ['Flip, twist', 'Push off, tuck']
 }
 const SIGNS = ['FASTER', 'HIGHER', 'STRONGER', 'GO! GO!', 'RUN!', 'JUMP!', 'SPORTS GAME']
 
@@ -28,7 +30,7 @@ function keep(key, w, h, f) {
 function dice(a) { return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 } }
 
 export class View {
-  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.most = 2.1e6; this.opt = { bits: true, lively: true, blink: true, keys: true, hints: true }; this.resize() }
+  constructor(canvas) { this.canvas = canvas; this.c = canvas.getContext('2d', { alpha: false }); this.most = 2.1e6; this.opt = { bits: true, lively: true, blink: true, keys: true, words: false }; this.resize() }
   resize() {
     const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, Math.sqrt(this.most / (w * h)))
     this.canvas.width = Math.round(w * k); this.canvas.height = Math.round(h * k); this.k = k
@@ -109,10 +111,14 @@ export class View {
   // ---- a race
 
   // lanes: { r, name, color, look, me } from far to near.
-  race(e, lanes, me, cam, race, bare = false) {
+  race(e, lanes, me, cam, race, who = null) {
+    const bare = !who
     const { c, w, h } = this, swims = e.id === 'swim', rows = e.id === 'kayak', n = lanes.length
-    const s = this.s = Math.min(w / 13, h / 6.4, h * .39 / n * 2.3)
-    cam.x += (me.x + w / s * .14 + me.v * .12 - cam.x) * (cam.new ? 1 : .12); cam.new = false
+    const prints = me.marks, last = !swims && !rows && !prints && me.x > e.length - 14 && !me.done
+    // Closer for the last metres of a sprint.
+    cam.z += ((last ? 1.22 : 1) - cam.z) * .04
+    const s = this.s = Math.min(w / 13, h / 6.4, h * .39 / n * 2.3) * cam.z
+    cam.x += (me.x + w / s * (prints ? who?.touch ? .37 : .24 : last ? .08 : .14) + me.v * (prints ? 0 : .12) - cam.x) * (cam.new ? 1 : .12); cam.new = false
     const X = x => (x - cam.x) * s + w * .5, shift = cam.x * s, top = h * .55, deep = h * .39, lane = deep / Math.max(n, 3), slant = .45
     if (swims) this.hall(shift, top); else { this.sky(shift); this.grass(shift) }
     const line = (x, col, wd) => { const a = X(x); if (a < -deep || a > w + deep) return; c.strokeStyle = col; c.lineWidth = wd; c.beginPath(); c.moveTo(a + deep * slant / 2, top); c.lineTo(a - deep * slant / 2, top + deep); c.stroke() }
@@ -139,6 +145,8 @@ export class View {
         if (l.me) { c.fillStyle = l.color; c.globalAlpha = .28; c.beginPath(); c.ellipse(x, y, s * .62, s * .15, 0, 0, 7); c.fill(); c.globalAlpha = 1 }
         c.globalAlpha = l.ghost ? .55 : 1
         this.wall = X(0) + off
+        // Pictures of the one who kicks, behind them.
+        if (r.kick > 0 && this.opt.bits) { const g = c.globalAlpha; for (const k of [3, 2, 1]) { c.globalAlpha = .1 * (4 - k); man(c, x - k * s * .42, y, s, run(r.x - k * .5, r.v), l.look) } c.globalAlpha = g }
         if (swims) this.swims(r, x, y, s, l, race)
         else if (rows) kayak(c, x, y - lane * .25, s * .95, this.swing(r), l.look, r.x)
         else man(c, x, y - r.y * s * .8, s, this.runs(r, race, l), l.look)
@@ -148,8 +156,23 @@ export class View {
       }
       if (e.id === 'hurdles') HURDLES.forEach((d, k) => { const a = X(d) + off; if (a > -s && a < w + s && d > r.x + .1) this.hurdle(a, y, lane, slant, r.fell.has(k)) })
     })
-    this.bits(cam, X, () => top + (lanes.findIndex(l => l.r === me) + .82) * lane, s)
+    const mine = lanes.findIndex(l => l.r === me), row = top + (mine + .82) * lane
+    if (prints && race.phase === 'go' && !me.done) this.prints(me, x => X(x) + deep * slant * (.5 - (mine + .82) / (deep / lane)), row, s, who)
+    if (me.kick > 0 && this.opt.bits) { c.strokeStyle = '#ffffff80'; c.lineWidth = 2 * this.u; for (let i = 0; i < 14; i++) { const q = (i * .618 + race.t * 2.6) % 1, x = w * (1.1 - q * 1.3), y = h * (.12 + i * 37 % 14 / 14 * .8); c.beginPath(); c.moveTo(x, y); c.lineTo(x + w * .09, y); c.stroke() } }
+    this.bits(cam, X, () => row, s)
     if (!bare) this.way(e, lanes)
+  }
+  // The steps of a hurdler on the track: each with its button.
+  prints(me, X, y, s, who) {
+    const { c, u, w } = this, size = Math.max(22 * u, Math.min(s * .5, 44 * u)), here = X(me.x)
+    c.lineWidth = 5 * u; c.strokeStyle = '#fff'; c.beginPath(); c.ellipse(here, y, size * .8, size * .42, 0, 0, 7); c.stroke()
+    me.marks.forEach((m, i) => {
+      const x = X(m.x); if (x < -size || x > w + size) return
+      if (i < me.at) { if (m.q > 0 && here - x < s * 2.2) { c.globalAlpha = clamp(1 - (here - x) / (s * 2.2), 0, 1); c.fillStyle = m.q === 1 ? '#5bea7e' : m.q > .5 ? '#fff' : '#ff5a4f'; c.beginPath(); c.ellipse(x, y, size * .72, size * .36, 0, 0, 7); c.fill(); c.globalAlpha = 1 } return }
+      const jump = m.k === 'act', on = i === me.at
+      c.fillStyle = jump ? '#ffd23f90' : '#ffffff45'; c.beginPath(); c.ellipse(x, y, size * .72, size * .36, 0, 0, 7); c.fill()
+      c.globalAlpha = on ? 1 : .75; this.key(who.signs[jump ? 2 : m.k === 'l' ? 0 : 1], x, y, on && Math.abs(x - here) < s * .4, size * (jump ? 1.08 : .86)); c.globalAlpha = 1
+    })
   }
   // Which blade is in the water.
   swing(r) { return r.side ? (r.side === 'l' ? 1 : -1) * Math.cos(Math.PI * clamp(r.mark, 0, 1)) * (r.steps ? 1 : .3) : Math.sin(r.x * 1.15) }
@@ -169,7 +192,8 @@ export class View {
     c.drawImage(o, 0, y0)
   }
   runs(r, race, l) {
-    if (race.phase !== 'go') return race.phase === 'set' ? POSE.set : POSE.marks
+    if (race.phase !== 'go') return race.phase === 'set' ? r.load ? mix(POSE.set, { ...POSE.set, lean: 1.5, ll: [1.35, 1.75] }, clamp(r.load * 3, 0, 1)) : POSE.set : POSE.marks
+    if (r.reach > 0) { const p = run(r.x, r.v); return { ...p, lean: .2 + r.reach * 1.5, la: [-1.7, .2], ra: [-1.9, .2] } }
     if (r.done) return r.v < 2.2 ? (l.first ? POSE.won : POSE.stand) : l.first ? { ...run(r.x, r.v), la: POSE.won.la, ra: POSE.won.ra } : run(r.x, r.v)
     if (r.air >= 0) return POSE.hurdle
     if (r.trip > 0) return { ...run(r.x, r.v), lean: .7, la: [1.6, .4], ra: [-1.4, .4] }
@@ -235,39 +259,31 @@ export class View {
     // A new attempt starts with a cut, and not with a ride back.
     if (cam.of !== turn.now) { cam.of = turn.now; cam.new = true; cam.way = [] }
     if (SCENES[turn.e.id]) { SCENES[turn.e.id](this, turn.now, turn, cam, who); return }
-    const { c, w, h } = this, a = turn.now, id = a.id, o = a.thing, throws = !!o || ['javelin', 'shot', 'hammer'].includes(id)
-    // Closer in a room for one, further away for what flies high.
-    const base = Math.min(w / 14, h / (id === 'vault' ? 9.6 : 6.6)), tall = o ? (o.y + 2.2) * base / (h * .6) : 1, z = 1 / Math.max(1, tall)
+    const { c, w, h } = this, a = turn.now, id = a.id, o = a.thing
+    const base = Math.min(w / 14, h / 6.6), tall = o ? (o.y + 2.2) * base / (h * .6) : 1, z = 1 / Math.max(1, tall)
     cam.z = cam.new ? 1 : Math.min(z, cam.z + (z - cam.z) * .06)
-    const s = this.s = base * cam.z, look = o ? o.x + w / s * .06 : id === 'vault' || id === 'high' ? Math.min(a.x + w / s * .2, 1.2) : a.x + w / s * .2
+    const s = this.s = base * cam.z, look = o ? o.x + w / s * .06 : a.x + w / s * .2
     cam.x += (look - cam.x) * (cam.new ? 1 : o ? .2 : .14); cam.new = false
     const gy = h * .78, X = x => (x - cam.x) * s + w * .5, Y = y => gy - y * s, shift = cam.x * s, R = .5 * base * Math.sqrt(cam.z)
     this.sky(cam.x * base); this.grass(shift)
     const strip = (x0, x1, col, d = R) => { const p = Math.max(-9, X(x0)), q = Math.min(w + 9, X(x1)); if (q > p) { c.fillStyle = col; c.fillRect(p, gy - d * .6, q - p, d * 1.6) } }
     const across = (x, col, wd, d = R) => { c.fillStyle = col; c.fillRect(X(x) - wd / 2, gy - d * .6, wd, d * 1.6) }
-    const runway = '#c8553d'
-    if (!a.still) { strip(-60, id === 'high' ? 6 : 0, runway); c.fillStyle = '#fff'; if (X(id === 'high' ? 6 : 0) > 0) for (const y of [gy - R * .6, gy + R]) c.fillRect(0, y - 1, Math.min(w, X(id === 'high' ? 6 : 0)), 2.5) }
-    if (id === 'long' || id === 'triple') {
-      if (id === 'triple') { strip(0, 7, runway) }
-      strip(id === 'triple' ? 7 : 1.2, 26, '#ecd49a', R * 1.25)
-      c.fillStyle = '#d8bb78'; for (let i = 0; i < 60; i++) { const x = X((id === 'triple' ? 7.2 : 1.4) + i * .41); if (x > 0 && x < w) c.fillRect(x, gy + ((i * 37) % 17 / 17 - .3) * R, s * .07, s * .02) }
-      if (id === 'long') strip(0, 1.2, runway)
+    if (id === 'triple') {
+      const runway = '#c8553d'
+      strip(-60, 0, runway); c.fillStyle = '#fff'; if (X(0) > 0) for (const y of [gy - R * .6, gy + R]) c.fillRect(0, y - 1, Math.min(w, X(0)), 2.5)
+      strip(0, 7, runway); strip(7, 26, '#ecd49a', R * 1.25)
+      c.fillStyle = '#d8bb78'; for (let i = 0; i < 60; i++) { const x = X(7.2 + i * .41); if (x > 0 && x < w) c.fillRect(x, gy + ((i * 37) % 17 / 17 - .3) * R, s * .07, s * .02) }
       across(-.1, '#fff', s * .2); across(.04, '#e2574c', s * .08)
-      this.marks(X, gy, s, 1, id === 'triple' ? 22 : 12, R)
-    } else if (throws) {
-      if (a.still) { c.fillStyle = '#d9dde3'; c.beginPath(); c.ellipse(X(-.1), gy, s * 1.25, R * .7, 0, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = s * .06; c.stroke() } else across(0, '#fff', s * .14)
-      this.marks(X, gy, s, id === 'shot' ? 2 : 10, id === 'shot' ? 30 : 120, R)
+      this.marks(X, gy, s, 1, 22, R)
     } else {
-      const zone = ZONE[id]; strip(...zone, '#ffd23fa0'); this.stand(a, X, gy, s, R, true)
+      c.fillStyle = '#d9dde3'; c.beginPath(); c.ellipse(X(-.1), gy, s * 1.25, R * .7, 0, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = s * .06; c.stroke()
+      this.marks(X, gy, s, 10, 120, R)
     }
     // Where the others and the attempts before came down.
-    if (a.e.kind === 'far') {
-      for (const r of turn.list) if (r !== 'x') this.flag(X(r), gy, s, who.color)
-      if (turn.record) this.flag(X(turn.record), gy, s, GOLD)
-    }
+    for (const r of turn.list) if (r !== 'x') this.flag(X(r), gy, s, who.color)
+    if (turn.record) this.flag(X(turn.record), gy, s, GOLD)
     if (a.still && id === 'hammer') { c.strokeStyle = '#5b677a90'; c.lineWidth = s * .04; for (let i = 0; i < 7; i++) { const x = X(-1.9 + i * .22); c.beginPath(); c.moveTo(x, gy - R * .3); c.lineTo(x, gy - 3.4 * s); c.stroke() } }
     this.athlete(a, X, Y, s, who, turn)
-    if (ZONE[id]) this.stand(a, X, gy, s, R, false)
     if (o) {
       // The way it came, as a line of dots.
       const l = cam.way; if (!a.done && (!l.length || o.x - l.at(-1)[0] > .9)) l.push([o.x, o.y])
@@ -286,71 +302,30 @@ export class View {
     for (let d = step; d <= to; d += step) { const x = X(d); if (x < -40 || x > w + 40) continue; c.fillStyle = '#ffffff90'; c.fillRect(x - 1, gy - R * .75, Math.max(1.5, 2 * u), R * 2); if (d % n === 0) { c.fillStyle = '#fff'; c.fillText(d, x, gy + R * 1.35 + 14 * u) } }
   }
   flag(x, y, s, col) { const { c, u } = this, k = Math.max(s, 40 * u); if (x < -k || x > this.w + k) return; c.fillStyle = '#fff'; c.fillRect(x - 1, y - k * .8, 2.5, k * .8); c.fillStyle = col; c.beginPath(); c.moveTo(x, y - k * .8); c.lineTo(x + k * .4, y - k * .66); c.lineTo(x, y - k * .5); c.fill() }
-  // The two posts and the bar between them.
-  stand(a, X, gy, s, R, far) {
-    const { c } = this, x = X(0), k = .5 * R, top = Math.max(a.bar + .5, a.id === 'vault' ? 3 : 1.8), post = (px, py) => { c.fillStyle = INK; c.fillRect(px - s * .05, py - top * s, s * .1, top * s); c.fillStyle = '#f4f6f8'; c.fillRect(px - s * .032, py - top * s, s * .064, top * s) }
-    const A = [x + k * .9, gy - R], B = [x - k * .9, gy + R * .8]
-    if (far) {
-      c.fillStyle = '#1f63b5'; c.fillRect(X(.35), gy - .7 * s - R * .6, 4 * s, .7 * s + R * 1.5); c.fillStyle = '#4b8fe0'; c.fillRect(X(.35), gy - .7 * s - R * .6, 4 * s, R * 1.1)
-      c.strokeStyle = '#174a88'; c.lineWidth = 2; c.strokeRect(X(.35), gy - .7 * s - R * .6, 4 * s, .7 * s + R * 1.5)
-      if (a.id === 'vault') { c.fillStyle = '#20242c'; c.beginPath(); c.moveTo(X(-.9), gy); c.lineTo(X(0), gy - R * .25); c.lineTo(X(0), gy + R * .4); c.fill() }
-      post(...A)
-    } else post(...B)
-    if (far === !!a.fell) return
-    if (!far && !a.fell) return
-    const f = a.fell || 0, y = Math.max(.75, a.bar - 5 * f * f) * s, dx = f * s * 1.2
-    this.bar = () => { for (const [col, wd] of [[INK, .1], ['#ff5a4f', .065]]) { c.strokeStyle = col; c.lineWidth = Math.max(2, wd * s); c.beginPath(); c.moveTo(A[0] + dx, A[1] - y); c.lineTo(B[0] + dx, B[1] - y + f * s * .2); c.stroke() } }
-    this.bar()
-  }
   athlete(a, X, Y, s, who, turn) {
-    const { c } = this, id = a.id, good = a.done && a.result != null, look = a.done && !good ? { ...who.look, sad: true } : who.look
-    let x = a.x, y = a.y, p = run(a.x, a.v), pole = null
-    const moves = a.v > .4
-    if (!moves && !a.still) p = POSE.stand
-    if (id === 'javelin') {
-      if (a.phase === 'hold') p = POSE.back; else if (a.thing) p = turn.rest > .6 && a.done ? good ? POSE.won : POSE.sad : POSE.threw; else if (moves) p = { ...p, ra: [-1.75, .15] }
-    } else if (id === 'shot') p = a.thing ? turn.rest > .6 ? good ? POSE.won : POSE.sad : POSE.pushed : a.phase === 'hold' ? POSE.glide : { ...POSE.glide, lean: .35 + Math.sin(a.legs.steps * 1.6) * .08 }
-    else if (id === 'hammer') p = a.thing ? turn.rest > .6 ? good ? POSE.won : POSE.sad : POSE.pushed : POSE.spin
+    const { c } = this, id = a.id, good = a.done && a.result != null, look = a.done && !good ? { ...who.look, sad: true } : who.look, x = a.x, y = a.y
+    let p = a.v > .4 ? run(a.x, a.v) : POSE.stand
+    if (id === 'hammer') p = a.thing ? turn.rest > .6 ? good ? POSE.won : POSE.sad : POSE.pushed : POSE.spin
     else if (a.phase === 'hold') p = POSE.plant
     else if (a.phase === 'plant') p = POSE.crouch
-    else if (a.phase === 'fly' && id !== 'vault') {
-      if (id === 'high') { const k = clamp((a.vy + 4) / 8, 0, 1); p = mix(POSE.fosbury, POSE.leap, clamp(k * 1.6 - .8, 0, 1)); p.rot = -lerp(1.75, .1, k); if (a.y < .9 && a.vy < 0) p.rot = -1.9 }
-      else if (id === 'triple' && a.hops < 2) p = POSE.leap
-      else p = a.vy > 1 ? mix(POSE.hang, POSE.leap, clamp(a.vy - 1, 0, 1)) : mix(POSE.reach, POSE.hang, clamp((a.vy + 2) / 3, 0, 1))
-    } else if (id === 'vault' && (a.phase === 'swing' || a.phase === 'fly')) {
-      if (a.phase === 'swing') {
-        const k = clamp((a.swing - 28) / 60, 0, 1), g = a.swing * RAD
-        pole = [-4.2 * Math.cos(g), 4.2 * Math.sin(g), Math.sin(k * Math.PI) * .7]
-        x = lerp(a.x, pole[0], k ** .6); y = lerp(0, pole[1] - 1.4, k); p = { ...POSE.hangs, rot: -k * k * 2.6 }
-      } else { const t = a.flown; p = { ...POSE.over, rot: lerp(-2.6, 0, clamp(t / .75, 0, 1)) }; if (t > .75) p = { ...POSE.fosbury, rot: -clamp((t - .75) * 5, 0, 1.6) }; const f = 90 + t * 70; pole = f < 175 ? null : null; if (t < .9) this.pole(X(0), Y(0), X(-4.2 * Math.cos((95 - t * 80) * RAD)), Y(4.2 * Math.sin((95 - t * 80) * RAD)), 0, s) }
-    } else if (a.done) {
-      if (id === 'high' || id === 'vault') p = a.cleared || a.x > .3 ? turn.rest > .5 && a.x > .3 ? good ? POSE.won : POSE.sit : { ...POSE.fosbury, rot: -1.6 } : POSE.sad
-      else p = good ? turn.rest > .7 ? POSE.won : POSE.sit : a.v > 1 ? p : POSE.sad
-    }
+    else if (a.phase === 'fly') p = a.hops < 2 ? POSE.leap : a.vy > 1 ? mix(POSE.hang, POSE.leap, clamp(a.vy - 1, 0, 1)) : mix(POSE.reach, POSE.hang, clamp((a.vy + 2) / 3, 0, 1))
+    else if (a.done) p = good ? turn.rest > .7 ? POSE.won : POSE.sit : a.v > 1 ? p : POSE.sad
     c.fillStyle = '#0003'; c.beginPath(); c.ellipse(X(x), Y(0), s * .36, s * .07, 0, 0, 7); c.fill()
     const turned = id === 'hammer' && a.phase === 'run' && Math.cos(a.spin) < 0
     if (turned) { c.save(); c.translate(2 * X(x), 0); c.scale(-1, 1) }
     const h = man(c, X(x), Y(y), s, p, look)
     if (turned) c.restore()
-    if (id === 'javelin' && !a.thing) { const t = a.phase === 'hold' ? a.angle * RAD : .16, l = 1.25 * s, [hx, hy] = h.ra; c.strokeStyle = INK; c.lineWidth = s * .06; c.beginPath(); c.moveTo(hx - Math.cos(t) * l, hy + Math.sin(t) * l); c.lineTo(hx + Math.cos(t) * l, hy - Math.sin(t) * l); c.stroke(); c.strokeStyle = GOLD; c.lineWidth = s * .035; c.stroke() }
-    if (id === 'shot' && !a.thing) this.ball(...h.ra, s * .1)
     if (id === 'hammer' && !a.thing) { const [hx, hy] = turned ? [2 * X(x) - h.la[0], h.la[1]] : h.la, bx = X(x) + Math.cos(a.spin) * 1.75 * s, by = Y(1.1) + Math.sin(a.spin) * .42 * s; c.strokeStyle = '#30363f'; c.lineWidth = s * .025; c.beginPath(); c.moveTo(hx, hy); c.lineTo(bx, by); c.stroke(); this.ball(bx, by, s * .12) }
-    if (id === 'vault' && (a.phase === 'run' || a.done && !a.flown)) { const [hx, hy] = h.la, t = a.phase === 'run' ? clamp(.5 + a.x / 60, .05, .5) : .05; c.strokeStyle = '#e9d9a6'; c.lineWidth = s * .06; c.beginPath(); c.moveTo(hx - 1.3 * s * Math.cos(t), hy + 1.3 * s * Math.sin(t)); c.lineTo(hx + 3 * s * Math.cos(t), hy - 3 * s * Math.sin(t)); c.stroke() }
-    if (pole) this.pole(X(0), Y(0), X(pole[0]), Y(pole[1]), pole[2] * s, s)
   }
-  pole(x0, y0, x1, y1, bend, s) { const { c } = this; c.lineCap = 'round'; for (const [col, w] of [[INK, .09], ['#e9d9a6', .055]]) { c.strokeStyle = col; c.lineWidth = w * s; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo((x0 + x1) / 2 + bend, (y0 + y1) / 2 + bend * .4, x1, y1); c.stroke() } }
   ball(x, y, r, bright) { const { c } = this; r = Math.max(r, (bright ? 6 : 4) * this.u); if (bright) { c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, r + 2.5 * this.u, 0, 7); c.fill() } c.fillStyle = INK; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = '#ffffff70'; c.beginPath(); c.arc(x - r * .3, y - r * .35, r * .3, 0, 7); c.fill() }
   flies(a, o, X, Y, s) {
     const { c, u } = this, x = X(o.x), y = Y(o.y)
     c.fillStyle = '#0004'; c.beginPath(); c.ellipse(x, Y(0), 10 * u, 3 * u, 0, 0, 7); c.fill()
-    if (a.id === 'javelin') {
-      const t = a.done ? -.6 : Math.atan2(o.vy, o.vx), l = Math.max(1.25 * s, 34 * u), at = a.done ? [x - Math.cos(t) * l, y + Math.sin(t) * l] : [x, y]
-      for (const [col, w] of [[INK, 6], [GOLD, 3]]) { c.strokeStyle = col; c.lineWidth = w * u; c.beginPath(); c.moveTo(at[0] - Math.cos(t) * l, at[1] + Math.sin(t) * l); c.lineTo(at[0] + Math.cos(t) * l, at[1] - Math.sin(t) * l); c.stroke() }
-    } else { if (a.id === 'hammer') { const t = a.done ? Math.PI * .95 : o.x * 1.1; c.strokeStyle = '#30363f'; c.lineWidth = 2.5 * u; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(t) * 26 * u, y - Math.sin(t) * 26 * u); c.stroke() } this.ball(x, y, .1 * s, !a.done) }
+    const t = a.done ? Math.PI * .95 : o.x * 1.1; c.strokeStyle = '#30363f'; c.lineWidth = 2.5 * u; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(t) * 26 * u, y - Math.sin(t) * 26 * u); c.stroke(); this.ball(x, y, .1 * s, !a.done)
   }
   // The angle while one holds the button.
   dial(x, y, s, a) {
-    const { c, u } = this, r = s * 1.35, g = v => -v * RAD, best = { long: 45, triple: 45, javelin: 43, shot: 42, high: 70 }[a.id]
+    const { c, u } = this, r = s * 1.35, g = v => -v * RAD, best = 45
     c.lineWidth = r * .16; c.lineCap = 'butt'
     c.strokeStyle = '#0d1420b0'; c.beginPath(); c.arc(x, y, r, 0, g(90), true); c.stroke()
     c.strokeStyle = '#4bd06a'; c.beginPath(); c.arc(x, y, r, g(best - 7), g(best + 7), true); c.stroke()
@@ -416,15 +391,15 @@ export class View {
   // The mark of the kayak runs to the side that comes next.
   beat(o, p) {
     const { c, w, h, u } = this, bw = 280 * u, x = w / 2 - bw / 2, y = h * .15, H = 20 * u, right = o.side === 'r', k = clamp(o.mark / 1.25, 0, 1), at = v => x + (right ? v : 1 - v) * bw
-    this.gauge(x, y, bw, H, 0, GOLD, o.row > 2 ? `${o.row} in rhythm` : 'Rhythm')
+    this.gauge(x, y, bw, H, 0, GOLD, 'Rhythm')
     const a = at(.8 - .13), b = at(.8 + .13); c.fillStyle = '#4bd06a'; c.fillRect(Math.min(a, b), y, Math.abs(a - b), H)
-    c.fillStyle = '#fff'; c.fillRect(at(k) - 3 * u, y - 6 * u, 6 * u, H + 12 * u)
+    // In the colour of the last stroke for a moment.
+    c.fillStyle = !o.steps || o.since > .3 ? '#fff' : o.last > .8 ? '#5bea7e' : o.last > .5 ? GOLD : '#ff5a4f'; c.fillRect(at(k) - 3 * u, y - 6 * u, 6 * u, H + 12 * u)
     if (!p.touch) { this.key(p.signs[0], x - 26 * u, y + H / 2, !right, 30 * u); this.key(p.signs[1], x + bw + 26 * u, y + H / 2, right, 30 * u) }
-    if (o.steps && o.since < .25) this.text(o.last > .8 ? 'Perfect' : o.last > .5 ? 'Good' : 'Off', w / 2, y + H + 26 * u, 19 * u, o.last > .8 ? '#5bea7e' : o.last > .5 ? '#fff' : '#ff9d94')
   }
-  // p: { name, color, signs, hand, touch, act (a race of one, or a Turn), note, called }
+  // p: { name, color, signs, hand, touch, act (a race of one, or a Turn), note, learn }
   hud(e, p, race) {
-    const { c, w, h, u } = this, o = p.act, isRace = e.kind === 'race', a = isRace ? o : o.now, pad = 14 * u, now = performance.now(), own = !!SCENES[e.id], lit = !this.opt.blink || now % 300 < 150, hints = this.opt.hints
+    const { c, w, h, u } = this, o = p.act, isRace = e.kind === 'race', a = isRace ? o : o.now, pad = 14 * u, now = performance.now(), own = !!SCENES[e.id], lit = !this.opt.blink || now % 300 < 150, hints = p.learn
     // Who, and which medal comes next.
     c.font = `800 ${18 * u}px ${FONT}`
     const nw = c.measureText(p.name).width + 34 * u
@@ -450,16 +425,17 @@ export class View {
     }
     // Speed, and the air of those who swim. Between the thumbs on a phone, and
     // on the wall of the pool, or it would hide the lane in front.
-    const pool = e.id === 'swim', gx = p.touch && !pool ? w * .5 - 90 * u : pad, gy = pool ? pad + 118 * u : p.touch ? h - 24 * u : h - pad - 14 * u, v = a.v || 0, most = { swim: 2.6, kayak: 7, ski: 28 }[e.id] || 12
-    if (!o.done && !a.done && (!own || e.id === 'ski') && a.phase !== 'fly') this.gauge(gx, gy, 180 * u, 14 * u, v / most, v / most > .8 ? '#ff5a4f' : v / most > .5 ? GOLD : '#4bd06a', a.still ? 'Power' : `${(v * 3.6).toFixed(0)} km/h`)
+    const dash = e.id === 'sprint' || e.id === 'hurdles', pool = e.id === 'swim' || dash, gx = p.touch && !pool ? w * .5 - 90 * u : pad, gy = dash ? pad + (e.id === 'sprint' ? 116 : 78) * u : pool ? pad + 118 * u : p.touch ? h - 24 * u : h - pad - 14 * u, v = a.v || 0, most = { swim: 2.6, kayak: 7, ski: 28 }[e.id] || 12
+    if (!o.done && !a.done && (!own || e.id === 'ski' || a.legs) && a.phase !== 'fly' && !(own && e.id !== 'ski' && a.phase !== 'run') && e.id !== 'shot') this.gauge(gx, gy, 180 * u, 14 * u, v / most, v / most > .8 ? '#ff5a4f' : v / most > .5 ? GOLD : '#4bd06a', a.still ? 'Power' : `${(v * 3.6).toFixed(0)} km/h`)
     if (e.id === 'swim' && !o.done) {
       const low = o.breath < .3
       this.gauge(gx, gy - 42 * u, 180 * u, 14 * u, o.breath, low && lit ? '#ff5a4f' : '#58c4f0', 'Air')
       if (hints && low && !(o.breathes > 0) && o.phase === 'swim') this.text(`Breathe! ${p.signs[2]}`, w * .5, h * .36, 30 * u, lit ? '#ff5a4f' : '#fff')
     }
+    if (e.id === 'sprint' && !o.done) { const k = o.kick > 0 ? o.kick / 2.2 : o.kicked ? 0 : 1; this.gauge(gx, gy - 40 * u, 180 * u, 14 * u, race.phase !== 'go' ? o.load / .3 : k, race.phase !== 'go' ? '#5bea7e' : GOLD, race.phase !== 'go' ? 'Start' : 'Kick') }
     if (e.id === 'kayak' && !o.done && race.phase === 'go') this.beat(o, p)
     // Which keys. The sights of the clays have them already.
-    if (this.opt.keys && !p.touch && !o.done && e.id !== 'skeet') {
+    if (this.opt.keys && !p.touch && !o.done && e.id !== 'skeet' && e.id !== 'hurdles') {
       const [go, act] = WORDS[e.id], s = 26 * u, y = h - pad - s * .5, l = p.hand.lit
       let at = w - pad - s * .5
       if (act) { this.key(p.signs[2], at, y, p.hand.held, s); this.text(act, at - s * .75, y + s * .2, 14 * u, '#fff', 'right'); at -= s * .75 + c.measureText(act).width + s * .9 }
@@ -470,28 +446,29 @@ export class View {
     let big = '', small = '', col = '#fff'
     if (isRace) {
       if (race.phase === 'marks') { big = 'On your marks' } else if (race.phase === 'set') { big = 'Set'; col = GOLD } else if (race.t < .8) { big = 'Go!'; col = '#5bea7e' }
+      if (hints && e.id === 'sprint' && race.phase !== 'go' && !o.early) small = o.held ? 'Let go on the gun' : `Hold ${p.signs[2]}, let go on the gun`
+      if (hints && e.id === 'hurdles' && race.phase !== 'go') small = 'Press each button on its mark'
       if (o.early && race.t < 1.6) { small = 'Too early! You start late'; if (race.phase !== 'go') big = 'False start' }
       if (o.done) { big = o.result ? show(e, o.result) : 'Out of time'; col = GOLD; small = p.note || '' }
     } else {
-      const bad = '#ff9d94', well = '#5bea7e'
       if (o.done) { big = o.best == null ? 'No result' : show(e, o.best); col = GOLD; small = p.note || '' }
-      else if (a.done) { if (e.kind === 'high') { big = a.result ? e.id === 'lift' ? 'Good lift!' : 'Cleared!' : a.foul || 'Knocked down'; col = a.result ? well : bad } else { big = a.foul ? 'Foul' : show(e, a.result); small = a.foul || a.rough || ''; col = a.foul ? bad : a.result === o.best ? GOLD : '#fff' } }
+      else if (a.done) { // Over the bar or not is there to see: only why it fell is said.
+        if (e.kind === 'high' || a.foul) small = a.foul; else { big = show(e, a.result); col = a.result === o.best ? GOLD : '#fff' }  }
       else if (a.phase === 'fly' && a.thing) big = Math.max(0, a.thing.x).toFixed(1)
       else if (a.phase === 'fly' && e.id === 'ski') { if (a.x > 5) big = a.x.toFixed(0) }
       else if (hints && a.phase === 'plant') { big = `Hold ${p.signs[2]}!`; col = GOLD }
       // Until it went well once: when to press.
-      else if (hints && a.phase === 'run' && o.best == null && (ZONE[e.id] ? a.x > ZONE[e.id][0] : ['long', 'triple', 'javelin'].includes(e.id) && a.x > -2.6)) { big = `Hold ${p.signs[2]}!`; col = GOLD }
-      else if (e.id === 'ski' && a.phase === 'ready') { big = `Jump ${o.list.length + 1}`; small = `${p.signs[2]} to go` }
-      else if ((a.phase === 'run' || a.phase === 'ready') && a.t < 2.2 && !(a.v > 1)) { big = e.kind === 'high' ? show(e, a.bar) : e.kind === 'score' ? 'Ready?' : `Attempt ${o.list.length + 1}`; small = e.tip.split('. ')[0] }
+      else if (hints && a.phase === 'run' && o.best == null && e.id === 'triple' && a.x > -2.6) { big = `Hold ${p.signs[2]}!`; col = GOLD }
+      else if (e.id === 'ski' && a.phase === 'ready') { big = `Jump ${o.list.length + 1}`; small = hints ? `${p.signs[2]} to go` : '' }
+      else if ((a.phase === 'run' || a.phase === 'ready') && a.t < 2.2 && !(a.v > 1)) { big = e.kind === 'high' ? show(e, a.bar) : e.kind === 'score' ? 'Ready?' : `Attempt ${o.list.length + 1}`; small = hints ? e.tip.split('. ')[0] : '' }
       else if (a.left < 10) small = `${Math.ceil(a.left)} seconds left`
     }
     // What is thrown flies high up: the number stays below it.
-    const y = h * (a.phase === 'fly' && a.thing ? .93 : e.id === 'archery' ? .12 : e.id === 'ski' ? a.phase === 'fly' ? .7 : .2 : e.id === 'lift' ? .24 : e.id === 'kayak' ? .32 : .25)
+    const y = h * (a.phase === 'fly' && a.thing ? .93 : e.id === 'archery' ? .12 : e.id === 'tramp' ? .2 : e.id === 'ski' ? a.phase === 'fly' ? .7 : .2 : e.id === 'lift' ? .24 : e.id === 'kayak' ? .32 : .25)
+    // What to do right now, as the sport itself tells it.
+    if (hints && a.cue && !big && !o.done) this.text(a.cue.replace(/\{(\w)\}/g, (_, k) => p.signs['LRA'.indexOf(k)]), w / 2, h * (e.id === 'archery' ? .1 : e.id === 'tramp' ? .25 : .2), 27 * u, GOLD)
     if (big) this.text(big, a.phase === 'fly' && a.thing && !p.touch ? w * .13 : w / 2, y, Math.min(46 * u, w * .09), col)
     if (small) this.text(small, w / 2, y + 30 * u, Math.min(19 * u, w * .036), '#fff')
-    // Something that went very well.
-    const since = (now - (p.called || -1e9)) / 1000
-    if (since < 1.1 && a.shout) { const k = Math.min(1, since * 9), t = clamp((1.1 - since) * 4, 0, 1); c.globalAlpha = t; this.text(a.shout, w * (e.id === 'tramp' ? .24 : .5), h * (['archery', 'skeet'].includes(e.id) ? .15 : e.id === 'tramp' ? .62 : e.id === 'vault' ? .5 : e.id === 'lift' ? .33 : .37) - since * 26 * u, (30 + 14 * (1 - k)) * u, a.shout === 'Fell!' ? '#ff9d94' : GOLD); c.globalAlpha = 1 }
   }
 
   // The best three at the end.

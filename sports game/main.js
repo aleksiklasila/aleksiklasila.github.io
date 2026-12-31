@@ -22,7 +22,7 @@ const LOUD = { all: 70, steps: 70, effects: 70, signals: 70, tunes: 70, crowd: 7
 // Who asked their device for less movement gets less of it here too.
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const set = { count: 1, mode: 'split', rivals: 'normal', events: EVENTS.map(e => e.id), names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'], sound: true, tv: false, shake: 0, sharp: 'auto',
-  vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, hints: true, ghosts: true }
+  vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, words: false, ghosts: true }
 let records = {}
 try {
   const o = JSON.parse(localStorage.getItem(KEPT)) || {}
@@ -34,7 +34,8 @@ try {
   if (!['auto', 'fine', 'light'].includes(set.sharp)) set.sharp = 'auto'
   set.events = set.events.filter(eventOf); set.count = Math.min(4, Math.max(1, set.count | 0))
   if (!['off', ...Object.keys(LEVELS)].includes(set.rivals)) set.rivals = 'normal'
-  for (const e of EVENTS) if (Number.isFinite(o.records?.[e.id]?.r)) records[e.id] = { r: o.records[e.id].r, name: String(o.records[e.id].name || '') }
+  // A sport that has changed starts with a new record.
+  for (const e of EVENTS) if (Number.isFinite(o.records?.[e.id]?.r) && (o.records[e.id].rules || 1) === (e.rules || 1)) records[e.id] = { ...o.records[e.id], name: String(o.records[e.id].name || '') }
 } catch { }
 const save = () => { try { localStorage.setItem(KEPT, JSON.stringify({ set, records })) } catch { } }
 sound.on = set.sound; sound.vol = k => set.vol[k]
@@ -137,9 +138,9 @@ function options() {
         shakes() && field('Vibration', slider('Strength', 'shake', () => set.shake, v => { set.shake = v }, feel)),
         field('Picture', flip('Confetti, dust and splashes', 'bits'), flip('Moving crowd', 'lively'), flip('Blinking warnings', 'blink'), !far && flip('Large text for a TV', 'tv', look),
           el('div', { className: 'row', role: 'radiogroup', 'aria-label': 'Sharpness' }, ...[['auto', 'Sharpness: auto'], ['fine', 'Fine'], ['light', 'Light']].map(([v, t]) => { const b = btn(t, () => { set.sharp = v; save(); look(); options() }, { role: 'radio', 'aria-checked': String(set.sharp === v) }); b.dataset.k = 'sharp' + v; return b }))),
-        field('Help in the game', flip('Which buttons to use', 'keys'), flip('When to press', 'hints'), flip('Earlier players as ghosts', 'ghosts')))),
+        field('Help in the game', flip('Which buttons to use', 'keys'), flip('Prompts while you play', 'words'), flip('Earlier players as ghosts', 'ghosts')))),
     el('footer', {}, btn('Reset settings', () => {
-      Object.assign(set, { sound: true, tv: false, shake: 0, sharp: 'auto', vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, hints: true, ghosts: true })
+      Object.assign(set, { sound: true, tv: false, shake: 0, sharp: 'auto', vol: { ...LOUD }, bits: true, lively: !calm, blink: !calm, keys: true, words: false, ghosts: true })
       sound.on = true; save(); look(); options()
     }), btn('Done', shut, { className: 'main' })))
   if (shown !== 'options') open('options')
@@ -250,7 +251,7 @@ function reached(s, q) {
   const at = s.lanes.find(l => l.r === q.act)?.at, place = at && r != null && s.lanes.length > 1 ? ['1st', '2nd', '3rd'][at - 1] || at + 'th' : ''
   q.note = place
   if (r == null) return
-  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name }; save(); q.note = [place, first ? 'first record set' : 'new record!'].filter(Boolean).join(', '); s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
+  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name, rules: e.rules || 1 }; save(); q.note = [place, first ? 'first record set' : 'new record!'].filter(Boolean).join(', '); s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
   else { const m = medal(e, r); if (m >= 0) q.note = [place, `${MEDALS[m][0].toLowerCase()} medal`].filter(Boolean).join(', ') }
   q.note = q.note && q.note[0].toUpperCase() + q.note.slice(1)
 }
@@ -298,11 +299,11 @@ function hear(s, q) {
   if (!says.length) return
   for (const k of says) {
     if (SHAKE[k]) input.rumble(s.g.single ? usual() : devs[q.i], ...SHAKE[k], set.shake / 70)
-    if (k === 'perfect') { q.called = performance.now(); if (a.shout !== 'Fell!') play('perfect'); continue }
+    if (k === 'perfect') { play('perfect'); continue }
     play(k)
     const y = a.y || 0
     if (k === 'sand') q.cam.burst('sand', a.x, y); else if (k === 'splash') q.cam.burst('splash', a.x, 0); else if (k === 'stroke') q.cam.burst('drop', a.x + .4, .1)
-    else if (k === 'step' && !a.still && s.e.id !== 'lift') q.cam.burst('dust', a.x, 0); else if (k === 'thud' && a.thing) q.cam.burst('dust', a.thing.x, 0)
+    else if (k === 'step' && !a.still && !(y > .05) && s.e.id !== 'lift' && a.phase !== 'bends') q.cam.burst('dust', a.x, 0); else if (k === 'thud' && a.thing) q.cam.burst('dust', a.thing.x, 0)
     if (['good', 'home', 'throw', 'jump', 'clash'].includes(k)) s.joy = 1
   }
   says.length = 0
@@ -313,8 +314,8 @@ function paint(s) {
   view.joy = s.joy
   for (const q of s.panes) {
     view.begin(q.part)
-    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', hand: hand(q), beat: toBeat(s, q) }
-    if (s.isRace) view.race(s.e, s.lanes.map(l => ({ ...l, me: l.r === q.act })), q.act, q.cam, s.race); else view.field(q.act, q.cam, who)
+    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', hand: hand(q), learn: view.opt.words, beat: toBeat(s, q) }
+    if (s.isRace) view.race(s.e, s.lanes.map(l => ({ ...l, me: l.r === q.act })), q.act, q.cam, s.race, who); else view.field(q.act, q.cam, who)
     if (q.act.done && s.panes.some(o => !o.act.done)) who.note = q.note ? `${q.note}, waiting for the others` : 'Waiting for the others'
     view.hud(s.e, who, s.race)
     view.end()
@@ -393,7 +394,7 @@ function thumbsUp() {
   if (!s || shown) return
   for (const q of s.panes) {
     if ((s.g.single ? usual() : devs[q.i]) !== 'touch') continue
-    const [x, y, w, h] = q.part, key = 'touch' + q.i, size = Math.min(112, innerWidth * w * .2, innerHeight * h * .34), names = { skeet: ['Left', 'Right', 'Gold'], archery: ['◀', '▶', 'Draw'], swim: ['Left', 'Right', 'Breathe'] }[s.e.id] || ['Left', 'Right', { hurdles: 'Jump', hammer: 'Let go', lift: 'Under', ski: 'Push' }[s.e.id] || 'Hold']
+    const [x, y, w, h] = q.part, key = 'touch' + q.i, size = Math.min(112, innerWidth * w * .2, innerHeight * h * .34), names = { skeet: ['Left', 'Right', 'Gold'], archery: ['◀', '▶', 'Draw'], swim: ['Left', 'Right', 'Breathe'], tramp: ['Back', 'Front', 'Tuck'], javelin: ['▲ L', '▼ R', 'Throw'] }[s.e.id] || ['Left', 'Right', { hurdles: 'Jump', sprint: 'Hold', long: 'Jump', shot: 'Sink', hammer: 'Let go', lift: 'Under', ski: 'Push' }[s.e.id] || 'Hold']
     const d = el('div', { style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;--s:${size}px` })
     for (const [k, what, t] of [['l', 'l', names[0]], ['r', 'r', names[1]], ['act', 'act', names[2]]]) {
       if (k === 'act' && !s.e.act) continue
@@ -488,7 +489,7 @@ function idle(dt) {
   demo.t += dt
   for (const l of demo.lanes) l.r.step(dt)
   view.joy = .4; view.begin([0, 0, 1, 1])
-  view.race(demo.e, demo.lanes, demo.lanes.reduce((a, l) => l.r.x > a.r.x ? l : a).r, demo.cam, { phase: 'go', t: demo.t }, true)
+  view.race(demo.e, demo.lanes, demo.lanes.reduce((a, l) => l.r.x > a.r.x ? l : a).r, demo.cam, { phase: 'go', t: demo.t })
   view.end()
 }
 let then = 0, wasOn = ''
