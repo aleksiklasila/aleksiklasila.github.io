@@ -1,0 +1,196 @@
+// How a ball rolls, flies, bounces and drops. Everything moves on its own clock
+// in small steps, so a stroke ends the same way whatever the screen does, and a
+// player who is a computer can try strokes out before.
+import { BALL, len, STEP, FAST, clamp } from './shared.js'
+import { parts, reach, period, on } from './field.js'
+
+const G = 9.81
+// How much each ground slows a ball down, in units per second, each second.
+export const DRAG = { turf: 1.05, sand: 6.5, rough: 3, ice: .16, boost: .4 }
+const PART = [], ON = {}
+
+export class Ball {
+  constructor(hole, x, y, z) { this.hole = hole; this.f = {}; this.put(x, y, z) }
+  put(x, y, z) { Object.assign(this, { x, y, z, vx: 0, vy: 0, vz: 0, on: true, rest: 0, time: 0, state: 'still', pipe: null, track: null, ground: 'turf', air: 0 }); return this }
+  // a: which way, v: how fast
+  strike(a, v) { this.vx = Math.cos(a) * v; this.vz = Math.sin(a) * v; this.vy = 0; this.rest = this.time = this.air = this.kicks = 0; this.state = 'rolls'; return this }
+  get speed() { return len(this.vx, this.vy, this.vz) }
+
+  // Pushes the ball off a point. The thing there may move itself.
+  bump(px, py, pz, e, mx = 0, my = 0, mz = 0, kick = 0) {
+    let nx = this.x - px, ny = this.y - py, nz = this.z - pz
+    const d = len(nx, ny, nz)
+    if (d >= BALL || d < 1e-9) return 0
+    nx /= d; ny /= d; nz /= d
+    this.x = px + nx * BALL; this.y = py + ny * BALL; this.z = pz + nz * BALL
+    const v = (this.vx - mx) * nx + (this.vy - my) * ny + (this.vz - mz) * nz
+    if (v >= 0) return 0
+    const j = Math.max(-v * (1 + (v < -.12 ? e : 0)), kick && v < -.1 ? kick - v : 0)
+    this.vx += nx * j; this.vy += ny * j; this.vz += nz * j
+    return -v
+  }
+
+  // One step. t: the time that moving things go by. says(what, how much).
+  step(t, says) {
+    const { hole, f } = this, dt = STEP
+    this.time += dt
+    if (this.pipe) return this.travel(says)
+    if (this.track) return this.ride(says)
+    hole.time = this.still ? NaN : t
+    this.vy -= G * dt
+    const all = len(this.vx, this.vy, this.vz)
+    if (all > 11) { this.vx *= 11 / all; this.vy *= 11 / all; this.vz *= 11 / all }
+    this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt
+
+    hole.near(this.x, this.y, this.z, BALL, (x, y, z, w) => {
+      // Bumpers tire after some kicks, or a ball could go on between two for ever.
+      const hard = this.bump(x, y, z, w.e ?? .74, 0, 0, 0, w.kick ? w.kick * clamp(1 - (this.kicks - 6) * .25, 0, 1) : 0)
+      if (w.kick && hard > .15) this.kicks++
+      if (hard > .15 && says) says(w.kick ? 'kick' : 'wall', hard, w)
+    })
+    if (hole.movers.length && !this.still) for (const m of hole.movers) {
+      const far = reach(m) + BALL + .1
+      if ((this.x - m.x) ** 2 + (this.z - m.z) ** 2 > far * far) continue
+      parts(m, t, PART)
+      for (let i = 0; i < PART.length; i++) {
+        const [ax, ay, az, bx, by, bz, r] = PART[i], ex = bx - ax, ey = by - ay, ez = bz - az, l = ex * ex + ey * ey + ez * ez, u = l ? clamp(((this.x - ax) * ex + (this.y - ay) * ey + (this.z - az) * ez) / l, 0, 1) : 0
+        const qx = ax + ex * u, qy = ay + ey * u, qz = az + ez * u, dx = this.x - qx, dy = this.y - qy, dz = this.z - qz, d = len(dx, dy, dz)
+        if (d >= r + BALL || d < 1e-9) continue
+        // How fast that point of it moves.
+        const [cx, cy, cz, hx, hy, hz] = parts(m, t + 1e-3)[i], k = r / d
+        const hard = this.bump(qx + dx * k, qy + dy * k, qz + dz * k, .55, (cx + (hx - cx) * u - qx) * 1e3, (cy + (hy - cy) * u - qy) * 1e3, (cz + (hz - cz) * u - qz) * 1e3)
+        if (hard > .1) { this.rest = 0; says?.('knock', hard, m) }
+      }
+    }
+
+    // The cup, and pipes, which start like one.
+    let gap = false
+    const c = this.cups(hole.cup, says)
+    if (c === 2) return
+    if (c) gap = true
+    for (const p of hole.pipes) { const c = this.cups(p, says); if (c === 2) return; if (c) gap = true }
+
+    const feet = this.y - BALL
+    this.on = false
+    if (!gap && hole.floor(this.x, this.z, feet, f)) {
+      if (feet <= f.y + .004) {
+        const k = 1 / Math.sqrt(1 + f.gx * f.gx + f.gz * f.gz), nx = -f.gx * k, ny = k, nz = -f.gz * k, v = this.vx * nx + this.vy * ny + this.vz * nz
+        if (feet < f.y) this.y = f.y + BALL
+        if (v < 0) {
+          const j = -v * (v < -.9 ? 1.32 : 1)
+          this.vx += nx * j; this.vy += ny * j; this.vz += nz * j
+          if (v < -.7) says?.('land', -v)
+        }
+        this.on = v < .25
+      }
+    }
+    if (this.on) {
+      this.air = 0
+      const z = hole.zone(f.p, f.s, f.t), g = this.ground = z?.type || 'turf'
+      if (g === 'boost') {
+        const a = f.p.way(f.s) + (z.a || 0), v = this.vx * Math.cos(a) + this.vz * Math.sin(a)
+        if (v < 6) { this.vx += Math.cos(a) * 16 * dt; this.vz += Math.sin(a) * 16 * dt }
+        if (!this.pushed) says?.('boost', 1)
+      }
+      // The wind blows over it, but never moves a ball that lies still.
+      else if (g === 'wind') { const a = f.p.way(f.s) + z.a; this.vx += Math.cos(a) * z.v * dt; this.vz += Math.sin(a) * z.v * dt }
+      // A belt takes the ball along, as fast as it goes itself.
+      else if (g === 'belt') {
+        const a = f.p.way(f.s) + z.a, ex = Math.cos(a) * z.v - this.vx, ez = Math.sin(a) * z.v - this.vz, e = len(ex, ez), k = Math.min(1, 6 * dt / (e || 1))
+        this.vx += ex * k; this.vz += ez * k
+      }
+      // A turntable takes it around, and slowly outwards.
+      else if (g === 'table') {
+        const s = f.s - z.s, t = f.t - z.t, d = len(s, t) || 1e-6, a = f.p.way(f.s), c = Math.cos(a), n = Math.sin(a), u = -t * z.v + s / d * .4, w = s * z.v + t / d * .4
+        const ex = u * c - w * n - this.vx, ez = u * n + w * c - this.vz, e = len(ex, ez), k = Math.min(1, 3.2 * dt / (e || 1))
+        this.vx += ex * k; this.vz += ez * k
+      }
+      this.pushed = g === 'boost'
+      for (const k of hole.tracks) if (this.enter(k, says)) return
+      if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
+      const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
+      if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
+      // It lies still, unless something comes by that would sweep it away.
+      if (this.rest > .12) {
+        let wait = 0
+        for (const m of hole.movers) if (len(this.x - m.x, this.z - m.z) < reach(m) + BALL && this.y < m.y + 1) wait = Math.max(wait, period(m) * (m.kind === 'slide' || m.kind === 'swing' ? 1 : 1.05))
+        if (f.p.timed) wait = Math.PI * 2 / f.p.timed.w
+        if (this.rest > wait + .12) this.end('still')
+      }
+    } else { this.rest = 0; this.air += dt }
+    if (this.y - BALL < hole.low || this.air > .05 && this.sunk()) { says?.('out', this.speed, this.over()); this.end('out') }
+    // Nothing rolls for ever.
+    if (this.time > 28 && this.on) this.end('still')
+    if (this.time > 40) this.end('out')
+  }
+  end(s) { this.state = s; this.vx = this.vy = this.vz = 0 }
+  // Whether it is under the water of a hole in the floor, which may lie high up.
+  sunk() { for (const p of this.hole.pools) if (p.inner && this.y < p.y && this.y > p.y - .3 && this.in(p, 0)) return true; return false }
+  in(p, m) { const dx = this.x - p.x, dz = this.z - p.z, c = Math.cos(p.a), n = Math.sin(p.a); return Math.abs(dx * c + dz * n) < p.l / 2 + m && Math.abs(-dx * n + dz * c) < p.w / 2 + m }
+  // Whether there is water where it went out.
+  over() { return this.hole.pools.some(p => this.in(p, .1)) }
+
+  // 0: not there, 1: over the hole in the floor, 2: in.
+  cups(c, says) {
+    const dx = this.x - c.x, dz = this.z - c.z, d = len(dx, dz)
+    if (d > c.r + BALL || this.y - BALL > c.y + .02 || this.y < c.y - .6) return 0
+    // The rim: a ball that comes too fast hits the far side of it and hops out.
+    if (d > 1e-6) {
+      const hard = this.bump(c.x + dx / d * c.r, Math.min(this.y, c.y), c.z + dz / d * c.r, .4)
+      if (hard > .3) says?.('rim', hard)
+    }
+    if (d > c.r) return 0
+    if (this.y < c.y - BALL * .9) {
+      if (c === this.hole.cup) { this.end('in'); says?.('in', 1) } else { this.pipe = { p: c, u: 0 }; says?.('pipe', 1) }
+      return 2
+    }
+    return 1
+  }
+  // Onto a track, at either end of it.
+  enter(k, says) {
+    for (const e of [0, 1]) {
+      const p = k.pts[e ? k.pts.length - 1 : 0], dx = p[0] - this.x, dz = p[2] - this.z
+      if (dx * dx + dz * dz > k.catch * k.catch || Math.abs(p[1] - this.y) > .06) continue
+      on(k, e ? k.long : 0, ON)
+      const way = e ? -1 : 1, v = (this.vx * ON.dx + this.vz * ON.dz) * way, h = (dx * ON.dx + dz * ON.dz) * way
+      // Just as it goes over the end, and it has to go along it.
+      if (h > .03 || h < -.09 || v < .25 || v < this.speed * .5) continue
+      this.track = { k, u: e ? k.long - .01 : .01, v: v * way, time: 0 }
+      says?.('rail', 1)
+      return true
+    }
+    return false
+  }
+  ride(says) {
+    const r = this.track, { k } = r
+    on(k, clamp(r.u, 0, k.long), ON)
+    r.v -= G * ON.dy * STEP
+    r.v -= Math.sign(r.v) * Math.min(Math.abs(r.v), .35 * STEP)
+    r.u += r.v * STEP; r.time += STEP
+    on(k, clamp(r.u, 0, k.long), ON)
+    const near = Math.min(1, r.time * 9)
+    this.x += (ON.x - this.x) * near; this.y += (ON.y - this.y) * near; this.z += (ON.z - this.z) * near
+    this.vx = ON.dx * r.v; this.vy = ON.dy * r.v; this.vz = ON.dz * r.v
+    this.on = true; this.ground = 'rail'; this.rest = 0
+    // Too slow at the top of a loop, and it falls.
+    const falls = k.loop && r.v * r.v / k.loop + G * ON.up < 0
+    if (falls || r.u <= 0 || r.u >= k.long || r.time > 12) { this.track = null; this.on = false; if (falls) says?.('drop', 1) }
+  }
+  travel(says) {
+    const { p } = this.pipe, l = p.path, n = l.length - 1
+    this.pipe.u += STEP * 5 / p.long
+    const u = Math.min(1, this.pipe.u) * n, i = Math.min(n - 1, u | 0), k = u - i
+    for (const [j, a] of ['x', 'y', 'z'].entries()) this[a] = l[i][j] + (l[i + 1][j] - l[i][j]) * k
+    if (this.pipe.u < 1) return
+    this.pipe = null
+    this.vx = Math.cos(p.out) * p.v; this.vy = 0; this.vz = Math.sin(p.out) * p.v
+    says?.('pop', 1)
+  }
+}
+
+// A whole stroke at once, from a time on.
+export function roll(ball, a, v, t, says) {
+  ball.strike(a, v)
+  while (ball.state === 'rolls') { ball.step(t, says); t += STEP }
+  return ball
+}
