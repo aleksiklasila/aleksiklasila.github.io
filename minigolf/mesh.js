@@ -1,10 +1,10 @@
 // Turns a hole into shapes: the turf, its walls and sides, and what stands on it.
 import { PlaneGeometry, SRGBColorSpace, CanvasTexture, BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
 import { TAU, WALL, clamp, dice, lerp } from './shared.js'
-import { LOOKS } from './looks.js'
+import { adorn } from './decor.js'
 
-const col = c => new Color(c)
-const THICK = .085
+export const col = c => new Color(c)
+export const THICK = .085
 
 // Triangles in one heap, each with its own colour.
 export class Heap {
@@ -40,9 +40,37 @@ function normal(p, s, t) {
   return n.map(q => q / l)
 }
 
+// Any outline cut into triangles, ear by ear.
+function ears(pts) {
+  const l = pts.map((_, i) => i), out = [], area = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+  for (let guard = 0; l.length > 3 && guard < 4000; guard++) {
+    const n = l.length
+    let best = -1, wide = -1
+    for (let i = 0; i < n; i++) {
+      const A = pts[l[(i + n - 1) % n]], B = pts[l[i]], C = pts[l[(i + 1) % n]], v = area(A, B, C)
+      if (v <= 1e-9 || l.some(k => { const P = pts[k]; return P !== A && P !== B && P !== C && area(A, B, P) >= 0 && area(B, C, P) >= 0 && area(C, A, P) >= 0 })) continue
+      // The fattest one first, so that no slivers are left.
+      const q = v / ((A[0] - C[0]) ** 2 + (A[1] - C[1]) ** 2 + .001); if (q > wide) { wide = q; best = i }
+    }
+    if (best < 0) break
+    out.push([pts[l[(best + n - 1) % n]], pts[l[best]], pts[l[(best + 1) % n]]]); l.splice(best, 1)
+  }
+  if (l.length === 3) out.push(l.map(k => pts[k]))
+  return out
+}
 function turf(heap, p, look) {
-  const base = col(look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
+  const base = col(p.zones.some(z => z.whole) ? '#bfe6f5' : look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
   const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
+  if (p.kind === 'poly') {
+    // Smaller and smaller, until it follows the ground.
+    const cut = (a, b, c, n) => {
+      const e = [[a, b, c], [b, c, a], [c, a, b]].map(([u, v, w]) => [Math.hypot(u[0] - v[0], u[1] - v[1]), u, v, w]).sort((x, y) => y[0] - x[0])[0]
+      if (p.level || e[0] < .17 || !n) return put(a, b, c)
+      const [, u, v, w] = e, m = [(u[0] + v[0]) / 2, (u[1] + v[1]) / 2]; cut(u, m, w, n - 1); cut(m, v, w, n - 1)
+    }
+    for (const [a, b, c] of ears(p.pts)) cut(a, b, c, 14)
+    return
+  }
   if (p.kind === 'disc') {
     const rings = steps(p.voids.find(v => Math.hypot(v.s, v.t) < .01)?.r || 0, p.R, p.level ? p.R : .1), n = 56
     for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < n; j++) {
@@ -71,15 +99,15 @@ function edges(heap, p, look, low, hole) {
   for (const w of p.walls) {
     const straight = p.level && (w.k === 'end' || p.kind === 'line'), l = w.k === 'round' ? steps(w.a, w.b, .09) : steps(w.a, w.b, straight ? 99 : .1)
     // Which way is out, and whether this is a wall inside of a piece.
-    const out = w.k === 'round' ? 1 : w.k === 'side' ? Math.sign(w.at) : w.at > p.L / 2 ? 1 : -1, border = w.k === 'round' || (w.k === 'side' ? Math.abs(Math.abs(w.at) - p.w / 2) < 1e-6 : w.at === 0 || Math.abs(w.at - p.L) < 1e-6)
-    const at = (v, d) => w.k === 'round' ? [w.cs + Math.cos(v) * (w.at + d), w.ct + Math.sin(v) * (w.at + d)] : w.k === 'side' ? [v, w.at + d * out] : [w.at + d * out, v]
+    const out = w.k === 'round' ? 1 : w.k === 'side' ? Math.sign(w.at) : w.at > p.L / 2 ? 1 : -1, border = w.k === 'round' || w.k === 'cut' || (w.k === 'side' ? Math.abs(Math.abs(w.at) - p.w / 2) < 1e-6 : w.at === 0 || Math.abs(w.at - p.L) < 1e-6)
+    const at = (v, d) => w.k === 'cut' ? [w.cs + w.ds * v + w.dt * d, w.ct + w.dt * v - w.ds * d] : w.k === 'round' ? [w.cs + Math.cos(v) * (w.at + d), w.ct + Math.sin(v) * (w.at + d)] : w.k === 'side' ? [v, w.at + d * out] : [w.at + d * out, v]
     // An end and a side meet at a corner, each cut at a slant.
     const met = v => p.walls.some(e => e.k === 'end' && e.up > 0 && Math.abs(e.at - v) < 1e-6 && Math.abs((w.at > 0 ? e.b : e.a) - w.at) < 1e-6)
     const bent = v => w.up > 0 && border && (w.k === 'end' ? Math.abs(Math.abs(v) - p.w / 2) < 1e-6 : w.k === 'side' && (v === 0 || Math.abs(v - p.L) < 1e-6) && met(v))
-    const wide = v => bent(v) ? w.k === 'end' ? v + Math.sign(v) * THICK : v ? v + THICK : -THICK : v
+    const wide = v => w.k === 'cut' ? v < 1e-6 ? -THICK * w.ka : v > w.l - 1e-6 ? v + THICK * w.kb : v : bent(v) ? w.k === 'end' ? v + Math.sign(v) * THICK : v ? v + THICK : -THICK : v
     for (let i = 0; i < l.length - 1; i++) {
-      const u = l[i], v = l[i + 1], q = (x, d, y, clip = false) => { const [s, t] = at(d ? wide(x) : x, d), [px, pz] = p.world(s, t), [cs, ct] = at(x, 0); return [px, clip ? y : p.h(cs, ct) + y, pz] }
-      const foot = p.thin ? null : low, base = (x, d) => foot === null ? q(x, d, -.1) : q(x, d, foot, true)
+      const u = l[i], v = l[i + 1], q = (x, d, y, clip = false) => { const [s, t] = at(d === THICK ? wide(x) : x, d), [px, pz] = p.world(s, t), [cs, ct] = at(x, 0); return [px, clip ? y : p.h(cs, ct) + y, pz] }
+      const foot = p.thin || look.slab ? null : low, base = (x, d) => foot === null ? q(x, d, -.1) : q(x, d, foot, true)
       // Where another piece goes on there is no edge to see.
       if (w.up < 0 && border) { const a = q((u + v) / 2, .03, 0), f = {}; if (hole.floor(a[0], a[2], a[1] + .02, f, 0) && f.p !== p && f.y > a[1] - .02) continue }
       // The hill over a tunnel has these already. Others lie a hair back, behind
@@ -93,23 +121,23 @@ function edges(heap, p, look, low, hole) {
       heap.up(q(u, 0, w.up), q(v, 0, w.up), q(v, THICK, w.up), top); heap.up(q(u, 0, w.up), q(v, THICK, w.up), q(u, THICK, w.up), top)
       heap.quad(q(u, THICK, w.up), q(v, THICK, w.up), base(v, THICK), base(u, THICK), side)
       // The ends of a wall, where one can see them.
-      for (const [x, e] of [[u + .004, i === 0], [v - .004, i === l.length - 2]]) if (e && !(w.k === 'side' && bent(x < (u + v) / 2 ? u : v))) heap.quad(q(x, 0, w.up), q(x, THICK, w.up), base(x, THICK), base(x, 0), side)
+      for (const [x, e] of [[u + .004, i === 0], [v - .004, i === l.length - 2]]) if (e && !(w.k === 'cut' && (x < .01 || x > w.l - .01)) && !(w.k === 'side' && bent(x < (u + v) / 2 ? u : v))) heap.quad(q(x, 0, w.up), q(x, THICK, w.up), base(x, THICK), base(x, 0), side)
     }
   }
 }
 
-const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046' }
-function zones(heap, p) {
+const TYPES = { sand: '#e6cf94', rough: '#2f6d31', ice: '#bfe6f7', boost: '#e8842b', spring: '#d94f8a', belt: '#3c4046', slick: '#cfeaf6', well: '#1a1030' }
+function zones(heap, p, look) {
   for (const [i, z] of p.zones.entries()) {
     // Each a little higher than the last, as they may lie over each other.
     const up = .004 + i * .0012
     // Wind has no ground of its own, and a turntable moves, see table().
-    if (z.type === 'wind' || z.type === 'table') continue
-    const c = col(TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
+    if (z.type === 'wind' || z.type === 'table' || z.whole) continue
+    const c = col(z.type === 'well' && z.v < 0 ? '#f2e6ff' : z.type === 'sand' ? look.sand || TYPES.sand : z.type === 'rough' && look.rough ? look.rough : TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
     if (z.box) { const m = 6; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = z.s - z.rs + 2 * z.rs * i / n, s1 = s0 + 2 * z.rs / n, t0 = z.t - z.rt + 2 * z.rt * j / m, t1 = t0 + 2 * z.rt / m; put([[s0, t0], [s1, t0], [s1, t1]], c, up); put([[s0, t0], [s1, t1], [s0, t1]], c, up) } }
     else for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) {
       const at = (q, k) => { const a = k / n * TAU, l = q / 5; let s = z.s + Math.cos(a) * z.rs * l, t = z.t + Math.sin(a) * z.rt * l; if (p.kind !== 'disc') { s = clamp(s, 0, p.L); t = clamp(t, -p.w / 2, p.w / 2) } else { const d = Math.hypot(s, t); if (d > p.R) { s *= p.R / d; t *= p.R / d } } return [s, t] }
-      const k = c.clone().multiplyScalar(r === 4 ? .9 : 1)
+      const k = z.type === 'well' ? c.clone().lerp(col(z.v < 0 ? '#ff9ae0' : '#a46bff'), r / 5 * .75) : c.clone().multiplyScalar(r === 4 ? .9 : 1)
       put([at(r, i), at(r + 1, i), at(r + 1, i + 1)], k, up); if (r) put([at(r, i), at(r + 1, i + 1), at(r, i + 1)], k, up)
     }
     // Rings on what throws it up.
@@ -121,7 +149,7 @@ function zones(heap, p) {
 
 // ---- things
 
-const UP = new Vector3(0, 1, 0)
+export const UP = new Vector3(0, 1, 0)
 // A rounded stick from one place to another.
 export function lay(m, a, b) {
   const v = new Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = v.length()
@@ -129,13 +157,13 @@ export function lay(m, a, b) {
   if (l > 1e-6) m.quaternion.setFromUnitVectors(UP, v.multiplyScalar(1 / l))
   return l
 }
-const solid = (g, mat, x, y, z) => { const m = new Mesh(g, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m }
+export const solid = (g, mat, x, y, z) => { const m = new Mesh(g, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; return m }
 
 // mat(o): a material that knows how to make way for the ball. flat: turf.
-export function course(hole, mat) {
-  const look = LOOKS[hole.place], group = new Group(), green = new Heap(), rest = new Heap(), marks = new Heap()
+export function course(hole, mat, look) {
+  const group = new Group(), green = new Heap(), rest = new Heap(), marks = new Heap()
   // What a drawbridge is made of moves, see bridge().
-  for (const p of hole.patches) { if (p.timed) continue; turf(green, p, look); edges(rest, p, look, hole.low - .1, hole); zones(marks, p) }
+  for (const p of hole.patches) { if (p.timed || p.move) continue; turf(green, p, look); edges(rest, p, look, hole.low - .1, hole); zones(marks, p, look) }
   const top = col(look.block), side = col(look.block).multiplyScalar(.72)
   for (const b of hole.boxes) {
     if (b.look === 'none') continue
@@ -163,7 +191,14 @@ export function course(hole, mat) {
     }
     if (k.rail) for (const f of [.14, .38, .62, .86]) { const p = k.pts[Math.round(f * (k.pts.length - 1))], h = p[1] - .06 - hole.low; group.add(solid(new CylinderGeometry(.022, .03, h, 8), mat({ color: look.block }), p[0], hole.low + h / 2, p[2])) }
   }
-  group.add(green.mesh(mat({ turf: true })), rest.mesh(mat({ side: DoubleSide })))
+  group.add(green.mesh(mat({ turf: true, floor: look.floor })), rest.mesh(mat({ side: DoubleSide, wall: look.wall })))
+  // What moves is a shape of its own around its middle, see float().
+  group.rafts = hole.patches.filter(p => p.move).map(p => {
+    const g = new Group(), inner = new Group(), a = new Heap(), b = new Heap(), c = new Heap(), [x, z] = p.kind === 'disc' ? [p.x, p.z] : p.world(p.L / 2, 0), y = p.h(p.kind === 'disc' ? 0 : p.L / 2, 0), mine = { ...look, turf: look.raft || look.turf }
+    turf(a, p, mine); edges(b, p, mine, 0, hole); zones(c, p, mine); inner.add(a.mesh(mat({ turf: true, floor: look.floor, under: true, side: DoubleSide })), b.mesh(mat({ side: DoubleSide })))
+    if (c.p.length) { const m = c.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.castShadow = false; inner.add(m) }
+    inner.position.set(-x, -y, -z); g.position.set(x, y, z); g.add(inner); g.patch = p; g.home = [x, y, z]; g.inner = inner; group.add(g); return g
+  })
   // Pistons come out of holes.
   const f = {}, dark_ = col('#33312e')
   for (const m of hole.movers) if (m.kind === 'pop') for (let i = 0; i < 28; i++) { const at = (r, j) => { const g = j / 28 * TAU, x = m.x + Math.cos(g) * r, z = m.z + Math.sin(g) * r; return [x, (hole.floor(x, z, m.y + .15, f) ? f.y : m.y) + .005, z] }, R = m.r + .045; marks.up(at(0, 0), at(R, i), at(R, i + 1), dark_) }
@@ -204,8 +239,9 @@ export function course(hole, mat) {
       g.add(blades); (group.fans ||= []).push(blades)
     }
     if (d.kind === 'pipe') { const m = solid(new CylinderGeometry(d.r, d.r, .3, 20, 1, true), mat({ color: d.color, side: DoubleSide }), -.12, d.r * .8, 0); m.rotation.z = Math.PI / 2; g.add(m); const b = solid(new CylinderGeometry(d.r * .98, d.r * .98, .01, 20), new MeshBasicMaterial({ color: '#0c0a09' }), -.2, d.r * .8, 0); b.rotation.z = Math.PI / 2; g.add(b) }
-    group.add(g)
+    if (d.kind === 'mill' || d.kind === 'pillar' || d.kind === 'fan' || d.kind === 'pipe') group.add(g)
   }
+  adorn(hole, look, mat, group)
   return group
 }
 
@@ -269,6 +305,9 @@ function beast(m, look, mat) {
   if (look.beast === 'duck') { ball(1, 0, 0, 0, '#ffd23f', 1.05, .8, .85); ball(.58, .6, .95, 0, '#ffd23f'); ball(.28, 1.2, .85, 0, '#f08a24', 1.3, .5, 1); eyes(.98, 1.15, .3); ball(.4, -.95, .35, 0, '#ffd23f', 1, .7, .7) }
   else if (look.beast === 'penguin') { ball(.95, 0, .15, 0, '#2b3442', .85, 1.25, .9); ball(.8, .22, .1, 0, '#fff', .8, 1.2, .8); ball(.58, .05, 1.3, 0, '#2b3442'); ball(.2, .65, 1.25, 0, '#f0982a', 1.6, .6, 1); eyes(.5, 1.45, .28); for (const q of [-1, 1]) ball(.3, .25, -.95, .4 * q, '#f0982a', 1.4, .4, 1) }
   else if (look.beast === 'weed') { g.rolls = true; for (let i = 0; i < 7; i++) { const t = solid(new TorusGeometry(r * .9, r * .085, 5, 16), mat({ color: i % 2 ? '#b98d4a' : '#8f6a35' }), 0, 0, 0); t.rotation.set(i * .9, i * 1.7, 0); g.add(t) } }
+  else if (look.beast === 'crab') { ball(.95, 0, -.1, 0, '#e2543a', .8, .6, 1.05); eyes(.55, .75, .35); for (const q of [-1, 1]) { ball(.42, .7, .05, 1.0 * q, '#f0694a', 1.1, .7, .8); for (const u of [-.5, 0, .5]) ball(.16, u, -.6, .95 * q, '#b83a26', 1, 1.6, 1) } }
+  else if (look.beast === 'knight') { ball(.9, 0, -.1, 0, '#9aa3ae', .9, 1.1, .95); ball(.6, 0, 1.05, 0, '#c3cad2'); ball(.22, .42, 1.05, 0, '#20242a', .9, .5, 1.9); ball(.3, -.1, 1.75, 0, '#d23a3a', .7, 1.3, .5); ball(.55, .35, .1, -.85, '#8f2f38', .4, 1.1, .9) }
+  else if (look.beast === 'robot') { ball(1, 0, -.15, 0, '#d8dcea', 1, .85, 1); ball(.72, 0, .75, 0, '#8a7be0', 1, .8, 1); ball(.4, .5, .8, 0, '#38e0d0', .6, .6, 1.3); ball(.12, 0, 1.6, 0, '#ff5ca8'); const p = solid(new CylinderGeometry(r * .05, r * .05, r * .5, 6), mat({ color: '#d8dcea' }), 0, r * 1.35, 0); g.add(p) }
   else { g.rolls = true; g.add(solid(new SphereGeometry(r, 7, 5), mat({ color: '#3a2c2e', flat: true }), 0, 0, 0)); for (let i = 0; i < 6; i++) { const a = i * 2.4, y = (i / 5 * 2 - 1) * .7, k = Math.sqrt(1 - y * y), s = new Mesh(new SphereGeometry(r * .3, 6, 5), new MeshBasicMaterial({ color: '#ff7a2a' })); s.position.set(Math.cos(a) * k * r * .8, y * r * .8, Math.sin(a) * k * r * .8); g.add(s) } }
   return g
 }
@@ -278,7 +317,7 @@ export function sign(hole, look, mat) {
   // On the side where there is room for it.
   const at = [[1, .95], [-1, .95], [1, .3], [-1, .3]].map(([q, s]) => [x + Math.cos(a) * s - Math.sin(a) * w * q, z + Math.sin(a) * s + Math.cos(a) * w * q, q]).find(([u, v]) => !hole.patches.some(p => { const l = p.local(u, v, {}); return p.inside(l.s, l.t, -.2) }))
   if (!at) return null
-  const c = document.createElement('canvas'), k = c.getContext('2d'), g = new Group(), y = hole.tee.y, h = y - hole.low + .3
+  const c = document.createElement('canvas'), k = c.getContext('2d'), g = new Group(), y = hole.tee.y, h = look.void ? .5 : y - hole.low + .3
   c.width = 256; c.height = 208
   k.fillStyle = '#f6ecd4'; k.fillRect(0, 0, 256, 208); k.fillStyle = '#4a3524'; k.textAlign = 'center'
   const font = n => `800 ${n}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`
@@ -318,6 +357,14 @@ export function bridge(p, look, mat) {
 // ---- around the hole
 
 const GROW = {
+  mushroom: [['cyl', .035, .045, .16, 0, .07, '#f4ead6'], ['ball', .1, .17, '#e0483a']],
+  crystal: [['cyl', 0, .09, .5, 0, .22, '#8fdcf0'], ['cyl', 0, .06, .3, .11, .12, '#b9ecf8']],
+  palm: [['cyl', .035, .06, 1, 0, .48, '#8a6a44'], ['ball', .16, 1.02, '#3f9a4c'], ['frond', .62, 1.04, '#4fae54']],
+  reed: [['cyl', .012, .016, .5, 0, .22, '#7a9a4a'], ['cyl', .024, .024, .12, 0, .5, '#6b4a30']],
+  barrel: [['cyl', .13, .13, .28, 0, .13, '#8a5a32'], ['cyl', .135, .135, .03, 0, .2, '#4a4f55']],
+  banner: [['cyl', .014, .018, 1.1, 0, .55, '#5b4030'], ['flag', .3, .8, '#b8323c']],
+  cypress: [['cyl', .04, .05, .2, 0, .1, '#5b4030'], ['cyl', .02, .17, 1.15, 0, .72, '#2f5f3c']],
+  asteroid: [['stone', .32, .3, '#7a7396']],
   tree: [['cyl', .06, .08, .5, 0, .25, '#6d4a30'], ['ball', .38, .75, '#3d8b37'], ['ball', .27, 1.1, '#56a544']],
   bush: [['ball', .24, .12, '#3f8a3c'], ['ball', .15, .28, '#5cab4a']],
   flower: [['cyl', .008, .008, .14, 0, .07, '#4c8b3c'], ['ball', .035, .15, '#ffd84d']],
@@ -331,11 +378,12 @@ const GROW = {
   dead: [['cyl', .015, .05, .8, 0, .4, '#2a2022'], ['cyl', .01, .02, .35, .1, .6, '#2a2022']],
   vent: [['cyl', .1, .26, .22, 0, .1, '#352a2e'], ['ball', .085, .2, '#ff7a2a']]
 }
-export function around(hole, mat, low, free) {
-  const look = LOOKS[hole.place], group = new Group(), rnd = dice(hole.seed ^ 0x77aa), { size } = hole, all = {}, M = 11
+export function around(hole, mat, low, free, look) {
+  const group = new Group(), rnd = dice(hole.seed ^ 0x77aa), { size } = hole, M = 11
   // The ground: flat by the hole, with hills further away.
   const n = 64, X = size.x2 - size.x1 + M * 4, Z = size.z2 - size.z1 + M * 4, wave = (x, z) => Math.sin(x * .31 + hole.seed) * Math.cos(z * .27 - hole.seed * .7) + .5 * Math.sin(x * .83 + z * .6)
   const height = (x, z) => { const d = free(x, z), k = clamp((d - 1.6) / 9, 0, 1); return low - .02 + k * k * (2.2 + wave(x, z) * 1.6) + clamp((d - 1) / 3, 0, 1) * wave(x * 2, z * 2) * .07 }
+  if (look.sea || look.void) { wide(group, hole, mat, low, free, look, rnd); return group }
   const heap = new Heap(), a = col(look.ground), b = col(look.far), P = []
   // Closer together near the middle.
   const bend = v => { const u = v * 2 - 1; return (u * .55 + u ** 3 * .45 + 1) / 2 }
@@ -347,19 +395,42 @@ export function around(hole, mat, low, free) {
   const ground = heap.mesh(mat({}))
   ground.castShadow = false
   group.add(ground)
-  for (let i = 0; i < Math.min(700, X * Z * .19); i++) {
+  plants(group, hole, mat, look, rnd, free, height, 700, .19)
+  return group
+}
+// Water or nothing as far as one can see, with islands or rocks in it.
+function wide(group, hole, mat, low, free, look, rnd) {
+  const { size } = hole, x = (size.x1 + size.x2) / 2, z = (size.z1 + size.z2) / 2, spots = []
+  if (look.sea) {
+    const sea = new Mesh(new PlaneGeometry(320, 320, 1, 1), mat({ color: look.sea, waves: true })); sea.rotation.x = -Math.PI / 2; sea.position.set(x, low + .02, z); sea.receiveShadow = true; group.add(sea)
+    const heap = new Heap(), a = col(look.ground), b = col(look.far)
+    for (let i = 0; i < 26 && spots.length < 7; i++) {
+      const g = rnd() * TAU, d = 5 + rnd() * 11, X = x + Math.cos(g) * ((size.x2 - size.x1) / 2 + d), Z = z + Math.sin(g) * ((size.z2 - size.z1) / 2 + d), R = 1.4 + rnd() * 2.6
+      if (free(X, Z) < R + 1.2 || spots.some(o => Math.hypot(o[0] - X, o[1] - Z) < o[2] + R)) continue
+      spots.push([X, Z, R]); const n = 22, at = (r, i) => { const a = i / n * TAU, k = r * R * (.86 + .14 * Math.sin(a * 3 + X)); return [X + Math.cos(a) * k, low - .08 + (1 - r * r) * (.35 + R * .16), Z + Math.sin(a) * k] }
+      for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) { const k = r > 2 ? a : b; heap.up(at(r / 5, i), at((r + 1) / 5, i), at((r + 1) / 5, i + 1), k); if (r) heap.up(at(r / 5, i), at((r + 1) / 5, i + 1), at(r / 5, i + 1), k) }
+    }
+    if (heap.p.length) { const m = heap.mesh(mat({})); m.castShadow = false; group.add(m) }
+    const top = (x, z) => { for (const [X, Z, R] of spots) { const r = Math.hypot(x - X, z - Z) / R; if (r < .8) return low - .08 + (1 - r * r) * (.35 + R * .16) } return null }
+    plants(group, hole, mat, look, rnd, free, top, 1400, .9)
+  } else plants(group, hole, mat, look, rnd, free, () => low - 3 + rnd() * 6, 90, .05)
+}
+function plants(group, hole, mat, look, rnd, free, height, most, per) {
+  const { size } = hole, all = {}, M = 11, X = size.x2 - size.x1 + M * 4, Z = size.z2 - size.z1 + M * 4
+  for (let i = 0; i < Math.min(most, X * Z * per); i++) {
     const x = size.x1 - M + (size.x2 - size.x1 + M * 2) * rnd(), z = size.z1 - M + (size.z2 - size.z1 + M * 2) * rnd(), d = free(x, z), kind = look.grow[rnd() * look.grow.length | 0]
-    const big = { tree: 1.5, pine: 1.4, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8 }[kind] || .55
+    const big = { tree: 1.5, pine: 1.4, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8, palm: 1.1, cypress: 1, banner: .9, asteroid: 1.6 }[kind] || .55, ground = height(x, z)
+    if (ground === null) continue
     if (d < big || rnd() * 14 < d - 3) continue
-    const one = [x, height(x, z) - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU], wide = { tree: .36, pine: .28, cactus: .12, column: .2, snowman: .14 }[kind]
+    const one = [x, ground - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU], wide = { tree: .36, pine: .28, cactus: .12, column: .2, snowman: .14, palm: .3, cypress: .16 }[kind]
     ;(all[kind] ||= []).push(one)
     // For the picture: what may hide a ball.
     if (wide && d < 5) (group.tall ||= []).push({ x, z, r: wide * one[3], y0: one[1], y1: one[1] + 1.2 * one[3] })
   }
   const m4 = new Matrix4(), q = new Quaternion(), v = new Vector3(), w = new Vector3()
   for (const [kind, l] of Object.entries(all)) for (const [what, ...o] of GROW[kind]) {
-    const ball = what === 'ball' || what === 'stone', g = ball ? new SphereGeometry(o[0], what === 'stone' ? 5 : 10, what === 'stone' ? 4 : 7) : new CylinderGeometry(o[0], o[1], o[2], what === 'hex' ? 6 : 9), c = o.at(-1)
-    g.translate(ball ? 0 : o[3], ball ? o[1] : o[4], 0)
+    const ball = what === 'ball' || what === 'stone', g = what === 'frond' ? fronds(o[0]) : what === 'flag' ? new BoxGeometry(o[0], o[0] * .7, .01).translate(o[0] / 2, 0, 0) : ball ? new SphereGeometry(o[0], what === 'stone' ? 5 : 10, what === 'stone' ? 4 : 7) : new CylinderGeometry(o[0], o[1], o[2], what === 'hex' ? 6 : 9), c = o.at(-1)
+    g.translate(ball || o.length < 4 ? 0 : o[3], ball || o.length < 4 ? o[1] : o[4], 0)
     const mesh = new InstancedMesh(g, c === '#ff7a2a' ? new MeshBasicMaterial({ color: c }) : mat({ color: kind === 'rock' ? look.far : '#fff', flat: what === 'stone' }), l.length), tint = new Color()
     l.forEach(([x, y, z, s, r], i) => {
       mesh.setMatrixAt(i, m4.compose(v.set(x, y, z), q.setFromAxisAngle(UP, r), w.set(s, s * (what === 'stone' ? .8 : 1), s)))
@@ -370,5 +441,10 @@ export function around(hole, mat, low, free) {
     mesh.frustumCulled = false
     group.add(mesh)
   }
-  return group
+}
+// Leaves that hang down all around.
+function fronds(R) {
+  const p = [], n = 8
+  for (let i = 0; i < n; i++) { const a = i / n * TAU, c = Math.cos(a), s = Math.sin(a), at = (r, w, y) => [c * r - s * w, y, s * r + c * w]; for (const [u, v, w, y0, y1] of [[0, .55, .09, 0, .1], [.55, 1, .02, .1, -.16]]) { const A = at(R * u, u ? .09 : .03, y0), B = at(R * u, u ? -.09 : -.03, y0), C = at(R * v, -w, y1), D = at(R * v, w, y1); p.push(...A, ...B, ...C, ...A, ...C, ...D, ...A, ...C, ...B, ...A, ...D, ...C) } }
+  const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(p), 3)); g.computeVertexNormals(); return g
 }

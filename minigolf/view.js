@@ -3,11 +3,40 @@
 import { WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, HemisphereLight, DirectionalLight, MeshLambertMaterial, MeshBasicMaterial, Mesh, SphereGeometry, CylinderGeometry, PlaneGeometry, BoxGeometry, CircleGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, Group, BufferGeometry, BufferAttribute, DoubleSide, BackSide, PCFShadowMap, SRGBColorSpace } from './lib/three.js'
 import { BALL, TAU, clamp, lerp, turn } from './shared.js'
 import { parts, lifted } from './field.js'
-import { LOOKS, COLORS } from './looks.js'
+import { lookOf, COLORS } from './looks.js'
+import { landmarks } from './decor.js'
 import { course, mover, around, lay, bridge, sign, table } from './mesh.js'
+
+// Patterns. FLOOR is seen from above, q is where one is, near is 0 from where it
+// would only flicker. WALL is on what stands upright, h is the height, w along it.
+const FLOOR = {
+  1: `k *= 1. + (mod(floor(q.x * 2.) + floor(q.y * 2.), 2.) - .5) * .13 * near;`,
+  2: `float r = floor(q.y * 7.), u = q.x * .8 + rnd2(vec2(r, 1.)) * 5., a = fract(q.y * 7.), b = fract(u); k *= .9 + rnd2(vec2(r, floor(u))) * .22; k *= 1. - .38 * near * max(step(a, .07), step(b, .012)); k *= 1. - .05 * near * sin(q.x * 34. + rnd2(vec2(r)) * 40. + sin(q.y * 60.));`,
+  3: `vec2 g = q * vec2(2.4, 3.2); g.x += .5 * mod(floor(g.y), 2.); vec2 f = fract(g); k *= .88 + rnd2(floor(g)) * .24; k *= 1. - .3 * near * max(step(f.x, .045), step(f.y, .06));`,
+  4: `vec2 f = abs(fract(q * 2.) - .5); float l = max(f.x, f.y); k *= 1. + .1 * (mod(floor(q.x * 2.) + floor(q.y * 2.), 2.) - .5); diffuseColor.rgb += vec3(.12, .5, .55) * smoothstep(.465, .495, l) * near;`,
+  5: `k *= 1. + .075 * near * sin(q.y * 26. + sin(q.x * 2.3) * 2.6 + sin(q.x * 6.1) * .5); k *= .97 + .06 * rnd2(floor(q * 1.7));`,
+  6: `vec2 s = vec2(1., 1.7320508), g = q * 2.6, a = mod(g, s) - s * .5, b = mod(g - s * .5, s) - s * .5, h = dot(a, a) < dot(b, b) ? a : b; vec2 id = g - h; vec2 e = abs(h); float d = max(dot(e, normalize(s)), e.x); k *= .84 + rnd2(floor(id * 3. + .5)) * .34; float c = smoothstep(.44, .49, d) * near; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.5, .13, .04), c * .75);`,
+  7: `k *= 1. + (mod(floor((q.x + q.y) * 1.6), 2.) - .5) * .06 * near; k += .1 * near * smoothstep(.965, 1., rnd2(floor(q * 46.)));`
+}
+const WALL = {
+  1: `k *= .92 + .13 * rnd2(vec2(floor(w * 5.), floor(h * 9.)));`,
+  2: `float s = h * 7. + sin(w * 1.9) * .5 + sin(w * 5.) * .15; k *= .82 + .4 * rnd2(vec2(floor(s), 3.)); k *= 1. - .15 * near * step(fract(s), .12);`,
+  3: `k *= .85 + .25 * rnd2(vec2(floor(w * 8.), 2.)); k *= 1. - .3 * near * step(fract(w * 8.), .1);`,
+  4: `k *= .75 + .5 * rnd2(vec2(floor(w * 5.5), 4.)); k *= 1. - .35 * near * step(fract(w * 5.5), .12);`,
+  5: `k *= .97 + .09 * sin(h * 9. + sin(w * 3.) * 1.3);`,
+  6: `vec2 g = vec2(w * 4.2, h * 8.); g.x += .5 * mod(floor(g.y), 2.); vec2 f = fract(g); k *= .86 + .26 * rnd2(floor(g)); k *= 1. - .3 * near * max(step(f.x, .05), step(f.y, .1));`,
+  7: `diffuseColor.rgb += vec3(.1, .45, .5) * near * step(abs(fract(h * 5.) - .5), .05);`
+}
 
 const ease = u => u * u * (3 - 2 * u)
 const soft = (dt, rate) => 1 - Math.exp(-dt * rate)
+
+// What there is in the air: how much, how large, how fast it falls, how far it sways.
+const AXIS = new Vector3(), AIR = {
+  snow: { n: 240, r: .014, c: ['#fff'], fall: .45, sway: .3 }, rain: { n: 320, c: ['#cfe2ee', '#b5cddc'], fall: 1.7, sway: 0, dim: .5 }, petals: { n: 60, r: .022, flat: true, c: ['#ffc4d6', '#fff', '#ffe1ea'], fall: .14, sway: .7 },
+  leaves: { n: 60, r: .028, flat: true, c: ['#d8782f', '#c4a23a', '#a8482a'], fall: .2, sway: .7 }, dust: { n: 90, r: .008, c: ['#fbe0b4'], fall: .03, sway: 1.4, dim: .6 }, embers: { n: 150, r: .012, c: ['#ff9a3c', '#ffcf5a', '#ff5a1c'], fall: -.35, sway: .3 },
+  ash: { n: 170, r: .012, c: ['#8d8486', '#b5adad'], fall: .16, sway: .5 }, fireflies: { n: 46, r: .016, c: ['#e8ff8a', '#fff3a0'], fall: 0, sway: .8, calm: .5 }
+}
 
 // One camera and what belongs to it. Whoever plays at the same time has an own one.
 export class Eye {
@@ -38,7 +67,7 @@ export class View {
     this.scene.add(this.hemi, this.sun, this.sun.target)
     // Shared by all materials: where the ball is that must not be hidden, and
     // which round holes are in the turf.
-    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 24 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(24).fill(0) } }
+    this.u = { ball: { value: new Vector3(0, 999, 0) }, open: { value: 0 }, holes: { value: Array.from({ length: 24 }, () => new Vector3(0, -99, 0)) }, wide: { value: Array(24).fill(0) }, time: { value: 0 } }
     this.balls = []
     this.ghostMat = new MeshBasicMaterial({ color: '#fff', transparent: true, opacity: .45, depthWrite: false }); this.ghostMat.depthFunc = 6
     // The line to aim by, and arrows that show how the ground slopes.
@@ -60,18 +89,19 @@ export class View {
   }
 
   material(o) {
-    const { turf, sand, flat, ...more } = o, m = new MeshLambertMaterial({ vertexColors: !o.color, flatShading: !!flat, ...more }), { u } = this
+    const { turf, sand, flat, floor, wall, waves, under, ...more } = o, m = new MeshLambertMaterial({ vertexColors: !o.color, flatShading: !!flat, ...more }), { u } = this
     if (this.multi) m.alphaToCoverage = true
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, { uBall: u.ball, uOpen: u.open, uHoles: u.holes, uWide: u.wide })
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <project_vertex>', `#include <project_vertex>
+      Object.assign(s.uniforms, { uBall: u.ball, uOpen: u.open, uHoles: u.holes, uWide: u.wide, uTime: u.time })
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vIn;').replace('#include <project_vertex>', `#include <project_vertex>
         vec4 at4 = vec4(transformed, 1.);
         #ifdef USE_INSTANCING
           at4 = instanceMatrix * at4;
         #endif
-        vAt = (modelMatrix * at4).xyz;`)
+        vAt = (modelMatrix * at4).xyz; vIn = ${under ? 'transformed' : 'vAt'};`)
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vAt; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[24]; uniform float uWide[24];`)
+        varying vec3 vAt, vIn; uniform vec3 uBall; uniform float uOpen; float seen = 1.; uniform vec3 uHoles[24]; uniform float uWide[24]; ${waves ? 'uniform float uTime;' : ''}
+        float rnd2(vec2 v) { return fract(sin(dot(v, vec2(12.9898, 78.233))) * 43758.5453); }`)
         .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = seen;')
         .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -88,14 +118,16 @@ export class View {
           // Dots in an even noise, fine enough to look like glass.
           float dots = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
           ${this.multi ? 'if (seen < .999) seen = clamp(seen + (dots - .5) * .25, 0., 1.);' : 'if (seen < .999 && seen < dots) discard;'}
-          ${turf ? `for (int i = 0; i < 24; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;
-          vec2 q = vAt.xz * 2.; float fade = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * 3., 0., 1.);
-          ${sand ? '' : 'diffuseColor.rgb *= 1. + (mod(floor(q.x) + floor(q.y), 2.) - .5) * .13 * fade;'}
+          ${turf ? `${under ? '' : 'for (int i = 0; i < 24; i++) if (distance(vAt.xz, uHoles[i].xz) < uWide[i] && abs(vAt.y - uHoles[i].y) < .12) discard;'}
+          ${sand ? '' : `{ vec2 q = vIn.xz; float k = 1., near = clamp(1.4 - max(fwidth(q.x), fwidth(q.y)) * ${[2, 3, 6].includes(floor) ? 26 : 9}., 0., 1.); ${FLOOR[floor] || FLOOR[1]} diffuseColor.rgb *= k; }`}
           vec2 g = floor(vAt.xz * 90.); float grain = fract(sin(dot(g, vec2(12.9898, 78.233))) * 43758.5453);
           diffuseColor.rgb *= 1. + (grain - .5) * .12 * clamp(1.5 - fwidth(vAt.x) * 120., 0., 1.);` : ''}
+          ${wall ? `vec3 up_ = normalize(cross(dFdx(vAt), dFdy(vAt)));
+          if (abs(up_.y) < .5) { float h = vAt.y, w = dot(vAt.xz, normalize(vec2(-up_.z, up_.x) + 1e-5)), k = 1., near = clamp(1.4 - max(fwidth(h), fwidth(w)) * 26., 0., 1.); ${WALL[wall]} diffuseColor.rgb *= k; }` : ''}
+          ${waves ? `{ vec2 q = vAt.xz; float far = clamp(1.3 - fwidth(q.x) * 8., 0., 1.), v = sin(q.x * 1.7 + uTime * .8 + sin(q.y * 1.1 + uTime * .5) * 1.6) + sin(q.y * 2.3 - uTime * .7 + sin(q.x * .9) * 2.); diffuseColor.rgb *= 1. + .07 * v * far; diffuseColor.rgb += .22 * far * smoothstep(1.62, 1.95, v); }` : ''}
         }`)
     }
-    m.customProgramCacheKey = () => `${this.multi ? 'm' : ''}${turf ? 't' : ''}${sand ? 's' : ''}`
+    m.customProgramCacheKey = () => `${this.multi ? 'm' : ''}${turf ? 't' + (sand ? '' : floor || 1) : ''}${sand ? 's' : ''}${under ? 'u' : ''}w${wall || 0}${waves ? 'v' : ''}`
     return m
   }
 
@@ -103,13 +135,14 @@ export class View {
   hole(hole) {
     this.now = hole
     if (this.group) { this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.isInstancedMesh && o.dispose(); if (o.material && o.material !== this.ghostMat) o.material.dispose() }) }
-    const look = LOOKS[hole.place], g = this.group = new Group(), mat = o => this.material(o), { size } = hole
+    hole.at()
+    const look = lookOf(hole, !this.dusk), g = this.group = new Group(), mat = o => this.material(o), { size } = hole
     this.look2 = look
     // Holes in round pieces are only cut out of the picture.
-    const cuts = [hole.cup, ...hole.pipes, ...hole.patches.filter(p => p.kind === 'disc').flatMap(p => p.voids.filter(v => v.r && Math.hypot(v.s, v.t) > .01).map(v => { const [x, z] = p.world(v.s, v.t); return { x, z, y: p.h(v.s, v.t), r: v.r } }))].slice(0, 24)
+    const cuts = [hole.cup, ...hole.pipes, ...hole.patches.filter(p => p.kind === 'disc' || p.kind === 'poly').flatMap(p => p.voids.filter(v => v.r && Math.hypot(v.s, v.t) > .01).map(v => { const [x, z] = p.world(v.s, v.t); return { x, z, y: p.h(v.s, v.t), r: v.r } }))].slice(0, 24)
     cuts.forEach((c, i) => { this.u.holes.value[i].set(c.x, c.y, c.z); this.u.wide.value[i] = c.r })
     for (let i = cuts.length; i < 24; i++) this.u.wide.value[i] = 0
-    const made = course(hole, mat); g.add(made); this.fans = made.fans || []
+    const made = course(hole, mat, look); g.add(made); this.rafts = made.rafts; this.cannons = made.cannons || []; this.fans = made.fans || []
     this.bridges = hole.patches.filter(p => p.timed).map(p => { const o = bridge(p, look, mat); o.timed = p.timed; g.add(o)
       // Lights at both sides, as at a crossing.
       o.light = new MeshBasicMaterial(); for (const q of [-1, 1]) { const [x, z] = p.world(-.05, q * (p.w / 2 + .1)), y = p.h(0, 0), l = new Mesh(new SphereGeometry(.055, 14, 10), o.light), s = new Mesh(new BoxGeometry(.03, .4, .03), new MeshLambertMaterial({ color: '#33312e' })); l.position.set(x, y + .4, z); s.position.set(x, y + .2, z); g.add(l, s) }
@@ -118,12 +151,15 @@ export class View {
     this.at.path = []; this.flying = []
     // How far a place is from the hole.
     const pts = []
-    for (const p of hole.patches) if (p.kind === 'disc') pts.push([p.x, p.z, p.R]); else for (let s = 0; s <= p.L + .01; s += Math.min(.5, p.L)) pts.push([...p.world(s, 0), p.w / 2])
+    for (const p of hole.patches) if (p.kind === 'disc') pts.push([p.x, p.z, p.R]); else if (p.kind === 'poly') { for (let s = .3; s < p.L; s += .55) for (let t = -p.w / 2 + .3; t < p.w / 2; t += .55) if (p.inside(s, t)) pts.push([...p.world(s, t), .4]); for (const q of p.pts) pts.push([...p.world(...q), .1]) } else for (let s = 0; s <= p.L + .01; s += Math.min(.5, p.L)) pts.push([...p.world(s, 0), p.w / 2])
     for (const p of hole.pools) if (!p.inner) pts.push([p.x, p.z, Math.max(p.l, p.w) / 2])
-const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min(d, Math.hypot(x - p[0], z - p[1]) - p[2]), 1e9)); g.add(land)
+    for (const k of hole.tracks) for (let i = 0; i < k.pts.length; i += 6) pts.push([k.pts[i][0], k.pts[i][2], .3])
+    const free = (x, z) => pts.reduce((d, p) => Math.min(d, Math.hypot(x - p[0], z - p[1]) - p[2]), 1e9), land = around(hole, mat, hole.low, free, look), marks = this.marks = landmarks(hole, look, mat, free); g.add(land, marks)
     // Water, or what there is in its place.
     this.water = new (look.glow || look.deep ? MeshBasicMaterial : MeshLambertMaterial)({ color: look.water })
     for (const p of hole.pools) {
+      // By the sea there is water everywhere, and above nothing there is none.
+      if (!p.inner && (look.sea || look.void)) continue
       const m = new Mesh(p.round ? new CircleGeometry(p.round, 32) : new PlaneGeometry(p.l, p.w), this.water)
       m.rotation.set(-Math.PI / 2, 0, -p.a); m.position.set(p.x, p.inner ? p.y : hole.low + .06, p.z); m.receiveShadow = true
       g.add(m)
@@ -144,10 +180,11 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     for (let i = 0; i < q.count; i++) { const k = b.clone().lerp(a, clamp(q.getY(i) / 86, 0, 1) ** .7); c.set([k.r, k.g, k.b], i * 3) }
     dome.setAttribute('color', new BufferAttribute(c, 3))
     this.dome = new Mesh(dome, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false })); this.dome.renderOrder = -1; g.add(this.dome)
-    this.scene.background = b; this.scene.fog = new Fog(look.sky[1], 20, 60)
+    this.scene.background = b; this.scene.fog = new Fog(look.void ? look.sky[0] : look.sky[1], 20, 60)
     this.wide = Math.hypot(size.x2 - size.x1, size.z2 - size.z1) / 2 + 2
-    this.air = null
-    if (look.air) { this.air = new InstancedMesh(new SphereGeometry(.014, 5, 4), new MeshBasicMaterial({ color: look.air }), 220); this.air.frustumCulled = false; g.add(this.air) }
+    if (look.stars) { const r = i => (Math.sin(i * 127.1) * 43758.5453 % 1 + 1) % 1, s = this.stars = new InstancedMesh(new SphereGeometry(.22, 5, 4), new MeshBasicMaterial({ color: '#fff', fog: false }), 420), m = new Matrix4(); for (let i = 0; i < 420; i++) { const a = r(i) * TAU, y = look.void ? r(i + 500) * 2 - 1 : r(i + 500) * .95 + .05, k = Math.sqrt(1 - y * y), z = .4 + r(i + 900) ** 3 * 1.6; m.makeScale(z, z, z).setPosition(Math.cos(a) * k * 140, y * 140, Math.sin(a) * k * 140); s.setMatrixAt(i, m) } s.frustumCulled = false; this.dome.add(s) }
+    if (look.aurora) for (let i = 0; i < 3; i++) { const w = new PlaneGeometry(130, 16, 40, 1), p = w.attributes.position; for (let j = 0; j < p.count; j++) p.setZ(j, Math.sin(p.getX(j) * .07 + i * 2) * 9); const m = new Mesh(w, new MeshBasicMaterial({ color: ['#4dffb0', '#5fd8ff', '#a07aff'][i], transparent: true, opacity: .16, side: DoubleSide, fog: false, depthWrite: false })); m.position.set(0, 52 + i * 9, -95 + i * 8); m.rotation.y = i * .25; this.dome.add(m) }
+    this.weather()
     this.hemi.color.set(look.sky2[0]); this.hemi.groundColor.set(look.sky2[1]); this.hemi.intensity = look.sky2[2]
     this.sun.color.set(look.sun[0]); this.sun.intensity = look.sun[1]
     this.shade = ''
@@ -155,6 +192,17 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     this.arrowsFor(hole)
   }
 
+  // What falls or floats. All of it is only to be seen, and nobody has to: want has
+  // how much there is, and which kinds, see the settings.
+  weather(want = this.want) {
+    this.want = want || { air: 1, rain: true, snow: true, motes: true }
+    if (this.air) { this.air.parent?.remove(this.air); this.air.geometry.dispose(); this.air.material.dispose(); this.air = null }
+    const kind = this.look2?.falls, { air, rain, snow, motes } = this.want, o = AIR[kind]
+    if (!o || !air || !(kind === 'rain' ? rain : kind === 'snow' ? snow : motes)) return
+    const many = Math.round(o.n * air), g = kind === 'rain' ? new BoxGeometry(.004, .22, .004) : o.flat ? new PlaneGeometry(o.r * 2, o.r * 1.3) : new SphereGeometry(o.r, 5, 4), a = this.air = new InstancedMesh(g, new MeshBasicMaterial({ color: '#fff', side: o.flat ? DoubleSide : 0, transparent: !!o.dim, opacity: o.dim || 1 }), many), c = new Color()
+    for (let i = 0; i < many; i++) a.setColorAt(i, c.set(o.c[i % o.c.length]))
+    a.frustumCulled = false; a.how = o; this.group.add(a)
+  }
   // Shadows and fog. On a large hole only what is near gets shadows, or they
   // would be coarse; from high above it is everything.
   light(whole) {
@@ -186,6 +234,7 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
   }
   // A bumper that was hit gives a little, and springs back.
   kicked(x, z) { let b = null, m = .4; for (const k of this.kicks) { const d = Math.hypot(k.position.x - x, k.position.z - z); if (d < m) { m = d; b = k } } if (b) b.hit = .3 }
+  shot(x, z) { for (const c of this.cannons) if (Math.hypot(c.position.x - x, c.position.z - z) < 1) c.kick = 1 }
   // Bits that fly up from somewhere. o: colours, how many, how fast.
   burst(x, y, z, colors, n = 24, v = 1.6) {
     for (let i = 0; i < n; i++) { const a = Math.random() * TAU, k = Math.random() * v * .5; this.flying.push({ x, y, z, vx: Math.cos(a) * k, vy: v * (.5 + Math.random() * .7), vz: Math.sin(a) * k, a: Math.random() * 6, c: colors[i % colors.length], left: 1.1 + Math.random() * .7 }) }
@@ -338,6 +387,14 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
         if (g.rope) lay(g.rope, [m.x, m.y, m.z], [p[0], p[1], p[2]])
       })
     })
+    this.u.time.value = t
+    now.at(clock)
+    // A ball that lies on something that leans goes up and down with it.
+    for (const g of this.rafts) { const p = g.patch, [x, y, z] = g.home; g.position.set(x + p.ox, y + p.oy, z + p.oz); if (p.tip || p.nod) g.quaternion.setFromAxisAngle(AXIS.set(Math.cos(p.a), 0, Math.sin(p.a)), -Math.atan(p.tip)) }
+    for (const b of this.marks.bobs) { b.position.y = b.userData.y + Math.sin(t * .9 + b.position.x) * .05; b.rotation.z = Math.sin(t * .7 + b.position.z) * .05 }
+    for (const s of this.marks.spins) s.rotation.x = t * .5
+    for (const s of this.marks.turns) s.rotation.z = t * .1
+    for (const c of this.cannons) if (c.kick > 0) { c.kick = Math.max(0, c.kick - dt * 2.5); c.cannon.position.x = -.12 - Math.sin(c.kick * Math.PI) * .14 }
     for (const o of this.tables) o.rotation.y = -clock * o.v
     for (const f of this.fans) f.rotation.x = t * 14
     for (const b of this.bridges) { const u = lifted(b.timed, clock); for (const h of b.halves) h.rotation.z = u * 1.15; b.light.color.set(u > .04 ? '#ff3b30' : lifted(b.timed, clock + 1.1) > .04 ? Math.sin(clock * 18) > 0 ? '#ffb020' : '#5a3c08' : '#3ddc5a') }
@@ -370,8 +427,8 @@ const land = around(hole, mat, hole.low, (x, z) => pts.reduce((d, p) => Math.min
     this.balls.forEach((b, i) => { b.visible = !!seen?.[i]; b.ring.visible = !!this.ring })
     this.rows()
     if (this.air) {
-      const m = new Matrix4(), rise = this.look2.glow ? .35 : -.45
-      for (let i = 0; i < 220; i++) { const h = ((i * .618 + t * rise * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; m.setPosition(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t + i) * .3, now.low + h, eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 + i) * .3); this.air.setMatrixAt(i, m) }
+      const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), one = new Vector3(1, 1, 1), { fall, sway, flat, calm } = this.air.how
+      for (let i = 0; i < this.air.count; i++) { const h = ((i * .618 - t * fall * (.6 + i % 5 * .15)) % 1 * 5 + 5) % 5; p.set(eye.tx + (i * 7.31 % 13) - 6.5 + Math.sin(t * (calm || 1) + i) * sway, now.low + (calm ? .3 + i % 9 * .22 + Math.sin(t * .6 + i) * .2 : h), eye.tz + (i * 3.77 % 13) - 6.5 + Math.cos(t * .8 * (calm || 1) + i) * sway); if (flat) q.setFromAxisAngle(AXIS.set(Math.sin(i), .4, Math.cos(i)).normalize(), t * 1.6 + i); this.air.setMatrixAt(i, m.compose(p, q, one)) }
       this.air.instanceMatrix.needsUpdate = true
     }
     this.light(many)

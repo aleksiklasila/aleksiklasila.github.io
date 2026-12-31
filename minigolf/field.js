@@ -1,5 +1,6 @@
 // What a hole is made of: pieces of floor, straight, bent or round, each with
-// its own height at each place. They may lie above each other. Every piece has
+// its own height at each place. They may lie above each other, and some of them
+// move, tilt or sink, see drift(). Every piece has
 // its own two directions: s along it and t to the left of it. Walls, holes in
 // the floor, sand and ice are told in those, so they follow every bend.
 import { BALL, len, WALL, clamp, TAU } from './shared.js'
@@ -8,12 +9,13 @@ const wrap = a => { a %= TAU; return a < 0 ? a + TAU : a }
 const smooth = u => u * u * (3 - 2 * u)
 
 export class Patch {
-  // kind: 'line' | 'arc' | 'disc'. x, z: where it starts (for a disc: the
+  // kind: 'line' | 'arc' | 'disc' | 'poly', which has any outline: pts, corners as
+  // [s, t], the inside to the left, with s from 0 to L and t up to w / 2. x, z: where it starts (for a disc: the
   // middle), a: its heading, L: how long, w: how wide, R: radius, q: 1 when an
   // arc turns to the left, -1 to the right.
   constructor(o) {
     // All of them have the same fields, as that is quicker to look up.
-    Object.assign(this, { kind: '', x: 0, z: 0, a: 0, L: 0, w: 0, R: 0, q: 1, keys: null, bank: 0, bumps: [], voids: [], walls: [], zones: [], opens: null, thin: false, bare: false, under: false, timed: null, stack: false, high: undefined, level: false, mx: 0, mz: 0, x1: 0, x2: 0, z1: 0, z2: 0, c: 1, n: 0 }, o)
+    Object.assign(this, { kind: '', x: 0, z: 0, a: 0, L: 0, w: 0, R: 0, q: 1, keys: null, bank: 0, bumps: [], voids: [], walls: [], zones: [], opens: null, thin: false, bare: false, under: false, timed: null, stack: false, high: undefined, level: false, mx: 0, mz: 0, pts: null, move: null, link: false, ox: 0, oy: 0, oz: 0, tip: 0, nod: 0, vx: 0, vy: 0, vz: 0, vt: 0, vn: 0, x1: 0, x2: 0, z1: 0, z2: 0, c: 1, n: 0 }, o)
     this.c = Math.cos(this.a); this.n = Math.sin(this.a)
     this.keys ||= [[0, 0], [this.L, 0]]
     if (this.kind === 'arc') { this.mx = this.x - this.n * this.q * this.R; this.mz = this.z + this.c * this.q * this.R }
@@ -22,8 +24,9 @@ export class Patch {
   box() {
     const l = []
     if (this.kind === 'disc') l.push([this.x - this.R, this.z - this.R], [this.x + this.R, this.z + this.R])
+    else if (this.kind === 'poly') l.push(...this.pts.map(([s, t]) => this.world(s, t)))
     else for (let i = 0; i <= 24; i++) for (const t of [-this.w / 2, this.w / 2]) l.push(this.world(this.L * i / 24, t))
-    const m = .3
+    const m = .3 + (this.move ? Math.hypot(this.move.x || 0, this.move.z || 0) : 0)
     this.x1 = Math.min(...l.map(p => p[0])) - m; this.x2 = Math.max(...l.map(p => p[0])) + m
     this.z1 = Math.min(...l.map(p => p[1])) - m; this.z2 = Math.max(...l.map(p => p[1])) + m
   }
@@ -33,19 +36,31 @@ export class Patch {
       let f = this.q * (th - this.a) - mid
       f = wrap(f + Math.PI) - Math.PI
       out.s = (f + mid) * this.R; out.t = this.q * (this.R - r)
-    } else { const dx = x - this.x, dz = z - this.z; out.s = dx * this.c + dz * this.n; out.t = -dx * this.n + dz * this.c }
+    } else { const dx = x - this.x - this.ox, dz = z - this.z - this.oz; out.s = dx * this.c + dz * this.n; out.t = -dx * this.n + dz * this.c }
     return out
   }
   world(s, t) {
     if (this.kind === 'arc') { const th = this.a + this.q * s / this.R, k = t - this.q * this.R; return [this.mx - Math.sin(th) * k, this.mz + Math.cos(th) * k] }
-    return [this.x + this.c * s - this.n * t, this.z + this.n * s + this.c * t]
+    return [this.x + this.ox + this.c * s - this.n * t, this.z + this.oz + this.n * s + this.c * t]
   }
   // Which way is ahead at some place.
   way(s) { return this.kind === 'arc' ? this.a + this.q * s / this.R : this.a }
   inside(s, t, m = .002) {
-    if (this.kind === 'disc') { if (s * s + t * t > (this.R + m) ** 2) return false } else if (s < -m || s > this.L + m || t < -this.w / 2 - m || t > this.w / 2 + m) return false
+    if (this.kind === 'disc') { if (s * s + t * t > (this.R + m) ** 2) return false } else if (this.kind === 'poly') { if (!this.within(s, t, m)) return false } else if (s < -m || s > this.L + m || t < -this.w / 2 - m || t > this.w / 2 + m) return false
     for (const v of this.voids) if (v.r ? (s - v.s) ** 2 + (t - v.t) ** 2 < v.r * v.r : s > v.s0 && s < v.s1 && t > v.t0 && t < v.t1) return false
     return true
+  }
+  // Whether a place is within the outline, or by how much m it may be off.
+  within(s, t, m) {
+    const l = this.pts
+    let yes = false
+    for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const [a, b] = l[i], [c, d] = l[j]; if (b > t !== d > t && s < (c - a) * (t - b) / (d - b) + a) yes = !yes }
+    if (yes ? m >= 0 : m <= 0) return yes
+    for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+      const [a, b] = l[i], e = l[j][0] - a, f = l[j][1] - b, u = clamp(((s - a) * e + (t - b) * f) / (e * e + f * f || 1), 0, 1), x = s - a - e * u, y = t - b - f * u
+      if (x * x + y * y < m * m) return !yes
+    }
+    return yes
   }
   profile(s) {
     const k = this.keys
@@ -57,39 +72,80 @@ export class Patch {
     // 'k' is a ramp to jump from: it gets steeper to its end.
     return y0 + (y1 - y0) * (how === 'k' ? Math.max(0, u) ** 2 : how === 'l' ? u : smooth(clamp(u, 0, 1)))
   }
+  // Where a wall is on the ground, with some room around it.
+  span(w) {
+    const m = .3 + (this.move ? Math.hypot(this.move.x || 0, this.move.z || 0) : 0), n = w.k === 'cut' ? 1 : 12, o = { x1: 1e9, x2: -1e9, z1: 1e9, z2: -1e9 }
+    for (let i = 0; i <= n; i++) {
+      const v = w.a + (w.b - w.a) * i / n, [x, z] = w.k === 'side' ? this.world(v, w.at) : w.k === 'end' ? this.world(w.at, v) : w.k === 'cut' ? this.world(w.cs + w.ds * v, w.ct + w.dt * v) : this.world(w.cs + Math.cos(v) * w.at, w.ct + Math.sin(v) * w.at)
+      o.x1 = Math.min(o.x1, x); o.x2 = Math.max(o.x2, x); o.z1 = Math.min(o.z1, z); o.z2 = Math.max(o.z2, z)
+    }
+    o.x1 -= m; o.x2 += m; o.z1 -= m; o.z2 += m
+    return o
+  }
   h(s, t) {
     let y = this.profile(s)
+    if (this.move) y += this.oy + this.tip * t + this.nod * (this.kind === 'disc' ? s : s - this.L / 2)
     if (this.bank) y += this.bank * t * Math.sin(clamp(s / this.L, 0, 1) * Math.PI) ** 2
     for (const b of this.bumps) {
-      const d = Math.sqrt(((s - b.s) / b.rs) ** 2 + ((t - b.t) / b.rt) ** 2)
+      const u = (s - b.s) / b.rs, v = (t - b.t) / b.rt
+      if (u > 1 || u < -1 || v > 1 || v < -1) continue
+      const d = Math.sqrt(u * u + v * v)
       if (d < 1) y += b.p && d < b.p ? b.h : b.h * Math.cos((b.p ? (d - b.p) / (1 - b.p) : d) * Math.PI / 2) ** 2
     }
     return y
   }
-  get flat() { return !this.bank && !this.bumps.length && this.keys.every(k => k[1] === this.keys[0][1]) }
+  get flat() { return !this.bank && !(this.move && (this.move.tip || this.move.nod)) && !this.bumps.length && this.keys.every(k => k[1] === this.keys[0][1]) }
   // A wall or just an edge. k: 'side' at one t, 'end' at one s, 'round' at the
   // rim of a disc or of a round hole, whose middle is cs, ct, from a to b. up: how far it stands over the floor, down: how
   // far it goes below.
-  wall(k, at, a, b, up = WALL, down = this.thin ? .1 : 3, cs = 0, ct = 0) { if (b - a > 1e-3) this.walls.push({ k, at, a, b, up, down, cs, ct }); return this }
+  wall(k, at, a, b, up = WALL, down = this.thin ? .1 : 3, cs = 0, ct = 0, more) { if (b - a > 1e-3) this.walls.push({ k, at, a, b, up, down, cs, ct, ds: 0, dt: 0, ...more }); return this }
+}
+
+// Where a piece that moves is at a time, and how fast it goes there. move: x, y, z:
+// how far it goes, to both sides, or with one: true only there and back; w, f: how
+// fast and from when on; stay: how long it stops at the ends, bias: at which one longer; tip and nod: how much
+// it leans to the side and ahead. Without a time it is in its place.
+const sway = (m, t) => { const u = clamp(Math.sin(m.w * t + m.f) * (m.stay || 1) + (m.bias || 0), -1, 1); return m.one ? (v => v * v * (3 - 2 * v))((u + 1) / 2) : u }
+export function drift(p, t) {
+  const m = p.move
+  if (Number.isNaN(t)) return
+  if (t === undefined) { p.ox = p.oy = p.oz = p.tip = p.nod = p.vx = p.vy = p.vz = p.vt = p.vn = 0; return }
+  const u = sway(m, t), v = (sway(m, t + 1e-3) - u) * 1e3
+  p.ox = (m.x || 0) * u; p.oy = (m.y || 0) * u; p.oz = (m.z || 0) * u
+  p.vx = (m.x || 0) * v; p.vy = (m.y || 0) * v; p.vz = (m.z || 0) * v
+  if (m.tip || m.nod) { const a = m.w * t + m.f; p.tip = (m.tip || 0) * Math.sin(a); p.nod = (m.nod || 0) * Math.cos(a); p.vt = (m.tip || 0) * m.w * Math.cos(a); p.vn = -(m.nod || 0) * m.w * Math.sin(a) }
 }
 
 // A drawbridge: how far it is up at a time, from 0 to 1. One can roll over it
 // as long as it is down.
 export const lifted = (m, t) => t === undefined || Number.isNaN(t) ? 0 : clamp((-Math.sin(m.w * t + m.f) - .1) * 2.4, 0, 1)
 
-const L = { s: 0, t: 0 }, CELL = .5, NONE = { patches: [], segs: [], posts: [] }
+const L = { s: 0, t: 0 }, CELL = .5, NONE = { patches: [], segs: [], posts: [], walls: [] }
 export class Hole {
   constructor() { Object.assign(this, { patches: [], segs: [], posts: [], boxes: [], movers: [], pipes: [], tracks: [], pools: [], deco: [], hops: [], cup: null, tee: null }) }
 
+  // Puts what moves where it is at a time.
+  at(t) {
+    if (this.has !== this.patches.length) { this.moves = this.patches.filter(p => p.move); this.has = this.patches.length }
+    for (const p of this.moves) drift(p, t)
+  }
   // What is close to a place, from a grid that is made when it is first asked for.
   by(x, z) {
     const { patches, segs, posts } = this, n = patches.length + segs.length + posts.length
     if (this.count !== n) {
       const all = [...patches, ...segs.map(g => ({ x1: Math.min(g.ax, g.bx) - .4, x2: Math.max(g.ax, g.bx) + .4, z1: Math.min(g.az, g.bz) - .4, z2: Math.max(g.az, g.bz) + .4 })), ...posts.map(o => ({ x1: o.x - o.r - .4, x2: o.x + o.r + .4, z1: o.z - o.r - .4, z2: o.z + o.r + .4 }))]
+      const walls = patches.map(p => p.walls.map(w => [p.span(w), w])), l = {}
       const x1 = this.gx = Math.min(...all.map(o => o.x1)), z1 = this.gz = Math.min(...all.map(o => o.z1)), wide = this.gn = Math.floor((Math.max(...all.map(o => o.x2)) - x1) / CELL) + 1, high = this.gm = Math.floor((Math.max(...all.map(o => o.z2)) - z1) / CELL) + 1
       this.cells = Array.from({ length: wide * high }, (_, i) => {
         const a = x1 + i % wide * CELL, b = z1 + Math.floor(i / wide) * CELL, on = (o, k) => all[k].x1 <= a + CELL && all[k].x2 >= a && all[k].z1 <= b + CELL && all[k].z2 >= b
-        return { patches: patches.filter(on), segs: segs.filter((o, k) => on(o, k + patches.length)), posts: posts.filter((o, k) => on(o, k + patches.length + segs.length)) }
+        // Walls by the piece they belong to. An outline that has none here is all floor or none.
+        const own = [], here = patches.filter(on).filter(p => {
+          const some = walls[patches.indexOf(p)].filter(([o]) => o.x1 <= a + CELL && o.x2 >= a && o.z1 <= b + CELL && o.z2 >= b).map(([, w]) => w)
+          if (some.length) { own.push({ p, some }); return true }
+          if (p.kind !== 'poly' || p.move) return true
+          p.local(a + CELL / 2, b + CELL / 2, l); return p.within(l.s, l.t, 0)
+        })
+        return { walls: own, sure: new Set(here.filter(p => p.kind === 'poly' && !p.move && (p.local(a + CELL / 2, b + CELL / 2, l), p.within(l.s, l.t, 0)) && !walls[patches.indexOf(p)].some(([o]) => o.x1 + .27 <= a + CELL && o.x2 - .27 >= a && o.z1 + .27 <= b + CELL && o.z2 - .27 >= b))), patches: here, segs: segs.filter((o, k) => on(o, k + patches.length)), posts: posts.filter((o, k) => on(o, k + patches.length + segs.length)) }
       })
       this.count = n
     }
@@ -101,11 +157,12 @@ export class Hole {
   floor(x, z, feet, out, tol = .05) {
     out.p = null
     let best = -1e9
-    for (const p of this.by(x, z).patches) {
+    const by = this.by(x, z)
+    for (const p of by.patches) {
       if (x < p.x1 || x > p.x2 || z < p.z1 || z > p.z2) continue
       if (p.timed && lifted(p.timed, this.time) > .04) continue
       p.local(x, z, L)
-      if (!p.inside(L.s, L.t)) continue
+      if (!(p.pts && by.sure.has(p)) && !p.inside(L.s, L.t)) continue
       const y = p.h(L.s, L.t)
       if (y > best && y <= feet + tol) { best = y; out.p = p; out.s = L.s; out.t = L.t }
     }
@@ -125,15 +182,20 @@ export class Hole {
   // hit(x, y, z, thing), with the point of it that is closest.
   near(x, y, z, r, hit) {
     const by = this.by(x, z)
-    for (const p of by.patches) {
-      if (!p.walls.length || x < p.x1 || x > p.x2 || z < p.z1 || z > p.z2) continue
+    for (const { p, some } of by.walls) {
       p.local(x, z, L)
       const s = L.s, t = L.t
-      for (const w of p.walls) {
+      for (const w of some) {
         let ws, wt
         if (w.k === 'side') { if (Math.abs(t - w.at) > r) continue; wt = w.at; ws = clamp(s, w.a, w.b) }
         else if (w.k === 'end') { if (Math.abs(s - w.at) > r) continue; ws = w.at; wt = clamp(t, w.a, w.b) }
-        else {
+        else if (w.k === 'cut') {
+          // Along one edge of an outline, which starts at cs, ct.
+          const ds = s - w.cs, dt = t - w.ct
+          if (Math.abs(ds * w.dt - dt * w.ds) > r) continue
+          const g = clamp(ds * w.ds + dt * w.dt, w.a, w.b)
+          ws = w.cs + w.ds * g; wt = w.ct + w.dt * g
+        } else {
           const ds = s - w.cs, dt = t - w.ct, d = len(ds, dt)
           if (Math.abs(d - w.at) > r) continue
           let g = wrap(Math.atan2(dt, ds) - w.a)

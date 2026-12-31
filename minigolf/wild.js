@@ -1,0 +1,395 @@
+// What only some places have: floors of any outline, platforms that move, lifts,
+// cannons, gates to elsewhere, tracks that wind down. MORE has whole holes, WAYS and
+// SPICE what longer ones are put together from. All of them are built with the
+// Builder in holes.js, and like there each one has an idea of its own.
+import { TAU, RAD, BALL, clamp, lerp } from './shared.js'
+import { track } from './field.js'
+
+const all = [-9, 9]
+// ---- outlines, as corners around a middle, about as large as R
+const round = (f, n = 48) => Array.from({ length: n }, (_, i) => { const a = i / n * TAU, r = f(a); return [Math.cos(a) * r, Math.sin(a) * r] })
+const spiky = (n, k, turn = 0) => R => Array.from({ length: n * 2 }, (_, i) => { const a = (i / n / 2 + turn) * TAU, r = i % 2 ? R * k : R; return [Math.cos(a) * r, Math.sin(a) * r] })
+const box = (L, W, c = 0) => [[-L + c, -W], [L - c, -W], [L, -W + c], [L, W - c], [L - c, W], [-L + c, W], [-L, W - c], [-L, -W + c]].filter((p, i, l) => c || i % 2 === 0)
+const OUTLINES = {
+  clover: R => round(a => R * (.74 + .3 * Math.cos(a * 4))),
+  flower: R => round(a => R * (.86 + .15 * Math.cos(a * 6)), 60),
+  heart: R => round(a => { const c = Math.cos(a), s = Math.abs(Math.sin(a)); return R * .52 * (2 - 2 * c + c * s ** .5 * -1 / (Math.max(-c, 0) + 1.4) * -1) * .62 + R * .28 }),
+  bean: (R, b) => { const k = b.r(.18, .3), g = b.r(0, TAU); return round(a => R * (.86 + k * Math.cos(a * 2 + g) + .08 * Math.cos(a * 3))) },
+  egg: R => round(a => R * (.92 + .12 * Math.cos(a)), 36),
+  cross: R => { const k = R * .42; return [[-R, -k], [-k, -k], [-k, -R], [k, -R], [k, -k], [R, -k], [R, k], [k, k], [k, R], [-k, R], [-k, k], [-R, k]] },
+  flake: R => round(a => R * (.72 + .28 * Math.abs(Math.cos(a * 3)) ** 3), 72),
+  star: spiky(5, .58), burst: spiky(8, .74, .06), gear: R => { const l = []; for (let i = 0; i < 9; i++) for (const [u, r] of [[0, 1], [.5, 1], [.5, .78], [1, .78]]) { const a = (i + u) / 9 * TAU; l.push([Math.cos(a) * R * r, Math.sin(a) * R * r]) } return l },
+  hex: R => round(() => R, 6), shard: (R, b) => { const n = 9; return Array.from({ length: n }, (_, i) => { const a = (i + b.r(-.25, .25)) / n * TAU, r = R * b.r(.72, 1.08); return [Math.cos(a) * r, Math.sin(a) * r] }) },
+  shield: R => [[-R, -.8 * R], [-.2 * R, -.95 * R], [.5 * R, -.7 * R], [R, 0], [.5 * R, .7 * R], [-.2 * R, .95 * R], [-R, .8 * R]],
+  key: R => round(a => R * (.62 + .4 * Math.abs(Math.cos(a)) ** 3)), hall: (R, b) => box(R, R * b.r(.7, 1), R * .25)
+}
+const LIKE = { garden: ['clover', 'flower', 'heart', 'bean'], canyon: ['bean', 'shard', 'egg', 'cross'], winter: ['flake', 'egg', 'star', 'flower'], volcano: ['gear', 'burst', 'shard', 'cross'], harbor: ['cross', 'hall', 'egg', 'key'], fort: ['shield', 'cross', 'key', 'hall'], orbit: ['star', 'hex', 'gear', 'burst'] }
+export const outline = (b, R, k = b.pick(LIKE[b.place])) => OUTLINES[k](R, b)
+const SLIP = { winter: 'ice', garden: 'sand', canyon: 'sand', orbit: 'ice' }, soft = b => SLIP[b.place] || 'rough'
+
+// ---- what goes on them
+// Hills and hollows, but level where the cup and the doors are.
+function hills(b, p, n, h, edge = .1) {
+  const { cup } = b.hole, l = {}, keep = (p.doors || []).map(d => [d.s, d.t, d.w / 2 + .06])
+  if (cup) { p.local(cup.x, cup.z, l); if (p.inside(l.s, l.t)) keep.push([l.s, l.t, .22]) }
+  for (let i = 0, had = 0; i < n * 9 && had < n; i++) {
+    const s = p.kind === 'disc' ? b.r(-p.R, p.R) : b.r(0, p.L), t = b.r(-.5, .5) * p.w, r = Math.min(b.r(.55, 1.05), ...keep.map(([x, y, k]) => Math.hypot(s - x, t - y) - k))
+    if (r < .42 || !p.inside(s, t, -edge)) continue
+    p.bumps.push({ s, t, rs: r, rt: r, h: h * r * b.r(.8, 1.2) * (b.maybe(.72) ? 1 : -.8) }); had++
+  }
+}
+// What stands about in an open place, by what is liked there.
+function litter(b, p, much = 1) {
+  const { d, taste } = b, k = b.weigh({ posts: 1, kick: 1 * (taste.kick || 1), drops: (d ? 1.2 : .3) * (taste.pit || 1), hills: 1.2 * (taste.hump || 1), walk: 1 * (taste.walk || 1), spin: .8 * (taste.spin || 1), patch: 1 })
+  if (k === 'posts') b.strew(p, 3 + d * much | 0, .62, (s, t) => b.post(p, s, t, b.r(.06, .11)))
+  else if (k === 'kick') b.strew(p, 2 + d * much | 0, .7, (s, t) => b.post(p, s, t, b.r(.1, .14), b.r(1.2, 1.7)))
+  else if (k === 'drops') b.strew(p, 2 + d * much | 0, .66, (s, t) => b.drop(p, s, t, b.r(.14, .2)), .34)
+  else if (k === 'hills') hills(b, p, 3 + d * much | 0, .16 + d * .035)
+  else if (k === 'walk') b.strew(p, 1 + d * .7 * much | 0, 1, (s, t) => b.mover(p, s, t, { kind: 'walk', y: .1, r: .1, len: 0, far: .3, flat: 1, w: 1.3 }), .5)
+  else if (k === 'spin') b.strew(p, 1 + (d > 1), 1.1, (s, t) => b.mover(p, s, t, { kind: 'spin', y: .08, r: .045, arms: b.pick([2, 3]), len: .42, w: 1.5 }), .55)
+  else b.strew(p, 2 + (d > 1), .8, (s, t) => b.zone(p, soft(b), s, t, .34, .28), .4)
+}
+const water = (b, from, more) => b.under(from, more)
+// On the other side of a gap: nothing is there to join.
+const over = (b, L, o) => { b.last = null; const p = b.line(L, o); p.opens[0].push(all); return p }
+const open = b => { if (b.last?.opens?.[1]) b.last.opens[1].push(all) }
+const go = (b, d, side = 0) => { const { x, z, a } = b.at; b.at.x = x + Math.cos(a) * d - Math.sin(a) * side; b.at.z = z + Math.sin(a) * d + Math.cos(a) * side }
+
+// ---- ways across
+
+// A row of platforms that sink and come up again, one after the other.
+function sinkers(b, n = 2 + (b.d > 1) + (b.d > 2)) {
+  const from = { ...b.at }, w = Math.min(b.w, [1.2, 1.05, .9, .8][b.d]), f = b.r(0, TAU), deep = b.g < 9 ? -1.6 : -1.1
+  open(b)
+  for (let i = 0; i < n; i++) { b.last = null; const p = b.raft(b.r(.72, .85), w, { y: deep, one: true, w: .8 + b.d * .12, stay: 2.2, bias: [-1.2, -1, -.7, -.5][b.d], f: f - i * .4 }, { bare: true, roll: 0 }); p.opens[0].push(all); p.opens[1].push(all); go(b, .02) }
+  water(b, from, 1.1); return over(b, .5)
+}
+// A bridge that goes from side to side.
+function shuttle(b, L = b.r(1.1, 1.5)) {
+  const { d } = b, w = [.85, .72, .62, .54][d], far = [.35, .45, .55, .62][d], from = { ...b.at }
+  open(b); b.last = null
+  const p = b.raft(L, w, { x: -Math.sin(b.at.a) * far, z: Math.cos(b.at.a) * far, w: .9 + d * .14 }, { bare: true, roll: 1 + d * .1 }); p.opens[0].push(all); p.opens[1].push(all)
+  water(b, from, 1.4); return over(b, .95, { w: Math.max(b.w, w + .6) })
+}
+// A platform that goes up by itself, with a belt that takes the ball off it there.
+function elevator(b, H = b.r(.45, .7) + b.d * .06) {
+  const { y } = b.at, w = Math.min(b.w, 1.25), L = .95
+  const at = { ...b.at }, shaft = b.line(L, { w }); shaft.stack = true
+  b.at = at; b.last = null
+  const p = b.raft(L - .02, w - .02, { y: H, one: true, w: .85 + b.d * .1, stay: 1.7 }, { stack: true, keys: [[0, y + .004], [L, y + .004]], roll: .8 })
+  p.opens[0].push(all); p.opens[1].push(all)
+  b.at = { ...b.at, y: y + H }; go(b, .02)
+  const [x, z] = p.world(L * .7, 0), q = over(b, .9), e = q.world(.25, 0)
+  b.hole.hops.push({ a: [x, y, z], b: [e[0], y + H, e[1]] }); b.hole.deco.push({ kind: 'shaft', p: b.hole.patches.indexOf(p), h: H }); return q
+}
+// Small platforms with gaps between them. Quick enough, and one hardly notices.
+function stones(b, n = 3 + (b.d > 1)) {
+  const { d } = b, from = { ...b.at }, gap = [.09, .11, .125, .14][d]; open(b)
+  for (let i = 0; i < n; i++) { go(b, gap); const p = over(b, b.r(.5, .75), { w: b.r(.7, .95) - d * .08 + (b.style === 'narrow' ? -.1 : .15), bare: true }); p.opens[1].push(all); const a = b.r(-.16, .16); b.at.a += a }
+  go(b, gap); water(b, from, 1.6); return over(b, .5)
+}
+// Pads that throw the ball on, always as far.
+function springs(b, n = 1 + (b.d > 1)) {
+  const from = { ...b.at }, T = b.g < 9 ? .75 : .56, v = T * b.g / 2, D = b.r(1.15, 1.45), w = Math.min(1.1, b.w)
+  const pad = p => b.zone(p, 'spring', p.L - .3, 0, .3, p.w / 2, { box: true, v, on: D / T })
+  let p = b.line(.75, { w }); p.opens[1].push(all); pad(p)
+  for (let i = 0; i < n; i++) {
+    const a = [...b.at.x !== undefined ? [b.at.x, b.at.y, b.at.z] : []]
+    // It is thrown from where the pad begins, and comes down just past where the next one does.
+    go(b, D - .6 - .3); p = over(b, .6, { w: w + .1, bare: b.d > 1 })
+    if (i < n - 1 || n === 1) { p.opens[1].push(all); pad(p) }
+    b.hole.hops.push({ a, b: [b.at.x - Math.cos(b.at.a) * .3, b.at.y, b.at.z - Math.sin(b.at.a) * .3] })
+  }
+  if (n === 1) { const a = [b.at.x, b.at.y, b.at.z]; go(b, D - .6 - .3); p = over(b, 1.3, { w: b.w + .15 }); const e = p.world(.35, 0); b.hole.hops.push({ a, b: [e[0], b.at.y, e[1]] }) } else b.line(.9, { w: b.w })
+  water(b, from, .9); return p
+}
+// A round place that leads down into its middle, and a hole there.
+function dish(b, R = b.r(.85, 1)) { if (b.last && b.last.w > .95) b.line(.35, { w: .9 }); const p = b.disc(R); p.bumps.push({ s: 0, t: 0, rs: R - .03, rt: R - .03, h: -b.r(.15, .2), p: .28 }); return p }
+// Shot over a gap, and down on the other side.
+function cannon(b, D = b.r(2.6, 3.8) + b.d * .2, turn = 0) {
+  const p = dish(b), a = p.a + turn * b.m, v = b.g < 9 ? 2.4 : 2.9, y = p.h(0, 0), x = p.x + Math.cos(a) * (p.R + .3), z = p.z + Math.sin(a) * (p.R + .3), top = b.at.y + .3, low = b.at.y - b.r(0, .3), T = D / v, up = (low + BALL - top + b.g / 2 * T * T) / T
+  const X = x + Math.cos(a) * D, Z = z + Math.sin(a) * D
+  b.gate(p, 0, 0, 'cannon', [x, top, z], a, { time: .8, v, up, land: [X, low, Z], color: '#ff8a3a' })
+  b.hole.deco.push({ kind: 'cannon', x, z, y: top, a, tilt: Math.atan2(up, v), foot: y })
+  b.pool((x + X) / 2 - Math.cos(a) * .2, (z + Z) / 2 - Math.sin(a) * .2, a, D - .7, b.w + 1)
+  b.at = { x: X - Math.cos(a) * .7, z: Z - Math.sin(a) * .7, a, y: low }; b.last = null
+  const l = b.line(2.3, { w: Math.max(b.w, 1.15) + .3 }); b.zone(l, 'rough', 1.15, 0, .7, l.w / 2, { box: true }); return l
+}
+// In at one gate, out at the other.
+function portal(b) {
+  const p = dish(b, b.r(.8, .95)), deg = b.r(20, 110), q = b.side(deg), a = p.a, far = b.r(1.9, 2.9), off = b.r(-1.3, 1.3), y = b.at.y + b.r(-.5, .6), color = b.pick(['#a46bff', '#38e0d0', '#ff5ca8'])
+  b.at = { x: p.x + Math.cos(a) * far - Math.sin(a) * off, z: p.z + Math.sin(a) * far + Math.cos(a) * off, a: a + q * b.m * deg * RAD, y }; b.last = null
+  const l = b.line(b.r(1.3, 1.8)), [x, z] = l.world(.16, 0); b.gate(p, 0, 0, 'portal', [x, y + BALL, z], b.at.a, { time: .4, v: 1.7, color }); b.hole.deco.push({ kind: 'portal', x, z, y, a: b.at.a, color }); return l
+}
+// Round and round a post, on the way down. deg: how far around.
+function helix(b, deg = b.pick([360, 360, 450, 540]), o = {}) {
+  const { d } = b, w = o.w || [.17, .155, .14, .125][d], R = b.r(.72, .86), H = deg / 360 * b.r(.6, .68), q = (o.q || (b.maybe(.5) ? 1 : -1)) * b.m, run = 1.15, W = Math.min(.7, b.w), p = b.line(run, { w: W, thin: true }); p.opens[1].push(all)
+  for (const e of [-1, 1]) { b.bar(p, .35, e * W / 2, run - .12, e * w); b.bar(p, run - .12, e * w, run, e * w) }
+  const { x, z, a, y } = b.at, end = deg * RAD, n = Math.ceil(deg / 6), pts = [], ups = [], c = Math.cos(a), s = Math.sin(a), put = (u, v, h, tilt, g) => { pts.push([x + c * u - s * v, y + h + BALL, z + s * u + c * v]); const i = q * tilt, nu = -Math.sin(g * q) * i, nv = Math.cos(g * q) * i; ups.push([c * nu - s * nv, 1, s * nu + c * nv]) }
+  put(-.03, 0, 0, 0, 0)
+  for (let i = 0; i <= n; i++) { const g = end * i / n, u = i / n; put(.12 + Math.sin(g) * R, q * (1 - Math.cos(g)) * R, -H * (u * .85 + .15 * u * u), .5 * Math.sin(Math.min(1, u * 6, (1 - u) * 6) * Math.PI / 2), g) }
+  const u = .12 + Math.sin(end) * R, v = q * (1 - Math.cos(end)) * R, g = q * end, ex = Math.cos(g), en = Math.sin(g)
+  for (const k of [.1, .22]) put(u + ex * k, v + en * k, -H, 0, end)
+  b.hole.tracks.push(track(pts, ups, { w, wind: true }))
+  b.hole.deco.push({ kind: 'mast', x: x + c * .12 - s * q * R, z: z + s * .12 + c * q * R, y: y - H, h: H + .7, r: .07 })
+  const fx = u + ex * .08, fz = v + en * .08
+  b.pool(x + c * .12 - s * q * R, z + s * .12 + c * q * R, a, R * 2 + .6, R * 2 + .6)
+  b.at = { x: x + c * fx - s * fz, z: z + s * fx + c * fz, a: a + g, y: y - H }; b.turned = 0
+  // It arrives with some speed.
+  const l = over(b, 1.7, { w: b.w + .1 }); if (d < 3) b.zone(l, 'rough', 1.2, 0, .4, l.w / 2, { box: true }); return l
+}
+// A field with something on it to get past, with the way out at a side.
+function plaza(b, R = b.r(1.25, 1.6)) {
+  const deg = b.r(45, 110), q = b.side(deg), p = b.shape(outline(b, R), [[q * deg * RAD, b.w]]); litter(b, p); b.door(p, 1); b.line(b.r(.4, .7)); return p
+}
+
+export const WAYS = {
+  plaza: { often: 2, make: b => plaza(b) },
+  fold: { often: 1.3, from: 3, make(b) {
+    // There and back again, close enough for a shortcut.
+    const q = b.side(180), L = b.r(1.5, 2.1), p = b.line(L); if (b.maybe(.5)) b.dress(p, .3, L - .6, .8, ['mill', 'pit']); b.arc(b.w / 2 + b.r(.25, .55), q * 180, { bank: .14, to: b.at.y - (b.maybe(.5) ? b.r(.15, .3) : 0) }); b.line(L * b.r(.75, 1))
+  } },
+  helix: { often: .7, from: 3, once: true, in: ['canyon', 'fort', 'harbor', 'orbit', 'winter'], make(b) { helix(b, b.pick([360, 450])) } },
+  portal: { often: .9, in: ['orbit', 'fort'], once: true, make: portal },
+  cannon: { often: .7, from: 3, once: true, in: ['harbor', 'canyon', 'fort', 'volcano'], make(b) { const deg = b.r(0, 50); cannon(b, undefined, b.side(deg) * deg * RAD) } },
+  chute: { often: 1, like: 'ice', in: ['winter', 'canyon', 'orbit', 'volcano'], make(b) {
+    const q = b.maybe(.5) ? 1 : -1, h = b.r(.2, .32), w = Math.max(b.w, 1.1); for (const e of [1, -1]) { const { y } = b.at, deg = b.r(60, 95), R = b.r(1.3, 1.7), L = R * deg * RAD; b.arc(R, e * q * deg, { w, bank: .3, keys: [[0, y], [L, y - h]] }) }
+  } }
+}
+export const SPICE = {
+  shuttle: { often: .8, in: ['harbor', 'volcano', 'fort', 'orbit'], make: b => shuttle(b) },
+  sinkers: { often: .8, in: ['volcano', 'fort', 'harbor'], make: b => sinkers(b, 2 + (b.d > 1)) },
+  elevator: { often: .8, in: ['fort', 'volcano', 'harbor', 'garden'], once: true, make: b => elevator(b) },
+  stones: { often: .8, in: ['garden', 'harbor', 'orbit', 'canyon', 'winter'], make: b => stones(b, 3) },
+  springway: { often: .7, in: ['garden', 'orbit', 'volcano'], once: true, make: b => springs(b) },
+  court: { often: 1, make(b) { const W = b.w + .9, p = b.line(b.r(1.9, 2.5), { w: W }); litter(b, p); b.line(.35) } },
+  dunesway: { often: .7, like: 'slope', make(b) { const p = b.line(b.r(2, 2.6), { w: b.w + .6 }); p.doors = [{ s: 0, t: 0, w: b.w }, { s: p.L, t: 0, w: b.w }]; hills(b, p, 4 + b.d, .2 + b.d * .03); if (soft(b) === 'sand') b.strew(p, 2, .7, (s, t) => b.zone(p, 'sand', s, t, .34, .26), .35) } },
+  deckway: { often: .8, in: ['harbor', 'canyon', 'winter'], make(b) {
+    const from = { ...b.at }, p = b.line(b.r(1.7, 2.3), { w: b.w + .1, thin: true }); p.move = { tip: .07 + b.d * .013, w: .9 + b.d * .1, f: b.r(0, TAU) }; if (b.d > 1) b.open(p, b.maybe(.5) ? 1 : -1, .3, p.L - .3); water(b, from, 1); b.line(.4)
+  } },
+  wellway: { often: 1, in: ['orbit'], make(b) {
+    const W = b.w + .5, p = b.line(b.r(2.1, 2.6), { w: W }); let q = b.maybe(.5) ? 1 : -1
+    for (const s of [.32, .7]) { const t = q * W * .24; hole(b, p, p.L * s, t); q = -q }
+  } }
+}
+// A black hole: pulls in what comes near, and what gets to its middle is gone.
+function hole(b, p, s, t, r = .42 + b.d * .04) { b.zone(p, 'well', s, t, r, r, { v: 2.3 + b.d * .35 }); b.drop(p, s, t, .1 + b.d * .008) }
+
+// ---- whole holes
+
+const start = (b, L = b.r(1.3, 1.8)) => { const p = b.line(L); b.tee(p); return p }
+export const MORE = {
+  meadow: { name: 'The meadow', make(b) {
+    start(b, 1.25)
+    const { d } = b, k = b.r(.1, .2), g = b.r(0, TAU), e = b.r(0, TAU), R = b.r(1.85, 2.2) + d * .15, p = b.shape(round(a => R * (.95 + k * Math.cos(a * 2 + g) + .07 * Math.cos(a * 3 + e)), 52))
+    b.far(p, .5, 1 - d * .28); hills(b, p, 6 + d * 2, .17 + d * .055); b.cupAt(p)
+    b.strew(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); if (d > 0) b.strew(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
+  } },
+  shape: { name: 'The figure', make(b) {
+    start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.3); for (let i = 1; i < b.d + b.x; i++) litter(b, p, 1); b.cupAt(p)
+  } },
+  parade: { name: 'The parade', make(b) {
+    const { d } = b; start(b)
+    if (b.maybe(.5)) {
+      // In rows across, each a little later than the last one.
+      const n = 2 + (d > 0) + (d > 2) + b.x, p = b.line(n * .72 + .7, { w: b.w + .55 }), f = b.r(0, TAU), w = (1 + d * .16) * b.level.pace ** .3, h = p.w / 2 - .13
+      for (let i = 0; i < n; i++) for (let j = 0; j < 1 + (d > 1) + (d > 2); j++) b.mover(p, .6 + i * .72, 0, { kind: 'walk', y: .1, r: .1, len: 0, far: h, flat: 0, w, f: f + i * .9 + j * TAU / (1 + (d > 1) + (d > 2)) }, 1)
+      b.green()
+    } else {
+      // Around the cup, in a ring.
+      const p = b.disc(b.r(1.55, 1.75)), n = 3 + d * 1.5 + b.x | 0, w = (b.maybe(.5) ? 1 : -1) * (.75 + d * .14 + b.x * .12), f = b.r(0, TAU); b.cup(p, 0, 0)
+      for (let i = 0; i < n; i++) b.mover(p, 0, 0, { kind: 'walk', y: .1, r: .1, len: 0, far: .82, flat: 1, w, f: f + i / n * TAU }, 1)
+      if (d > 1) for (let i = 0; i < 2 + b.x; i++) b.mover(p, 0, 0, { kind: 'walk', y: .1, r: .085, len: 0, far: .42, flat: 1, w: -w * 1.2, f: f + i / (2 + b.x) * TAU }, 1)
+    }
+  } },
+  stones: { name: 'Stepping stones', make(b) { start(b, b.r(1.6, 2)); stones(b); if (b.d > 1) { b.arc(b.r(1, 1.3), b.side(60) * b.r(45, 70)); stones(b, 2) } b.green() } },
+  ring: { name: 'Around or across', make(b) {
+    const { d } = b, W = [.95, .82, .72, .62][d], R = b.r(1.9, 2.1), r = R - W; start(b)
+    const p = b.disc(R), i = b.hole.patches.indexOf(p); b.drop(p, 0, 0, r)
+    // The ring leads there on both sides, and the short way moves.
+    const g = b.r(-.35, .35), at = { ...b.at }; b.at = { x: p.x - Math.cos(p.a) * (r + .04), z: p.z - Math.sin(p.a) * (r + .04), a: p.a, y: p.keys[0][1] }; b.last = null
+    const w = [.62, .52, .45, .4][d], far = [.12, .3, .42, .5][d], q = b.raft(r * 2 + .08, w, { x: -Math.sin(p.a) * far, z: Math.cos(p.a) * far, w: .8 + d * .13 }, { bare: true, roll: 1.1 }); q.link = [i]; q.opens[0].push(all); q.opens[1].push(all)
+    b.at = at; b.last = p; b.cup(p, Math.cos(g) * (R - W / 2), Math.sin(g) * (R - W / 2))
+    for (const e of [-1, 1]) if (d || e > 0) { const a = e * b.r(1.3, 1.9), u = Math.cos(a) * (R - W / 2), v = Math.sin(a) * (R - W / 2); if (b.maybe(.5)) b.post(p, u, v, .08); else b.zone(p, soft(b), u, v, .26, .26) }
+    if (d > 1) p.opens.o.push([b.pick([-1, 1]) * b.r(.9, 1.2), .3])
+  } },
+  rooms: { name: 'The rooms', make(b) {
+    const { d } = b, c = b.r(1.05, 1.2), nx = 3 + (d > 1 && b.maybe(.6)), nz = 3, L = nx * c, W = nz * c, o = clamp(b.level.gate * 1.25 + .08, .32, .62)
+    start(b, 1.1); b.line(.35, { w: Math.min(b.w, c * .8) })
+    const p = b.line(L, { w: W }), key = (i, j) => i * nz + j, seen = new Set([key(0, 1)]), doors = new Map(), way = new Map([[key(0, 1), 0]]), walk = [[0, 1]], door = (i, j, k, l) => `${Math.min(i, k)},${Math.min(j, l)},${i === k ? 'z' : 'x'}`
+    p.opens[1] = []
+    // One way leads from room to room, as in a real house, and then there are some more doors.
+    while (walk.length) { const [i, j] = walk.at(-1), next = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([u, v]) => [i + u, j + v]).filter(([u, v]) => u >= 0 && v >= 0 && u < nx && v < nz && !seen.has(key(u, v))); if (!next.length) { walk.pop(); continue } const n = b.pick(next); seen.add(key(...n)); way.set(key(...n), way.get(key(i, j)) + 1); doors.set(door(i, j, ...n), o); walk.push(n) }
+    const last = [...way].sort((a, b) => b[1] - a[1])[0][0], goal = [Math.floor(last / nz), last % nz]
+    const rest = []; for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) for (const [k, l] of [[i + 1, j], [i, j + 1]]) if (k < nx && l < nz && !doors.has(door(i, j, k, l))) rest.push([door(i, j, k, l), Math.abs(way.get(key(i, j)) - way.get(key(k, l)))])
+    // The ones that save most are narrow.
+    rest.sort((a, b) => b[1] - a[1]); for (const [k] of rest.slice(0, 2 + (d < 2))) doors.set(k, [.42, .32, .27, .23][d])
+    const wall = (s0, t0, s1, t1, w) => { if (!w) return b.bar(p, s0, t0, s1, t1, .2); const l = Math.hypot(s1 - s0, t1 - t0), k = b.r(.3, .7), m = [clamp(k - w / l / 2, .06, 1), 0]; m[1] = Math.min(.94, m[0] + w / l); const at = u => [lerp(s0, s1, u), lerp(t0, t1, u)]; b.bar(p, s0, t0, ...at(m[0]), .2); b.bar(p, ...at(m[1]), s1, t1, .2) }
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const s = i * c, t = j * c - W / 2; if (i + 1 < nx) wall(s + c, t, s + c, t + c, doors.get(`${i},${j},x`)); if (j + 1 < nz) wall(s, t + c, s + c, t + c, doors.get(`${i},${j},z`)) }
+    b.cup(p, (goal[0] + b.r(.35, .65)) * c, (goal[1] + b.r(.35, .65)) * c - W / 2)
+    // Each room has something, or nothing.
+    for (const [k, n] of way) { if (!n || k === last) continue; const s = (Math.floor(k / nz) + .5) * c, t = (k % nz + .5) * c - W / 2, h = b.rnd(); if (h < .16) b.post(p, s, t, .1); else if (h < .3) b.zone(p, soft(b), s, t, .3, .3); else if (h < .3 + d * .12) b.drop(p, s, t, .15); else if (h < .42 + d * .13) b.mover(p, s, t, { kind: 'walk', y: .1, r: .09, len: 0, far: c * .27, flat: 1, w: 1.2 }); else if (h < .6 + d * .08) p.bumps.push({ s, t, rs: c * .45, rt: c * .45, h: b.r(.06, .13) }) }
+  } },
+  springs: { name: 'The trampolines', make(b) { start(b, b.r(1.5, 2)); springs(b, 1 + (b.d > 0) + (b.d > 2)); if (b.d > 1) { b.arc(b.r(1, 1.3), b.side(70) * b.r(50, 80)) } b.green() } },
+  cascade: { name: 'The cascade', make(b) {
+    const { d } = b, n = 3 + (d > 1), h = b.r(.22, .3)
+    b.shift(n * h); b.at.y = n * h
+    let p = b.line(b.r(2, 2.4), { w: 1.3 }), q = b.maybe(.5) ? 1 : -1; b.tee(p)
+    // Each lies beside the last one, and a little lower. One leaves over the side.
+    for (let i = 0; i < n; i++) {
+      const w = i === n - 1 ? 1.9 : b.r(1.15, 1.45), s0 = p.L * b.r(.3, .5), last = i === n - 1; p.opens[q > 0 ? 'l' : 'r'].push([p.L * .45, p.L])
+      const [x, z] = p.world(s0, q * (p.w / 2 + w / 2)); b.at = { x, z, a: p.a, y: (n - i - 1) * h }; b.last = null
+      p = b.line(b.r(1.9, 2.4), { w })
+      if (last) { b.cup(p, p.L * b.r(.55, .8), q * b.r(.1, .5)); if (d) b.strew(p, d, .6, (s, t) => b.post(p, s, t, .07)) } else if (d) b.dress(p, .9, p.L - .2, .8, ['mill', 'hump', 'slope', 'pit', 'swing', 'wind', 'lift', 'ram', 'slide'])
+      if (b.maybe(.45)) q = -q
+    }
+  } },
+  dunes: { name: 'The dunes', make(b) {
+    start(b, 1.25); const { d } = b, p = b.shape(box(b.r(1.7, 2.1), b.r(1.25, 1.5), .4)); b.far(p, .45, 1 - d * .28); hills(b, p, 7 + d * 2, .24 + d * .06); b.cupAt(p); if (d > 1) b.strew(p, d + b.x * 2, .6, (s, t) => b.drop(p, s, t, .17), .32); b.strew(p, 3 + d, .62, (s, t) => b.zone(p, soft(b), s, t, b.r(.28, .42), b.r(.24, .34)), .38)
+  } },
+  cart: { name: 'The mine cart', make(b) {
+    const { d } = b, w = [.18, .16, .145, .13][d], H = b.r(.9, 1.2), W = .75; b.shift(H); b.at.y = H; start(b, b.r(1.3, 1.7))
+    const e = b.line(.75, { w: W, thin: true }); e.opens[1].push(all); for (const q of [-1, 1]) { b.bar(e, .08, q * W / 2, .63, q * w); b.bar(e, .63, q * w, .75, q * w) }
+    // A track with bends, that never goes up as high as it came from.
+    const { x, z, a } = b.at, D = b.r(4, 5), off = b.r(-1.2, 1.2), k = b.r(.35, .75) * b.m, n = 110, c = Math.cos(a), s = Math.sin(a), pts = [], ups = [], in_ = u => u * u * (3 - 2 * u)
+    const flat = u => [D * u - .03, (off * in_(u) + k * Math.sin(u * TAU) * Math.sin(u * Math.PI)) ]
+    for (let i = 0; i <= n; i++) { const u = i / n, [l, t] = flat(u), [, t0] = flat(u - .01), [, t1] = flat(u + .01), bend = clamp((t0 + t1 - 2 * t) / (D * .01) ** 2 * .35, -.6, .6) * Math.sin(u * Math.PI), y = H * (1 - in_(clamp(u * 1.02, 0, 1))) + .12 * Math.sin(u * Math.PI) ** 2 * Math.sin(u * TAU * 2.5) * (1 - u); pts.push([x + c * l - s * t, y + BALL, z + s * l + c * t]); ups.push([-s * bend, 1, c * bend]) }
+    b.hole.tracks.push(track(pts, ups, { rail: true, w }))
+    b.at = { x: x + c * (D - .15) - s * off, z: z + s * (D - .15) + c * off, a, y: 0 }; b.pool(x + c * D / 2 - s * off / 2, z + s * D / 2 + c * off / 2, a, D - .5, Math.abs(off) + 1.6)
+    const l = over(b, 1.8, { w: b.w + .2 }); b.zone(l, 'rough', 1.1, 0, .55, l.w / 2, { box: true }); b.green({ R: b.r(1.15, 1.35) })
+  } },
+  ropes: { name: 'The rope bridge', make(b) {
+    const { d } = b, w = [.9, .76, .64, .55][d], part = () => { const from = { ...b.at }, p = b.line(b.r(1.5, 2), { w, bare: true, thin: true }); p.keys = [[0, b.at.y], [p.L / 2, b.at.y - .16], [p.L, b.at.y]]; p.move = { tip: .06 + d * .02, w: 1.1 + d * .12, f: b.r(0, TAU) }; b.hole.deco.push({ kind: 'ropes', p: b.hole.patches.indexOf(p) }); water(b, from, 1.6) }
+    start(b, b.r(1.4, 1.8)); part(); const p = b.shape(outline(b, .95), [[b.pick([-1, 1]) * b.r(.4, 1.2), Math.min(b.w, .95)]]); if (d) b.post(p, p.mid, 0, .1); b.door(p); if (d || b.maybe(.5)) part(); b.green({ R: b.r(1.1, 1.25) })
+  } },
+  helix: { name: 'The spiral slide', make(b) { b.shift(2); b.at.y = 2; start(b); helix(b, b.pick(b.d ? [450, 540, 720, 810] : [360, 450, 540])); b.shift(-b.at.y); if (b.d > 1) b.dress(b.line(1.3), .3, 1.2, 1, ['mill', 'swing']); b.green() } },
+  cannon: { name: 'The cannon', make(b) {
+    b.shift(.3); b.at.y = .3; const l = b.line(b.r(1.9, 2.5)); b.tee(l); b.dress(l, .95, l.L - .2, b.level.things * .6, ['mill', 'boost']); cannon(b, b.r(3, 4.4)); b.shift(-b.at.y)
+    if (b.d) { const p = b.shape(outline(b, b.r(1.35, 1.6))); b.far(p, .36); litter(b, p); b.cupAt(p) } else b.green()
+  } },
+  rink: { name: 'The ice rink', make(b) {
+    const { d } = b; start(b, b.r(1.3, 1.8)); const X = b.r(1.75, 2.1), Z = b.r(1.15, 1.4), p = b.shape(round(a => { const c = Math.abs(Math.cos(a)) / X, s = Math.abs(Math.sin(a)) / Z; return (c ** 4 + s ** 4) ** -.25 }, 40))
+    const s = p.mid + b.r(.4, X - .6), t = b.r(-.4, .4) * Z; b.cup(p, s, t); b.hole.deco.push({ kind: 'target', p: b.hole.patches.indexOf(p), s, t })
+    b.strew(p, 2 + d, .75, (u, v) => b.maybe(.5) ? b.post(p, u, v, .12, 1.1) : b.post(p, u, v, .1)); if (d > 1) b.strew(p, d - 1, .9, (u, v) => b.mover(p, u, v, { kind: 'walk', y: .1, r: .1, len: 0, far: .32, flat: 1, w: 1.2 }), .5)
+    b.zone(p, 'slick', p.L / 2, 0, p.L, p.w, { box: true, whole: true })
+  } },
+  slalom: { name: 'The slalom', make(b) {
+    const { d } = b, n = 3 + (d > 0) + (d > 2), W = b.r(1.75, 2), L = n * .85 + .7, H = L * b.r(.13, .17), o = [.62, .5, .4, .34][d]; b.shift(H); b.at.y = H; start(b, 1.2)
+    const p = b.line(L, { w: W, keys: [[0, H], [.2, H], [L - .25, 0], [L, 0]] }); let q = b.maybe(.5) ? 1 : -1
+    for (let i = 0; i < n; i++, q = -q) { const s = .75 + i * .85, t = q * W * b.r(.12, .24); for (const e of [-1, 1]) { b.post(p, s, t + e * o / 2, .035); b.hole.deco.push({ kind: 'pennant', p: b.hole.patches.indexOf(p), s, t: t + e * o / 2, color: i % 2 ? '#2f7fe0' : '#e8342f' }) } if (d) b.zone(p, 'rough', s, -q * W * .33, .22, W * .14) }
+    if (d > 1) b.open(p, q, L * .3, L * .8)
+    b.line(.4); b.green({ s: b.r(0, .4) })
+  } },
+  jump: { name: 'The ski jump', make(b) {
+    const { d } = b, H = b.r(.85, 1), gap = b.r(.8, .95) + d * .1, W = Math.max(1.05, b.w), run = 1.7; b.shift(H); b.at.y = H; start(b, b.r(1.2, 1.5))
+    const p = b.line(run + .75, { w: W, keys: [[0, H], [.1, H], [run, .12], [run + .75, .3, 'k']] }); p.opens[1].push(all)
+    const { x, z, a } = b.at, e = [x + Math.cos(a) * gap, z + Math.sin(a) * gap]; b.hole.hops.push({ a: [x, .3, z], b: [e[0] + Math.cos(a) * .3, .06, e[1] + Math.sin(a) * .3] }); b.pool((x + e[0]) / 2, (z + e[1]) / 2, a, gap + .1, W + .9)
+    b.at = { x: e[0], z: e[1], a, y: .12 }; const L = b.r(2.2, 2.8), l = over(b, L, { w: W + [.6, .4, .3, .2][d], keys: [[0, .12], [L - .4, 0], [L, 0]] }); b.zone(l, 'rough', L - .6, 0, .35, l.w / 2, { box: true }); if (d > 1) b.post(l, 1.3, 0, .09); b.green({ R: b.r(1.15, 1.35) })
+  } },
+  floes: { name: 'The floes', make(b) {
+    const { d } = b, n = 2 + (d > 0) + (d > 2), gap = [.09, .11, .125, .14][d]; start(b, b.r(1.5, 1.9)); const from = { ...b.at }; open(b)
+    let w = b.w, q = b.maybe(.5) ? 1 : -1
+    for (let i = 0; i < n; i++, q = -q) {
+      go(b, gap); b.last = null; const R = b.r(.68, .92), g = q * b.r(.15, .8), p = b.shape(Array.from({ length: 9 }, (_, i) => { const a = (i + b.r(-.2, .2)) / 9 * TAU, r = R * b.r(.85, 1.08); return [Math.cos(a) * r, Math.sin(a) * r] }), [[g, .75]], { enter: .75, bare: true, thin: true, apart: true, move: { tip: .035 + d * .012, w: .9 + d * .1, f: b.r(0, TAU) } })
+      if (b.place === 'winter' && b.maybe(.5)) b.zone(p, 'slick', p.L / 2, 0, p.L, p.w, { box: true, whole: true }); else if (d > 1 && b.maybe(.5)) b.post(p, p.mid, 0, .08)
+      b.door(p)
+    }
+    go(b, gap); water(b, from, 2); over(b, .5); b.green({ R: b.r(1.1, 1.3) })
+  } },
+  bob: { name: 'The bobsled run', make(b) {
+    const { d } = b, n = 3 + (d > 0), h = b.r(.26, .34), w = [1.25, 1.1, .98, .88][d]; b.shift(n * h); b.at.y = n * h; start(b, 1.3)
+    let q = b.maybe(.5) ? 1 : -1; const keep = b.w; b.w = w
+    for (let i = 0; i < n; i++, q = -q) { const y = b.at.y, deg = b.r(70, 125), R = b.r(1.15, 1.6), L = R * deg * RAD, p = b.arc(R, q * deg, { bank: .34, keys: [[0, y], [L, y - h, 'l']] }); b.zone(p, 'slick', L / 2, 0, L / 2, w / 2, { box: true, whole: true }); if (d > 1 && i && b.maybe(.5)) b.post(p, L / 2, b.r(-.2, .2) * w, .07) }
+    b.w = keep; const l = b.line(.9); b.zone(l, 'rough', .5, 0, .35, l.w / 2, { box: true }); b.green({ R: b.r(1.15, 1.35) })
+  } },
+  crater: { name: 'The crater', make(b) {
+    const { d } = b, R = b.r(1.65, 1.85), H = [.26, .34, .42, .5][d], l = b.line(b.r(1.9, 2.5)); b.tee(l); if (d) b.dress(l, 1, l.L - .2, b.level.things * .4, ['mill'])
+    // Up the mountain, and what gets over its rim rolls down inside.
+    const p = b.disc(R), r = [.62, .56, .5, .46][d], [s, t] = [0, 0]; p.bumps.push({ s, t, rs: R - .15, rt: R - .15, h: H, p: (r + .04) / (R - .15) }, { s, t, rs: r, rt: r, h: -H * .8, p: .19 / r }); b.cup(p, s, t)
+    if (d > 1) { const g = b.r(0, TAU); for (let i = 0; i < d; i++) b.post(p, Math.cos(g + i * TAU / d) * (R - .35), Math.sin(g + i * TAU / d) * (R - .35), .1, 1.4) }
+    if (d > 0) p.opens.o.push([b.r(-1, 1), .3 + d * .1])
+  } },
+  sinkers: { name: 'The sinking stones', make(b) { start(b, b.r(1.6, 2)); sinkers(b); if (b.d > 1 && b.maybe(.6)) { b.arc(b.r(1, 1.3), b.side(60) * b.r(50, 80)); sinkers(b, 2) } b.green() } },
+  pistons: { name: 'The pistons', make(b) {
+    const { d } = b, n = 3 + (d > 0) + (d > 2), W = b.w + .6, k = 4 + (W > 2.1), f = b.r(0, TAU), way = b.r(-1.2, 1.2); start(b); const p = b.line(n * .58 + .5, { w: W })
+    // They come up in waves.
+    for (let i = 0; i < n; i++) for (let j = 0; j < k - i % 2; j++) b.mover(p, .5 + i * .58, (j + .5 - (k - i % 2) / 2) * W / k, { kind: 'pop', y: 0, r: .08 + d * .006, len: .02, far: 0, w: 1.1 + d * .15, f: f + i * 1.3 + j * way }, 1)
+    b.green()
+  } },
+  gears: { name: 'The gears', make(b) {
+    const { d } = b, v = b.pick([-1, 1]) * b.r(1.1, 1.4 + d * .2); start(b); let q = b.maybe(.5) ? 1 : -1
+    b.line(.35, { w: Math.min(b.w, 1) })
+    for (let i = 0; i < 2 + (d > 1); i++, q = -q) { const p = b.disc(b.r(.95, 1.15)); b.table(p, 0, 0, p.R - .16, i % 2 ? -v : v); if (d > 1) for (let j = 0; j < 3; j++) b.post(p, Math.cos(j / 3 * TAU + 1) * p.R * .55, Math.sin(j / 3 * TAU + 1) * p.R * .55, .06); b.leave(p, q * b.r(.3, .9), Math.min(b.w, 1)); b.line(.35, { w: Math.min(b.w, 1) }) }
+    b.green()
+  } },
+  lift: { name: 'The lift', make(b) {
+    const { d } = b; start(b, b.r(1.7, 2.1)); elevator(b, b.r(.6, .85)); const y = b.at.y
+    if (d > 1) { const from = { ...b.at }; b.arc(b.r(1, 1.3), b.side(80) * b.r(60, 90), { bare: true, thin: true, w: [1, .9, .75, .62][d] }); water(b, from, .8) } else b.line(.7)
+    // Down again: over the edge, by the spiral, or not at all.
+    const how = b.pick(['edge', 'edge', 'spiral', 'stay']); if (how === 'spiral') helix(b, b.pick([360, 450])); else if (how === 'edge') { open(b); b.last = null; b.at.y = Math.max(0, y - .6); over(b, 1.4, { w: b.w + .5 }) }
+    b.shift(-Math.min(b.at.y, 0)); b.green()
+  } },
+  deck: { name: 'The ship', make(b) {
+    const { d } = b, X = b.r(1.9, 2.3), W = b.r(.85, 1) + (b.style === 'broad' ? .15 : 0); start(b, b.r(1.1, 1.4)); const from = { ...b.at }; b.line(.55, { w: Math.min(b.w, .95), bare: d > 0, thin: true }); water(b, from, .8)
+    // It lies in the water, and rolls from side to side.
+    const p = b.shape([[-X, -W * .8], [-X * .5, -W], [X * .3, -W * .97], [X * .72, -W * .62], [X, -.1], [X, .1], [X * .72, W * .62], [X * .3, W * .97], [-X * .5, W], [-X, W * .8]], [], { thin: true, move: { tip: .05 + d * .017, w: .85 + d * .1, f: b.r(0, TAU) } })
+    b.cup(p, p.mid + X * b.r(.55, .7), 0); b.hole.deco.push({ kind: 'hull', p: b.hole.patches.indexOf(p) })
+    b.post(p, p.mid - X * .15, 0, .09); b.hole.deco.push({ kind: 'rig', p: b.hole.patches.indexOf(p), s: p.mid - X * .15, t: 0 })
+    b.strew(p, 1 + d, .75, (s, t) => { if (b.maybe(.55)) b.block(p, s, t, b.r(.2, .32), b.r(.2, .32), .2, 'crate'); else if (d && b.maybe(.5)) b.drop(p, s, t, .15); else b.post(p, s, t, .09) }, .3)
+    if (d > 1) b.mover(p, p.mid + X * .22, 0, { kind: 'swing', y: 1.05, r: .13, len: .9, far: .8, w: 2 })
+    if (d > 1) for (const e of [-1, 1]) if (d > 2 || e > 0) b.hatch(p, { s: p.mid - X * .05, t: e * W * .985 }, .9 + d * .1)
+  } },
+  raft: { name: 'The ferry', make(b) { start(b, b.r(1.6, 2.1)); shuttle(b); if (b.d) { if (b.maybe(.6)) b.arc(b.r(1, 1.3), b.side(70) * b.r(40, 80)); shuttle(b) } b.green() } },
+  pier: { name: 'Three bridges', make(b) {
+    const { d } = b, L = b.r(3.7, 4.3), G = b.r(.8, 1.15), w = Math.min(b.w, 1.15), A = b.line(L, { w, flat: true }), at = [.85, L * .52, L - .5], wide = [[.42, .6, .85], [.34, .5, .75], [.28, .42, .66], [.24, .36, .6]][d], q = b.maybe(.5) ? 1 : -1; b.tee(A)
+    // The first one is the shortest way and the narrowest one, the last one is wide.
+    const m = A.world(L / 2, q * b.m * (w / 2 + G / 2)); b.pool(m[0], m[1], A.a, L, G + .2)
+    const [x, z] = A.world(0, q * b.m * (w + G)), B = b.add({ kind: 'line', x, z, a: A.a, L, w, keys: [[0, 0], [L, 0]] })
+    at.forEach((s, i) => { const v = wide[i]; b.branch(A, s, q, v); const p = b.off(G, { bare: true, thin: true }); p.opens[1].push(all); B.opens[q * b.m > 0 ? 'r' : 'l'].push([s - v / 2, s + v / 2]); if (i === 1 && d) { p.timed = { w: .95 + d * .14, f: b.r(0, TAU) } } })
+    b.last = B; b.cup(B, b.r(.42, .6), b.r(-.15, .15)); if (d) b.dress(B, 1.4, L - .9, 1, ['mill', 'pit', 'swing', 'boost', 'wind']); if (d > 1) b.dress(A, 1.3, L * .45, .8, ['mill', 'pit', 'swing', 'boost', 'wind'])
+    if (d > 0) b.open(B, q, L * .3, L * .7)
+  } },
+  barrels: { name: 'The barrels', make(b) {
+    const { d } = b, n = 3 + (d > 1), W = b.w + .55, L = n * .8 + .7, H = L * b.r(.08, .13); start(b, b.r(1.5, 1.9)); const p = b.line(L, { w: W, keys: [[0, 0], [.2, 0], [L - .3, H], [L, H]] }), f = b.r(0, 3)
+    for (let i = 0; i < n; i++) b.mover(p, .65 + i * .8, 0, { kind: 'slide', y: .09, r: .085, len: W * [.13, .15, .17, .19][d], far: W * [.34, .33, .31, .29][d], w: (1.2 + d * .14) * (i % 2 ? 1 : -1), f: (f + i * .8) % 3.1 }, 1)
+    b.green()
+  } },
+  gatehouse: { name: 'The keep', make(b) {
+    const { d } = b; start(b, b.r(1.6, 2)); const from = { ...b.at }, w = Math.min(b.w, [1.1, .95, .8, .7][d]), p = b.line(1.15, { w, bare: true, thin: true }); if (d) p.timed = { w: .9 + d * .13, f: b.r(0, TAU) }; water(b, from, 1.8)
+    const R = b.r(1.4, 1.55), q = b.shape(box(R, R)), k = b.r(.6, .7), o = clamp(b.level.gate * 1.3, .3, .6), side = d ? b.pick([1, -1, 1, -1, 2]) : b.pick([0, 1, -1])
+    // A small house within the walls, with a door that is seldom in front.
+    for (let i = 0; i < 4; i++) { const g = i * Math.PI / 2, c = Math.round(Math.cos(g)), n = Math.round(Math.sin(g)), at = v => [q.mid + c * k - n * v, n * k + c * v], gap = i === (2 + side + 4) % 4 || !d && i === 2; if (gap) { b.bar(q, ...at(-k), ...at(-o / 2), .22); b.bar(q, ...at(o / 2), ...at(k), .22) } else b.bar(q, ...at(-k), ...at(k), .22) }
+    b.cup(q, q.mid, 0); if (d) b.strew(q, 1 + d, .6, (s, t) => { if (Math.max(Math.abs(s - q.mid), Math.abs(t)) > k + .2) b.post(q, s, t, .09) }, .22)
+    for (const u of [-1, 1]) for (const v of [-1, 1]) b.hole.deco.push({ kind: 'turret', p: b.hole.patches.indexOf(q), s: q.mid + u * (R + .1), t: v * (R + .1) })
+  } },
+  chess: { name: 'The chessboard', make(b) {
+    const { d } = b, n = 6, c = b.r(.44, .5), R = n * c / 2; start(b); const p = b.shape(box(R, R)); b.far(p, .3, .6); b.hole.deco.push({ kind: 'board', p: b.hole.patches.indexOf(p), n, c })
+    const l = {}; p.local(b.hole.cup.x, b.hole.cup.z, l); const at = i => (i + .5 - n / 2) * c
+    for (let i = 1; i < n; i++) for (let j = 0; j < n; j++) { const s = p.mid + at(i), t = at(j); if (b.maybe(.17 + d * .035) && Math.hypot(s - l.s, t - l.t) > .34) { b.post(p, s, t, .1); b.hole.deco.push({ kind: 'piece', p: b.hole.patches.indexOf(p), s, t, dark: (i + j) % 2 > 0, how: b.rnd() * 3 | 0 }) } }
+    // Some of them take their turn all the time.
+    for (let i = 0; i < d; i++) b.mover(p, p.mid + at(1 + (i * 2 + 1) % (n - 1)) + c / 2, 0, { kind: 'walk', y: .1, r: .09, len: 0, far: R - .16, flat: 0, w: 1.1 + d * .1 })
+  } },
+  wells: { name: 'Black holes', make(b) {
+    const { d } = b; start(b); const p = b.shape(outline(b, b.r(1.8, 2.1))); b.far(p, .36, 1 - d * .28)
+    b.strew(p, 1 + (d > 0) + (d > 1) + (d > 2) + b.x, .98, (s, t, i) => i % 3 === 2 ? b.zone(p, 'well', s, t, .5, .5, { v: -3 }) : hole(b, p, s, t), .42); b.strew(p, d, .5, (s, t) => b.post(p, s, t, .06))
+  } },
+  portals: { name: 'The portals', make(b) {
+    const { d } = b; b.shift(.8); b.at.y = .8; start(b); const p = b.shape(outline(b, b.r(1.35, 1.55), 'hex')), a = p.a, far = b.r(3.6, 4.4)
+    b.at = { x: p.x + Math.cos(a) * far, z: p.z + Math.sin(a) * far, a, y: 0 }; b.last = null; const q = b.shape(outline(b, b.r(1.5, 1.75)), [], { enter: .5, apart: true }), g = b.r(-.5, .5), s = q.mid + Math.cos(g) * .5, t = Math.sin(g) * .8; b.cup(q, s, t)
+    // Three of them. The smallest one leads right to the cup.
+    const to = (u, v, e, way, r, color, sp = 1.5) => { const [x, z] = q.world(u, v); b.gate(p, e[0], e[1], 'portal', [x, q.h(u, v) + BALL, z], q.a + way, { r, v: sp, color }); b.hole.deco.push({ kind: 'portal', x, z, y: 0, a: q.a + way, color }) }
+    to(s - .75, t, [p.mid + b.r(.5, .7), 0], 0, b.level.cup * [1.15, 1.05, .98, .95][d], '#ff5c5c', 1.75)
+    const e = b.r(.62, .75); to(q.mid - .9, .55, [p.mid + .15, e], b.r(-.5, .3), .19, '#38a0ff'); to(q.mid - .9, -.55, [p.mid + .15, -e], b.r(-.3, .5), .19, '#38a0ff')
+    if (d) p.bumps.push({ s: p.mid + .55, t: 0, rs: .42, rt: .42, h: .03 + d * .02, p: .5 }); for (const o of b.hole.pipes.slice(-3)) o.y = p.h(...Object.values(p.local(o.x, o.z, {}))); if (d > 1) b.strew(q, d, .55, (u, v) => b.post(q, u, v, .06)); if (d > 1) for (const v of [-1, 1]) b.post(p, p.mid + .1, v * .22, .06)
+  } },
+  moons: { name: 'The moons', make(b) {
+    const { d } = b, n = 1 + (d > 0) + (d > 2); start(b, b.r(1.4, 1.8)); let q = b.maybe(.5) ? 1 : -1
+    // Small as they are, one flies far there.
+    for (let i = 0; i < n; i++, q = -q) {
+      const { y } = b.at, r = b.line(.8, { to: y + b.r(.12, .17), how: 'k', w: Math.min(1, b.w) }); r.opens[1].push(all); const gap = b.r(.55, .75) + d * .07, { x, z, a } = b.at; b.pool(x + Math.cos(a) * gap / 2, z + Math.sin(a) * gap / 2, a, gap, 1.3)
+      const g = q * b.r(.2, .75); go(b, gap); b.at.y = y - b.r(0, .1); b.last = null; const Y = b.at.y, R = b.r(.95, 1.15), p = b.shape(round(() => R, 40), i < n - 1 ? [[g, Math.min(1, b.w)]] : [], { enter: 1.2, apart: 'open', high: d > 1 && b.maybe(.5) ? -.012 : undefined })
+      b.hole.hops.push({ a: [x, y + .14, z], b: [x + Math.cos(a) * (gap + .3), Y, z + Math.sin(a) * (gap + .3)] }); b.zone(p, 'rough', p.mid - .1, 0, .5, .45)
+      if (i < n - 1) b.door(p); else b.cup(p, p.mid + R * .5, b.r(-.3, .3))
+    }
+  } }
+}

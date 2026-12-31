@@ -8,7 +8,7 @@ import { KINDS, PLACES, SPOTS, LEVELS, LONGS } from './holes.js'
 import { LENGTHS, TOUR, MIXED, plan, make, one, fresh, swap, holes, codeOf, courseOf, anySeed } from './courses.js'
 import { Records, MEDALS, medal } from './records.js'
 import { map } from './map.js'
-import { LOOKS, COLORS } from './looks.js'
+import { lookOf, COLORS } from './looks.js'
 import { Ball, meet, loose } from './physics.js'
 import { Mind, Flow } from './bot.js'
 import { BALL, STEP, LIMIT, clamp, speedOf, turn } from './shared.js'
@@ -24,7 +24,7 @@ const LINES = [{ name: 'Long', far: 6.5, hits: 3 }, { name: 'Medium', far: 3.5, 
 const BOTS = [{ name: 'Weak', a: .075, p: .16 }, { name: 'Fair', a: .05, p: .11 }, { name: 'Good', a: .032, p: .075 }, { name: 'Strong', a: .018, p: .042 }]
 
 // What the page with settings has. Vibration only for who wants it.
-const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, keep: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, names: true, line: 1, foe: 1 }
+const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, keep: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, air: 1, rain: true, snow: true, motes: true, dusk: true, names: true, line: 1, foe: 1 }
 const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 1, bots: 0, turns: 'one', hit: false, limit: 'normal', out: 1, shot: 0, back: 0, score: 'strokes', who: [], paint: [], best: {}, aces: 0, told: 0 }
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
@@ -42,8 +42,8 @@ set.people = clamp(set.people | 0, 0, 6); set.bots = clamp(set.bots | 0, 0, 3)
 // The first version of records with levels: older ones were for other holes.
 for (const k of Object.keys(set.best)) if (!k.startsWith('v4 ')) delete set.best[k]
 let records = new Records()
-try { records = new Records(JSON.parse(localStorage.minigolfHoles || 'null')) } catch { }
-const keepRecords = () => { try { localStorage.minigolfHoles = JSON.stringify(records) } catch { } }
+try { records = new Records(JSON.parse(localStorage.minigolfHoles2 || 'null')) } catch { }
+const keepRecords = () => { try { localStorage.minigolfHoles2 = JSON.stringify(records) } catch { } }
 const save = () => { try { localStorage.minigolf = JSON.stringify(set) } catch { } }
 
 // The rules one can choose, apart from the course.
@@ -67,7 +67,7 @@ const called = i => (set.who[i] || '').trim() || (set.people > 1 ? `Player ${i +
 
 const view = new View($('screen'))
 // Makes the settings count.
-const apply = () => { Object.assign(sound, { on: set.sound, level: set.loud, effects: set.effects, around: set.around }); view.quality(set.sharp, set.shadows)
+const apply = () => { Object.assign(sound, { on: set.sound, level: set.loud, effects: set.effects, around: set.around }); view.quality(set.sharp, set.shadows); view.dusk = set.dusk; view.weather({ air: set.air, rain: set.rain, snow: set.snow, motes: set.motes })
   view.mark = set.mark; view.ring = set.ring; view.fat = set.fat; view.dots.material.color.set(set.ink); document.body.classList.toggle('big', set.big) }
 apply()
 // stage: menu, fly, play, card. What stops the clock is a sheet.
@@ -242,17 +242,18 @@ function strike(s, a = s.aim, p = s.power) {
 }
 const rumble = (s, strong, ms) => { const c = of(s); if (set.vibrate && c && !s.bot) shake(strong, ms, c.input.kind, c.input.own.pads()) }
 function heard(s, what, v, more) {
-  const loud = clamp(v / 5, .08, 1), look = LOOKS[hole.place], b = s.ball
+  const loud = clamp(v / 5, .08, 1), look = lookOf(hole, !set.dusk), b = s.ball
   if (what === 'kick') view.kicked(b.x, b.z)
   if (what === 'wall' || what === 'kick' || what === 'knock') { play(what, loud); if (v > 1.2) rumble(s, Math.min(.6, v * .08), 45) }
   else if (what === 'rail' || what === 'drop' || what === 'spring') { play(what); rumble(s, .35, 70); if (what === 'spring') view.burst(b.x, b.y, b.z, ['#ff8fc7', '#fff'], 10, 1.2) }
+  else if (what === 'boom') { view.shot(more.path.at(-1)[0], more.path.at(-1)[2]); view.burst(...more.path.at(-1), ['#fff', '#ffd23f', '#8d8a84'], 26, 2); play('kick', 1); rumble(s, .6, 110) }
   else if (what === 'out') play(more ? look.glow ? 'burn' : look.deep ? 'lost' : 'splash' : 'lost')
   else play(what, what === 'rim' || what === 'land' ? loud : 1)
 }
 const cheer = n => view.burst(hole.cup.x, hole.cup.y + .05, hole.cup.z, ['#ffd23f', '#ff5d52', '#4fb2ff', '#5fdc7d', '#fff'], n === 1 ? 150 : n < hole.par ? 60 : 16, n === 1 ? 3.6 : 2.6)
 // A ball has come to its end.
 function ended(s) {
-  const look = LOOKS[hole.place], b = s.ball, how = b.state, i = s.i
+  const look = lookOf(hole, !set.dusk), b = s.ball, how = b.state, i = s.i
   if (how === 'out' && b.over() && !look.deep) view.burst(b.x, Math.max(hole.low + .12, b.y), b.z, look.glow ? ['#ffd23f', '#ff6a1c', '#ff9a3c'] : [look.water, '#dff3ff', '#fff'], 34, 2.4)
   if (s.pushed && s.mode !== 'roll') return pushed(s, how)
   s.pushed = null
@@ -595,7 +596,9 @@ function tries() {
   page = 'tries'
   draw(el('h2', {}, 'Practice'),
     pick('Hole length', [...LONGS.map((l, i) => [i, l.name]), [MIXED, 'Mixed']], set.long, long => { set.long = long; save(); tries() }),
-    el('div', { className: 'kinds' }, ...Object.entries(KINDS).map(([k, { name }]) => button(name, () => practise(k)))), button('Back', home, true))
+    // Each place has holes of its own.
+    pick('Place', [...SPOTS.map(p => [p, PLACES[p].name]), [TOUR, 'All']], set.place, place => { set.place = place; save(); tries() }),
+    el('div', { className: 'kinds' }, ...Object.entries(KINDS).filter(([k]) => set.place === TOUR || PLACES[set.place].kinds[k]).map(([k, { name }]) => button(name, () => practise(k)))), button('Back', home, true))
 }
 const HOW = [
   ['Fingers or mouse', [['Drag anywhere', 'Aim'], ['Pull back from the ball, let go', 'Strike. Further back is harder'], ['Pinch or wheel', 'Closer or further away'], ['Hold while it rolls', 'Faster'], ['Free camera', 'Drag to look, two fingers or the wheel to move']]],
@@ -624,6 +627,8 @@ function settings(back) {
     part('Vibration', yes('Vibration (phone and controller)', 'vibrate', () => rumble(.6, 120))),
     part('Controls', slide('Aiming speed', 'sens', .3, 2.2, .1), yes('Up and down the other way round', 'flip'), yes('Controller: strike with the right stick', 'swing'), slide('Controller: dead zone', 'dead', .04, .35, .01)),
     part('Picture', sharp, yes('Shadows', 'shadows'), yes('Trail behind the ball', 'trail'), canWide ? line('The whole screen', wideButton()) : null),
+    // Nothing of this changes how a ball rolls.
+    part('Weather and light', pick('In the air', [[0, 'Nothing'], [.4, 'A little'], [1, 'Normal'], [2, 'A lot']], set.air, v => { set.air = v; again() }), ...(set.air ? [yes('Falling snow', 'snow'), yes('Rain', 'rain'), yes('Petals, dust, sparks and the like', 'motes')] : []), yes('Holes at night and at dusk', 'dusk', () => { if (hole) { view.hole(hole); view.players(seats.map(s => s.player.ink)) } })),
     part('Camera', slide('Distance', 'far', .6, 1.8, .1, () => { for (const c of screens) c.eye.zoom = set.far }), yes('Controller: swings back when the right stick is let go', 'spring'), set.spring ? null : yes('Controller: keeps its angle and height for the next stroke', 'keep'), yes('Turns with the rolling ball', 'follow'), yes('Fly over each hole first', 'fly')),
     part('Easier to see', yes('Mark over the cup', 'mark'), yes('Thick line around the balls', 'ring'), yes('Names over other balls', 'tags'), yes('Large text and buttons', 'big'), yes('Thick aiming line', 'fat'), pick('Colour of the aiming line', [['#ffffff', 'White'], ['#ffe600', 'Yellow'], ['#00e5ff', 'Light blue'], ['#ff4fa3', 'Pink'], ['#000000', 'Black']], set.ink, v => { set.ink = v; again() })),
     part('Game', pick('Speed of the game', [[.5, 'Half'], [.75, 'Slower'], [1, 'Normal']], set.pace, v => { set.pace = v; again() }), pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, v => { set.line = v; stale(); again() }), pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, v => { set.foe = v; again() }), yes('Show results over the cup', 'names'), ...(round ? [] : [line('Play a course by its code', el('div', { className: 'acts' }, code, button('Play', go))), says])),
@@ -654,8 +659,8 @@ const foot = () => el('footer', {}, el('a', { href: '../' }, 'Front page'), canW
 
 // Behind the menu one flies around some hole of the place.
 function showcase() {
-  const p = set.place === TOUR ? SPOTS[Math.random() * 4 | 0] : set.place, l = plan({ place: p, level: 1, count: 9, long: set.long, seed: anySeed() })
-  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel', 'islands', 'switchback', 'coaster', 'pond', 'crossing', 'maze', 'plateau'].includes(h.kind)) || l[0]); demo = 0
+  const p = set.place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : set.place, l = plan({ place: p, level: 1, count: 9, long: set.long, seed: anySeed() })
+  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel', 'islands', 'switchback', 'coaster', 'pond', 'crossing', 'maze', 'plateau', 'meadow', 'cart', 'helix', 'rooms', 'deck', 'cascade', 'rink', 'bob', 'crater', 'wells', 'moons', 'gatehouse', 'chess', 'pier', 'ring', 'floes', 'slalom'].includes(h.kind)) || l[0]); demo = 0
   view.line([])
 }
 
@@ -673,7 +678,7 @@ keep(() => !!round && !sheet)
 const ghost = new Ball({ near() { } }, 0, 0, 0)
 function preview(s) {
   const l = LINES[set.line], pts = [], a = s.aim + (s.pulled?.a || 0), b = s.ball
-  ghost.hole = hole; ghost.still = true; ghost.put(b.x, b.y, b.z).strike(a, speedOf(Math.max(s.power, .01)))
+  hole.at(clock); ghost.hole = hole; ghost.still = true; ghost.put(b.x, b.y, b.z).strike(a, speedOf(Math.max(s.power, .01)))
   let far = 0, last = 0, hits = 0, x = b.x, z = b.z
   for (let i = 0; i < 2400 && ghost.state === 'rolls' && far < l.far && hits <= l.hits; i++) {
     ghost.step(0, w => { if (w === 'wall' || w === 'kick') hits++ })
@@ -699,12 +704,15 @@ function tick(dt, now) {
   if (!hole) return
   const quick = seats.filter(s => s.rolls && s.ball.on).sort((a, b) => b.ball.speed - a.ball.speed)[0]
   rolling(quick && !sheet ? quick.ball.speed : 0, quick?.ball.ground)
-  seats.forEach((s, i) => { if (s.ball) view.put(i, s.ball.x, s.ball.y, s.ball.z) })
+  seats.forEach((s, i) => { if (s.ball) view.put(i, s.ball.x, s.rolls ? s.ball.y : lies(s.ball), s.ball.z) })
   const panes = seen().map(c => ({ at: c.eye, ball: round && !(c.watch || c.seat).above ? (c.watch || c.seat).ball : null, seen: seats.map(s => shows(s, c)) }))
   view.frame(now / 1000, clock, dt, panes)
   seen().forEach((c, k) => { names(c, panes[k].seen); rise(c, dt); if (round) guide(c) })
   view.pace(dt, set.sharp === 'auto')
 }
+// How high a ball lies that does not roll: what is below it may lean from side to side.
+function lies(b) { if (!hole.moves?.length || b.state === 'in' || b.state === 'out') return b.y; hole.at(clock); return hole.floor(b.x, b.z, b.y - BALL, UNDER, .3) && UNDER.p.move ? UNDER.y + BALL : b.y }
+const UNDER = {}
 // Which balls one sees. Two in the same place would only flicker.
 function shows(s, c) {
   const me = c.watch || c.seat

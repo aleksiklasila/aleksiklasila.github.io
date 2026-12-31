@@ -4,9 +4,9 @@
 import { BALL, len, STEP, FAST, clamp } from './shared.js'
 import { parts, reach, period, on } from './field.js'
 
-const G = 9.81
+export const G = 9.81
 // How much each ground slows a ball down, in units per second, each second.
-export const DRAG = { turf: 1.05, sand: 6.5, rough: 3, ice: .16, boost: .4 }
+export const DRAG = { turf: 1.05, sand: 6.5, rough: 3, ice: .16, slick: .42, boost: .4 }
 const PART = [], ON = {}
 
 export class Ball {
@@ -36,7 +36,12 @@ export class Ball {
     this.time += dt
     if (this.pipe) return this.travel(says)
     hole.time = this.still ? NaN : t
-    this.vy -= G * dt
+    if (!this.still) {
+      hole.at(t)
+      // What it lay on may have moved in the meantime.
+      if (this.time === dt && hole.moves.length && hole.floor(this.x, this.z, this.y - BALL, f, .3) && f.p.move && Math.abs(this.y - BALL - f.y) < .3) this.y = f.y + BALL
+    }
+    this.vy -= (hole.g || G) * dt
     const all = len(this.vx, this.vy, this.vz)
     if (all > 11) { this.vx *= 11 / all; this.vy *= 11 / all; this.vz *= 11 / all }
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt
@@ -78,7 +83,9 @@ export class Ball {
     this.on = false
     if (!gap && hole.floor(this.x, this.z, feet, f)) {
       if (feet <= f.y + .004) {
-        const k = 1 / Math.sqrt(1 + f.gx * f.gx + f.gz * f.gz), nx = -f.gx * k, ny = k, nz = -f.gz * k, v = this.vx * nx + this.vy * ny + this.vz * nz
+        const k = 1 / Math.sqrt(1 + f.gx * f.gx + f.gz * f.gz), nx = -f.gx * k, ny = k, nz = -f.gz * k, m = f.p.move ? f.p : null
+        // Against a floor that moves, only what is faster than it counts.
+        const mv = m ? m.vx * nx + (m.vy + m.vt * f.t + m.vn * (m.kind === 'disc' ? f.s : f.s - m.L / 2)) * ny + m.vz * nz : 0, v = this.vx * nx + this.vy * ny + this.vz * nz - mv
         if (feet < f.y) this.y = f.y + BALL
         if (v < 0) {
           const j = -v * (v < -.9 ? 1.32 : 1)
@@ -96,7 +103,9 @@ export class Ball {
       if (this.rest > .25) this.end('still')
     } else if (this.on) {
       this.air = 0
-      const z = hole.zone(f.p, f.s, f.t), g = this.ground = z?.type || 'turf'
+      const z = hole.zone(f.p, f.s, f.t), g = this.ground = z?.type || 'turf', on = f.p.move && (f.p.vx || f.p.vz || f.p.move.x || f.p.move.y || f.p.move.z) ? f.p : null
+      // On something that goes somewhere all is as seen from there.
+      if (on) { this.vx -= on.vx; this.vy -= on.vy; this.vz -= on.vz }
       if (g === 'boost') {
         const a = f.p.way(f.s) + (z.a || 0), v = this.vx * Math.cos(a) + this.vz * Math.sin(a)
         if (v < 6) { this.vx += Math.cos(a) * 16 * dt; this.vz += Math.sin(a) * 16 * dt }
@@ -109,6 +118,11 @@ export class Ball {
         const a = f.p.way(f.s) + z.a, ex = Math.cos(a) * z.v - this.vx, ez = Math.sin(a) * z.v - this.vz, e = len(ex, ez), k = Math.min(1, 6 * dt / (e || 1))
         this.vx += ex * k; this.vz += ez * k
       }
+      // Pulls the ball to its middle, or pushes it away.
+      else if (g === 'well') {
+        const s = z.s - f.s, t = z.t - f.t, d = len(s, t) || 1e-6, a = f.p.way(f.s), c = Math.cos(a), n = Math.sin(a), k = z.v * dt * Math.min(1, d / .12) / d
+        this.vx += (s * c - t * n) * k; this.vz += (s * n + t * c) * k
+      }
       // A turntable takes it around, and slowly outwards.
       else if (g === 'table') {
         const s = f.s - z.s, t = f.t - z.t, d = len(s, t) || 1e-6, a = f.p.way(f.s), c = Math.cos(a), n = Math.sin(a), u = -t * z.v + s / d * .4, w = s * z.v + t / d * .4
@@ -116,9 +130,11 @@ export class Ball {
         this.vx += ex * k; this.vz += ez * k
       }
       this.pushed = g === 'boost'
-      if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
+      if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); this.vx = Math.cos(a) * z.on; this.vz = Math.sin(a) * z.on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
       const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
       if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
+      // Nobody plays on from there: sooner or later it gets off.
+      if (on) { this.vx += on.vx; this.vy += on.vy; this.vz += on.vz; this.rest = 0 }
       // It lies still, unless something comes by that would sweep it away.
       if (this.rest > .12) {
         let wait = 0
@@ -129,7 +145,7 @@ export class Ball {
     } else { this.rest = 0; this.air += dt }
     if (this.y - BALL < hole.low || this.air > .05 && this.sunk()) { says?.('out', this.speed, this.over()); this.end('out') }
     // Nothing rolls for ever.
-    if (this.time > 28 && this.on) this.end('still')
+    if (this.time > 28 && this.on) this.end(f.p?.move && this.rest === 0 && (f.p.move.x || f.p.move.y || f.p.move.z) ? 'out' : 'still')
     if (this.time > 40) this.end('out')
   }
   end(s) { this.state = s; this.vx = this.vy = this.vz = 0 }
@@ -137,7 +153,7 @@ export class Ball {
   sunk() { for (const p of this.hole.pools) if (p.inner && this.y < p.y && this.y > p.y - .3 && this.in(p, 0)) return true; return false }
   in(p, m) { const dx = this.x - p.x, dz = this.z - p.z, c = Math.cos(p.a), n = Math.sin(p.a); return Math.abs(dx * c + dz * n) < p.l / 2 + m && Math.abs(-dx * n + dz * c) < p.w / 2 + m }
   // Whether there is water where it went out.
-  over() { return this.hole.pools.some(p => this.in(p, .1)) }
+  over() { return this.hole.sea || this.hole.pools.some(p => this.in(p, .1)) }
 
   // 0: not there, 1: over the hole in the floor, 2: in.
   cups(c, says) {
@@ -150,7 +166,7 @@ export class Ball {
     }
     if (d > c.r) return 0
     if (this.y < c.y - BALL * .9) {
-      if (c === this.hole.cup) { this.end('in'); says?.('in', 1) } else { this.pipe = { p: c, s: 0, v: Math.max(.8, this.speed) }; says?.('pipe', 1) }
+      if (c === this.hole.cup) { this.end('in'); says?.('in', 1) } else { this.pipe = { p: c, s: 0, v: Math.max(.8, this.speed), in: this.speed }; says?.('pipe', 1) }
       return 2
     }
     return 1
@@ -182,7 +198,7 @@ export class Ball {
       const hard = v < -.9 && this.rides !== k, j = -v * (hard ? 1.3 : 1)
       this.vx += nx * j; this.vy += ny * j; this.vz += nz * j
       // Along a curve it is only turned, which takes no speed away.
-      if (this.rides === k) { const s = this.speed, u = Math.min(0, v + G * STEP * ny); if (s > .05) { const f = Math.sqrt(1 + u * u / (s * s)); this.vx *= f; this.vy *= f; this.vz *= f } }
+      if (this.rides === k) { const s = this.speed, u = Math.min(0, v + (this.hole.g || G) * STEP * ny); if (s > .05) { const f = Math.sqrt(1 + u * u / (s * s)); this.vx *= f; this.vy *= f; this.vz *= f } }
       else if (hard) says?.('land', -v)
     }
     return true
@@ -194,14 +210,18 @@ export class Ball {
     let i = 1
     while (i < l.length - 1 && p.at[i] < this.pipe.s) i++
     const d = p.at[i] - p.at[i - 1], a = l[i - 1], b = l[i], o = this.pipe
-    o.v = Math.max(.8, o.v + (-G * (b[1] - a[1]) / d - .6 * o.v * o.v) * STEP)
+    // Some take it along at their own speed: a lift, a cannon, a gate to elsewhere.
+    o.v = p.how ? p.rush : Math.max(.8, o.v + (-G * (b[1] - a[1]) / d - .6 * o.v * o.v) * STEP)
     o.s += o.v * STEP
     const k = clamp((o.s - p.at[i - 1]) / d, 0, 1)
     this.x = a[0] + (b[0] - a[0]) * k; this.y = a[1] + (b[1] - a[1]) * k; this.z = a[2] + (b[2] - a[2]) * k
     if (o.s < p.at.at(-1)) return
     this.pipe = null
-    this.vx = Math.cos(p.out) * o.v; this.vy = 0; this.vz = Math.sin(p.out) * o.v
-    says?.('pop', 1)
+    // A cannon shoots a little further the harder one hit the ball.
+    const v = p.how === 'cannon' ? p.v * clamp(.88 + o.in * .08, .92, 1.12) : p.how ? p.v : o.v
+    this.vx = Math.cos(p.out) * v; this.vy = p.up || 0; this.vz = Math.sin(p.out) * v
+    this.time = Math.min(this.time, 20)
+    says?.(p.how === 'cannon' ? 'boom' : 'pop', 1, p)
   }
 }
 

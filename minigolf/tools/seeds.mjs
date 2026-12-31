@@ -8,18 +8,19 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { SPOTS, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
+import { SPOTS, PLACES, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
 import { judge } from '../bot.js'
 
 // Holes of each kind, for each way to make them. More rough ones, as even of
 // those many turn out to be easy.
-const MANY = [1, 1, 2, 2, 2, 3]
+const MANY = [1, 1, 1, 1, 2, 2]
 // How hard the holes of each level are, from and to. It is the same for all
 // lengths, but for what the way alone costs on a longer one (WAY). There is a gap
 // between the levels, so that one feels the next one.
-const BANDS = [[0, 3.1], [3.4, 5.9], [6.6, 10.4], [11.2, 15.6], [17, 99]], WAY = [0, .5, 1.2, 2.5]
+const BANDS = [[0, 3.1], [3.4, 5.9], [6.4, 9.6], [10.2, 13.8], [14.6, 99]], WAY = [0, .5, 1.2, 2.5]
 // No more than so many holes for each place, level and length, and of each kind.
-const MOST = 64, SAME = 4
+// NARROW: the part of them that may be hard by being narrow, there are better ways.
+const MOST = 64, SAME = 4, NARROW = .12
 
 if (isMainThread) {
   const k = +process.argv[2] || 1, began = Date.now(), file = process.argv[3], all = file && existsSync(file) ? JSON.parse(readFileSync(file)) : {}
@@ -35,21 +36,21 @@ if (isMainThread) {
   const GOOD = Object.fromEntries(SPOTS.map(p => [p, LEVELS.map((_, level) => LONGS.map((_, long) => {
     const [from, to] = BANDS[level], had = {}, fit = all[p + long].map(h => ({ ...h, hard: Math.max(0, h.hard - WAY[long]) })).filter(h => h.hard >= from && h.hard <= to).sort((a, b) => a.hard - b.hard || a.seed - b.seed)
     // Of each kind some from its whole range, and then as many as there is room for.
-    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]), some = even([...kinds.values()].flatMap(l => even(l, SAME)).sort((a, b) => a.hard - b.hard || a.seed - b.seed), MOST)
+    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]), sort = l => l.sort((a, b) => a.hard - b.hard || a.seed - b.seed), most = [...kinds.values()].flatMap(l => even(l, SAME)), wide = most.filter(h => h.style !== 'narrow'), some = sort([...even(sort(wide), MOST), ...even(sort(most.filter(h => h.style === 'narrow')), Math.round(Math.min(wide.length, MOST) * NARROW))])
     console.log(p, LONGS[long].name, LEVELS[level].name, some.length, 'holes of', fit.length, new Set(some.map(h => h.kind)).size, 'kinds, hard', some[0]?.hard.toFixed(1), 'to', some.at(-1)?.hard.toFixed(1))
     return some.map(h => h.tier + Math.min(1295, Math.round(h.hard * 20)).toString(36).padStart(2, '0') + h.par + h.seed.toString(36)).join(' ')
   }))]))
   writeFileSync(new URL('../good.js', import.meta.url), `// Made by tools/seeds.mjs: holes that were played and found good, by place, level\n// and length, each time the easiest first. For how to read them see courses.js.\nexport const GOOD = ${JSON.stringify(GOOD, null, 1)}\n`)
 } else parentPort.on('message', ({ place, tier, long, N }) => {
-  const kinds = Object.keys(KINDS), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, good = [], no = {}
+  const kinds = Object.keys(PLACES[place].kinds).filter(k => tier >= (KINDS[k].from || 0)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, good = [], no = {}
   let tried = 0
-  for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < 8 * N); seed++) {
+  for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < 5 * N); seed++) {
     const k = kindOf(place, tier, seed)
-    if (have[k] >= N || tries[k] >= 8 * N) continue
+    if (have[k] >= N || tries[k] >= 5 * N) continue
     const hole = build(place, tier, seed, long), why = clash(hole) || judge(hole)
     tried++
     if (typeof why === 'string' || why.bad) { if (typeof why !== 'string') tries[k]++; const w = why.bad || why; no[w] = (no[w] || 0) + 1; continue }
-    have[k]++; good.push({ tier, seed, par: why.par, hard: +why.hard.toFixed(2), kind: k })
+    have[k]++; good.push({ tier, seed, par: why.par, hard: +why.hard.toFixed(2), kind: k, style: hole.style })
   }
   parentPort.postMessage({ place, tier, long, good, says: `${good.length} of ${tried} ${JSON.stringify(no)}` })
 })

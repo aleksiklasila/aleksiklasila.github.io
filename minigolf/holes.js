@@ -5,6 +5,7 @@
 // a surprise is not. Expert has the same things, with less room and less time.
 import { WALL, RAD, TAU, dice, clamp, lerp, BALL } from './shared.js'
 import { Hole, Patch, period, track, reach } from './field.js'
+import { MORE, WAYS, SPICE, outline } from './wild.js'
 
 // What one can choose. Which holes are easy and which are hard is not told by how
 // they are made, but found out by playing them, see tools/seeds.mjs.
@@ -29,11 +30,39 @@ export const TIERS = [
   { w: .88, cup: CUP, gate: .205, things: 3.4, pace: 2, open: .95 }
 ]
 // water: what one falls into. likes: what stands around more often there.
+// kinds: the only ones there are at a place, and how often. Few are at more than
+// two or three places, so that each has holes of its own. g: how strongly things
+// fall, sea: nothing but water around it, air: nothing at all.
+const only = (l, more) => ({ ...Object.fromEntries(l.split(' ').map(k => [k, 1])), ...more })
 export const PLACES = {
-  garden: { name: 'Garden', about: 'Ponds, hedges and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8 }, kinds: { mill: 2, bridge: 1.6, draw: 1.5, moguls: 1.4, islands: 1.5, pond: 1.8 } },
-  canyon: { name: 'Canyon', about: 'Sand traps and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6 }, kinds: { cliff: 2, rail: 1.6, leap: 2, terrace: 1.8, tunnel: 1.5, switchback: 1.7, valley: 1.5, slant: 1.4 } },
-  winter: { name: 'Winter', about: 'Ice that never slows a ball', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4 }, kinds: { cliff: 1.5, loop: 1.4, moguls: 1.6, bowl: 1.6, plinko: 1.5, snake: 1.4, halfpipe: 1.8, coaster: 1.6 } },
-  volcano: { name: 'Volcano', about: 'Lava, boosters and narrow bridges', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6 }, kinds: { belts: 1.8, tower: 1.5, hurdle: 1.4, alley: 1.8, uturn: 1.6, gauntlet: 1.5, pipes: 1.4, crossing: 1.7, cheese: 1.5 } }
+  garden: {
+    name: 'Garden', about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
+    kinds: only('lane dogleg bridge bowl tunnel split kidneys crown overpass uturn bumpers ridge bank needle reef', { mill: 1.6, moguls: 1.4, islands: 1.3, pond: 1.5, meadow: 2.4, shape: 2, parade: 1.6, stones: 1.8, ring: 1.4, rooms: 1.8, springs: 1.3 })
+  },
+  canyon: {
+    name: 'Canyon', about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
+    kinds: only('ridge valley summit loop split plinko dogleg snake tightrope stairway', { leap: 1.6, terrace: 1.3, switchback: 1.3, slant: 1.3, cliff: 1.5, plateau: 1.3, rail: 1.4, coaster: 1.4, cascade: 2.4, dunes: 2.2, cart: 2, ropes: 1.8, shape: 1.5, parade: 1.4, helix: 1.6, cannon: 1.2 })
+  },
+  winter: {
+    name: 'Winter', about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
+    kinds: only('snake plinko crown spine ridge summit bumpers pinball valley tightrope stairway', { loop: 1.3, moguls: 1.4, bowl: 1.4, halfpipe: 1.6, coaster: 1.3, cliff: 1.2, rink: 2.4, slalom: 2.2, jump: 2, floes: 2, bob: 2.2, parade: 1.6, shape: 1.6, dunes: 1 })
+  },
+  volcano: {
+    name: 'Volcano', about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
+    kinds: only('tower alley uturn pipes pinball carousel leap zigzag rail reef needle fortress', { belts: 1.6, hurdle: 1.2, gauntlet: 1.4, crossing: 1.3, cheese: 1.4, crater: 2.4, sinkers: 2.2, pistons: 2, gears: 2, lift: 1.6, cart: 1.4, shape: 1.4, ring: 1.6 })
+  },
+  harbor: {
+    name: 'Harbor', about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
+    kinds: only('islands alley lane hurdle pipes bank zigzag pond spine belts tightrope needle', { draw: 1.4, bridge: 1.3, crossing: 1.3, rail: 1.2, deck: 2.6, raft: 2.2, cannon: 2.2, pier: 2.4, lift: 1.6, barrels: 2, stones: 1.4, helix: 1.4, ring: 1.6, floes: 1.2 })
+  },
+  fort: {
+    name: 'Castle', about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
+    kinds: only('terrace kidneys bridge dogleg summit plateau bank split mill zigzag tunnel stairway', { maze: 1.4, draw: 1.6, tower: 1.5, gauntlet: 1.4, fortress: 1.6, rooms: 2.8, gatehouse: 2.2, lift: 2, chess: 2.2, sinkers: 1.8, cannon: 1.5, ring: 1.4, shape: 1.4, helix: 1.4, parade: 1.4, barrels: 1.2 })
+  },
+  orbit: {
+    name: 'Space', about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: 2.4, springway: 2, wellway: 2.4 },
+    kinds: only('rail carousel pinball islands cheese hurdle belts lightning crown bowl moguls reef fortress tightrope', { loop: 1.4, bumpers: 1.2, leap: 1.3, wells: 2.6, portals: 2.4, moons: 2.2, helix: 1.8, springs: 1.8, ring: 1.6, shape: 1.6, gears: 1.5, cart: 1.6, stones: 1.2 })
+  }
 }
 export const SPOTS = Object.keys(PLACES)
 // How long a hole is: so many sections come before its own idea.
@@ -44,10 +73,29 @@ export const LONGS = [
   { name: 'Huge', about: 'A journey, with par up to 9', parts: 7 }
 ]
 
+// What is hard about a hole. Only one of these is that there is little room, as a
+// narrow lane is a slow one, and one of those now and then is enough.
+// w: how wide at least, things, open, pace: against what the difficulty asks for,
+// likes: what there is more of.
+export const STYLES = {
+  plain: { often: 2.2, upto: 1 },
+  narrow: { often: .8 },
+  broad: { often: 1.6, w: 1.55, things: 1.5, open: .4 },
+  hilly: { often: 1.6, w: 1.4, things: .8, open: .5, likes: { hump: 4, slope: 4, waves: 3, gutter: 3, slant: 2.5, climb: 2, descent: 2, valley: 3, dunesway: 3 } },
+  machines: { often: 1.6, from: 1, w: 1.35, things: 1.5, open: .15, pace: 1.1, likes: { slide: 3, spin: 3, swing: 3, pop: 3, walk: 3, lift: 3, ram: 3, mill: 2, rams: 3, barrier: 3, press: 3, shuttle: 3, elevator: 2, sinkers: 2 } },
+  holes: { often: 1.4, from: 1, w: 1.5, things: 1.2, open: .3, likes: { pit: 6, holes: 5, island: 4, stones: 2, court: 2 } },
+  edges: { often: 1.3, from: 1, w: 1.3, things: .7, open: 1.6, likes: { wind: 4, slope: 3, ledge: 2, jump: 2, gale: 2 } },
+  quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
+}
+
 class Builder {
   constructor(place, level, rnd) {
     this.hole = new Hole(); this.level = level; this.d = Math.min(3, TIERS.indexOf(level)); this.x = Math.max(0, TIERS.indexOf(level) - 3); this.place = place; this.rnd = rnd
     this.m = rnd() < .5 ? 1 : -1
+    const at = TIERS.indexOf(level), l = {}
+    for (const [k, o] of Object.entries(STYLES)) if (at >= (o.from || 0) && at <= (o.upto ?? 9)) l[k] = o.often
+    const k = this.style = this.hole.style = this.weigh(l), o = STYLES[k]; this.taste = o.likes || {}; this.g = PLACES[place].g || 9.81
+    this.level = level = { ...level, w: Math.max(level.w, (o.w || 0) * (1 - this.x * .05)), things: level.things * (o.things || 1), open: Math.min(.95, level.open * (o.open || 1)), pace: level.pace * (o.pace || 1) }
     this.w = level.w; this.at = { x: 0, z: 0, a: 0, y: 0 }; this.last = null; this.turned = 0; this.plain = false
   }
   r(a, b) { return a + (b - a) * this.rnd() }
@@ -75,7 +123,7 @@ class Builder {
     if (this.brief) { this.brief = false; L = Math.min(L, .5) }
     const { x, z, a, y } = this.at, to = o.to ?? o.keys?.at(-1)[1] ?? y
     // The roughest lanes lean to a side.
-    if (this.x && L > 1.2 && to === y && !o.keys && !o.bank && !o.bare && !o.thin && this.maybe(.2 + this.x * .15)) o = { ...o, bank: this.r(.07, .1 + this.x * .03) * (this.maybe(.5) ? 1 : -1) }
+    if (this.x && L > 1.2 && to === y && !o.flat && !o.keys && !o.bank && !o.bare && !o.thin && this.maybe(.2 + this.x * .15)) o = { ...o, bank: this.r(.07, .1 + this.x * .03) * (this.maybe(.5) ? 1 : -1) }
     const p = this.add({ kind: 'line', x, z, a, L, w: o.w ?? this.w, keys: o.keys || [[0, y], [L, to, o.how]], thin: o.thin, bare: o.bare, bank: (o.bank || 0) * this.m })
     this.join(p)
     const e = p.world(L, 0)
@@ -98,7 +146,7 @@ class Builder {
     return this.arc(R, this.side(deg) * deg, o)
   }
   disc(R, o = {}) {
-    const { x, z, a, y } = this.at, w = o.enter ?? this.last?.w ?? 0, c = Math.sqrt(R * R - w * w / 4)
+    const { x, z, a, y } = this.at, w = o.enter ?? this.last?.w ?? 0; R = Math.max(R, w / 2 + .12); const c = Math.sqrt(R * R - w * w / 4)
     if (this.last && this.last.kind !== 'disc' && !o.apart) this.last.opens[1].push([-w / 2, w / 2])
     const p = this.add({ kind: 'disc', x: x + Math.cos(a) * c, z: z + Math.sin(a) * c, a, R, w: R * 2, keys: [[0, y], [1, y]], high: o.high })
     if (w) p.opens.o.push([Math.PI, Math.asin(w / 2 / R)])
@@ -111,6 +159,74 @@ class Builder {
     p.opens.o.push([ang * this.m, Math.asin(w / 2 / p.R)])
     this.at = { x: e[0], z: e[1], a: p.a + ang * this.m, y: p.keys[0][1] }; this.last = p; this.wide = w
   }
+  // A floor of any outline. pts: corners around a middle at 0, 0, as [ahead, left].
+  // doors: ways in and out, as [angle, how wide], the first one is where one comes
+  // from. On harder ones some of the walls may be missing, see door() for going on.
+  shape(pts, doors = [], o = {}) {
+    const { x, z, a, y } = this.at, w = o.enter ?? this.last?.w ?? this.w, all = [[Math.PI, w], ...doors], ends = []
+    let l = []
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length], n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / .1)); for (let j = 0; j < n; j++) l.push([lerp(p[0], q[0], j / n), lerp(p[1], q[1], j / n)]) })
+    if (l.reduce((v, p, i) => { const q = l[(i + 1) % l.length]; return v + p[0] * q[1] - q[0] * p[1] }, 0) < 0) l.reverse()
+    // A straight piece of edge at each door, square to the way through it.
+    for (const [g, wide] of all) {
+      const c = Math.cos(g), n = Math.sin(g), off = l.map(([s, t]) => s * c + t * n > 0 && Math.abs(-s * n + t * c) < wide / 2 + .01), u = Math.max(...l.map(([s, t], i) => off[i] ? s * c + t * n : 0)) + .03, from = off.findIndex((v, i) => v && !off[(i + l.length - 1) % l.length]), rest = []
+      for (let i = 0; i < l.length; i++) { const j = (from + i) % l.length; if (!off[j]) rest.push(l[j]) }
+      const e = v => [u * c - v * n, u * n + v * c]; l = [...rest, e(-wide / 2), e(wide / 2)]; ends.push({ e: e(0), g, w: wide })
+    }
+    // Without the points that lie on a straight line.
+    for (let i = 0; i < l.length;) { const p = l[(i + l.length - 1) % l.length], q = l[i], r = l[(i + 1) % l.length]; if (Math.abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) < 2e-4) l.splice(i, 1); else i++ }
+    // It starts at the first door, and nothing of it may lie behind that.
+    const s0 = Math.min(...l.map(p => p[0])), back = ends[0].e[0] - s0, m = this.m, list = l.map(([s, t]) => [s - s0, t * m]); if (m < 0) list.reverse()
+    const L = Math.max(...list.map(p => p[0])), W = Math.max(...list.map(p => Math.abs(p[1]))) * 2
+    const p = this.add({ kind: 'poly', x: x - Math.cos(a) * back, z: z - Math.sin(a) * back, a, L, w: W, pts: list, keys: o.keys || [[0, y], [L, y]], bare: o.bare, thin: o.thin, high: o.high, move: o.move })
+    p.opens.e = []; p.mid = -s0; p.doors = ends.map(d => ({ s: d.e[0] - s0, t: d.e[1] * m, g: d.g * m, w: d.w }))
+    if (this.last && !o.apart) { if (this.last.kind !== 'disc') this.last.opens[1].push([-w / 2, w / 2]); this.hatch(p, p.doors[0], w) } else if (o.apart === 'open') this.hatch(p, p.doors[0], w)
+    this.last = null
+    return p
+  }
+  // Takes the wall away at a door of an outline, or wherever d is close to it.
+  hatch(p, d, w) {
+    let best = null, far = .12
+    p.pts.forEach((q, i) => { const r = p.pts[(i + 1) % p.pts.length], e = r[0] - q[0], f = r[1] - q[1], l = Math.hypot(e, f), u = clamp(((d.s - q[0]) * e + (d.t - q[1]) * f) / l, 0, l), g = Math.hypot(d.s - q[0] - e / l * u, d.t - q[1] - f / l * u); if (g < far) { far = g; best = [i, u - w / 2, u + w / 2] } })
+    if (best) p.opens.e.push(best)
+  }
+  // Goes on from door k of an outline.
+  door(p, k = 1) {
+    const d = p.doors[k], [x, z] = p.world(d.s, d.t); this.hatch(p, d, d.w)
+    this.at = { x, z, a: p.a + d.g, y: p.h(d.s, d.t) }; this.last = { kind: 'line', w: d.w, L: 1, opens: { 1: [] } }
+  }
+  // Puts n things somewhere on a piece, away from its doors, its edges, the cup
+  // and each other. f(s, t). Gives how many there was room for.
+  strew(p, n, gap, f, edge = .3) {
+    const { cup, tee } = this.hole, l = [...(p.doors || []).map(d => [d.s, d.t, d.w / 2 + .25]), ...(p.busy || [])], q = {}
+    for (const o of [cup, tee]) if (o) { p.local(o.x, o.z, q); l.push([q.s, q.t, o === cup ? .34 : .5]) }
+    let had = 0
+    for (let i = 0; i < n * 14 && had < n; i++) {
+      const s = p.kind === 'disc' ? this.r(-p.R, p.R) : this.r(0, p.L), t = this.r(-.5, .5) * p.w
+      if (!p.inside(s, t, -edge) || l.some(([a, b, r]) => Math.hypot(s - a, t - b) < Math.max(r, gap * .5) + gap * .5)) continue
+      l.push([s, t, gap * .5]); (p.busy ||= []).push([s, t, gap * .5]); f(s, t, had++)
+    }
+    return had
+  }
+  // A cup as far from where one comes from as a place allows, edge from its edge.
+  far(p, edge = .45, much = 1) {
+    const d = p.doors?.[0] || { s: p.kind === 'disc' ? -p.R : 0, t: 0 }, l = []
+    for (let i = 0; i < 90; i++) { const s = p.kind === 'disc' ? this.r(-p.R, p.R) : this.r(0, p.L), t = this.r(-.5, .5) * p.w; if (p.inside(s, t, -edge)) l.push([Math.hypot(s - d.s, t - d.t), s, t]) }
+    l.sort((a, b) => b[0] - a[0]); const o = l[Math.floor(this.rnd() ** 2 * l.length * .3 * much)] || [0, p.kind === 'disc' ? 0 : p.L / 2, 0]
+    this.cup(p, o[1], o[2]); return o
+  }
+  // A platform that moves by itself, over nothing.
+  raft(L, w, move, o = {}) { const p = this.line(L, { w, thin: true, ...o }); p.move = { w: 1, f: this.r(0, TAU), ...move }; p.box(); p.stack = !!o.stack; if (o.roll !== 0 && (move.x || move.y || move.z)) this.zone(p, 'belt', L / 2, 0, L / 2, w / 2, { box: true, a: 0, v: o.roll || .9 }); return p }
+  // A hole that takes the ball to somewhere else in its own way. to: a place and a
+  // height, out: which way it leaves there, v and up: how fast.
+  gate(p, s, t, how, to, out, o = {}) {
+    const [x, z] = p.world(s, t), y = p.h(s, t), path = o.path || (how === 'portal' ? [[x, y - .06, z], [to[0], to[1], to[2]]] : [[x, y - .06, z], [x, y - .3, z], [to[0], y - .3, to[2]], to])
+    let long = 0
+    for (let i = 1; i < path.length; i++) long += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2])
+    const g = { x, y, z, r: o.r ?? this.level.cup + .06, path, long, out, how, rush: long / (o.time ?? .45), v: o.v ?? 1.7, up: o.up || 0, land: o.land, color: o.color || '#a46bff' }
+    this.hole.pipes.push(g); return g
+  }
+
   // Goes on from the side of a lane. side: 1 is left.
   branch(p, s, side, w = this.w) {
     side *= this.m
@@ -139,7 +255,7 @@ class Builder {
   t(v) { return v * this.m }
   bar(p, s0, t0, s1, t1, h = WALL) {
     const a = p.world(s0, t0), b = p.world(s1, t1), y = Math.min(p.h(s0, t0), p.h(s1, t1))
-    this.hole.segs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], y0: y - 1, y1: y + h, bar: true })
+    this.hole.segs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], y0: y - (p.thin ? .1 : 1), y1: y + h, bar: true })
   }
   block(p, s, t, ls, lt, h = WALL, look = 'block') {
     const c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => p.world(s + i * ls / 2, t + j * lt / 2)), y = p.h(s, t)
@@ -177,27 +293,40 @@ class Builder {
     for (const p of hole.patches) for (const k of p.keys) k[1] += d
     for (const o of [...hole.segs, ...hole.posts]) { o.y0 += d; o.y1 += d }
     for (const o of [...hole.boxes, ...hole.movers, ...hole.pools, ...hole.deco]) if (o.y !== undefined) o.y += d
-    for (const p of hole.pipes) { p.y += d; for (const q of p.path) q[1] += d }
+    for (const p of hole.pipes) { p.y += d; for (const q of p.path) q[1] += d; if (p.land) p.land[1] += d }
+    for (const k of hole.tracks) { for (const p of k.pts) p[1] += d; k.box[2] += d; k.box[3] += d }
+    if (hole.cup) hole.cup.y += d
+    for (const o of hole.deco) if (o.foot !== undefined) o.foot += d
     for (const o of hole.hops) { o.a[1] += d; o.b[1] += d }
     if (hole.tee) hole.tee.y += d
     this.at.y += d
   }
   // To a side, but so that the whole does not wind around into itself.
   side(deg) { const q = this.turned > 75 ? -1 : this.turned < -75 ? 1 : this.maybe(.5) ? 1 : -1; this.turned += q * deg; return q }
+  // Where it starts: not only at the end of a lane.
+  pad() {
+    const how = this.weigh({ round: 1, shape: 1, bend: 1, high: 1.2, wide: .7 }), { w, d } = this
+    if (how === 'round') { const p = this.disc(Math.max(this.r(.52, .7), w / 2 + .14)); this.tee(p, 0); this.leave(p, this.r(-1, 1) * (.2 + d * .2)) }
+    else if (how === 'shape') { const p = this.shape(outline(this, Math.max(.72, w * .66), this.pick(['hex', 'egg', 'hall', 'shield'])), [[this.r(-1, 1) * (.15 + d * .2), w]]); this.tee(p, p.mid); this.door(p) }
+    else if (how === 'bend') { this.tee(this.line(.9)); this.arc(this.r(.85, 1.3), this.side(70) * this.r(40, 90)) }
+    else if (how === 'high') { const h = this.r(.18, .3 + d * .08); this.at.y += h; const y = this.at.y; this.tee(this.line(1.5 + h, { keys: [[0, y], [.75, y], [1.3 + h, y - h], [1.5 + h, y - h]] })) }
+    else { this.tee(this.line(this.r(1, 1.3), { w: Math.min(w * this.r(1.3, 1.6), Math.max(w, 1.9)) })) }
+  }
   // What comes before the idea of a longer hole: a tee, and then turns and
   // things that happen on the way, one after the other. Now and then a hole goes
   // straight on, for a change. It ends at the height 0, where all ideas start.
   // own: whether the idea needs its first lane as long as it is.
   before(n, own) {
-    if (!n) return
+    // A short one that starts elsewhere than on its own first lane.
+    if (!n) { if (!own && this.maybe(.5)) { this.pad(); this.brief = true; this.shift(-this.at.y) } return }
     this.plain = this.maybe(.1)
-    this.tee(this.line(this.r(1, 1.35)))
+    if (this.maybe(.5)) this.pad(); else this.tee(this.line(this.r(1, 1.35)))
     const had = {}, any = all => {
-      const k = this.weigh(Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.nasty && !this.x || n < (o.from || 0) || o.once && had[k] ? 0 : (o.often ?? 1) * (PLACES[this.place].likes[o.like] ? 1.6 : 1) / (1 + 12 * (had[k] || 0))])))
+      const k = this.weigh(Object.fromEntries(Object.entries(all).map(([k, o]) => [k, o.nasty && !this.x || n < (o.from || 0) || o.once && had[k] || o.in && !o.in.includes(this.place) ? 0 : (o.often ?? 1) * (PLACES[this.place].likes[o.like] ? 1.6 : 1) * (PLACES[this.place].likes[k] || 1) * (this.taste[k] || this.taste[o.like] || 1) / (1 + 12 * (had[k] || 0))])))
       had[k] = (had[k] || 0) + 1; all[k].make(this)
     }
     // The last one before the idea is a turn, as the idea itself is often straight.
-    for (let i = n - 1; i >= 0; i--) any(i % 2 && !this.plain || !i && !this.plain && (!this.x || n > 1) ? TURNS : THINGS)
+    for (let i = n - 1; i >= 0; i--) any(i % 2 && !this.plain || !i && !this.plain && (!this.x || n > 1) ? { ...TURNS, ...WAYS } : { ...THINGS, ...SPICE })
     this.plain = false; this.brief = !own
     this.shift(-this.at.y)
   }
@@ -209,6 +338,9 @@ class Builder {
   pool(x, z, a, l, w, y = -.12) { this.hole.pools.push({ x, z, a, l, w, y }) }
   tee(p, s = .45) { if (this.hole.tee) return; const t = 0, [x, z] = p.world(s, t); this.hole.tee = { x, z, y: p.h(s, t) + BALL, a: p.way(s) } }
   cup(p, s, t) { const [x, z] = p.world(s, t); this.hole.cup = { x, z, y: p.h(s, t), r: this.level.cup } }
+
+  // Once the ground is shaped the cup may lie at another height.
+  cupAt(p) { const { cup } = this.hole, l = p.local(cup.x, cup.z, {}); cup.y = p.h(l.s, l.t) }
 
   // One thing in the way on a lane, around s.
   thing(p, s, kind) {
@@ -244,7 +376,7 @@ class Builder {
   dress(p, s0, s1, much = this.level.things, no = []) {
     const { likes } = PLACES[this.place], { d } = this, n = Math.min(Math.floor((s1 - s0) / (this.x ? .85 : 1.05)), Math.floor(much + this.rnd()))
     const all = { gate: 1.4, post: 1, sand: .8, hump: 1, slope: 1, block: .9, kick: .6, boost: .25, ice: .1, pit: d ? .7 : .25, slide: .7, spin: .7, swing: .5, pop: .6, walk: .6, lift: .4, ram: .6, belt: d ? .5 : .25, wind: .4, mill: p.w > 1.1 && s1 - s0 > 1.6 ? .4 : 0 }
-    for (const k in all) all[k] *= likes[k] || 1
+    for (const k in all) all[k] *= (likes[k] || 1) * (this.taste[k] || 1)
     for (const k of no) delete all[k]
     // A narrow bend has no room for all of it.
     if (p.kind === 'arc') for (const k of ['mill', 'pit', 'boost', 'swing', 'ice', 'belt', 'wind', ...(p.R > 1.65 ? [] : ['gate', 'block', 'hump', 'slope', 'lift', 'ram'])]) delete all[k]
@@ -255,11 +387,21 @@ class Builder {
   // Takes walls away here and there, where a stroke that is off then costs one.
   edgy() {
     for (const p of this.hole.patches.slice(1)) {
+      if (p.kind === 'poly') { this.gaps(p); continue }
       if (p.kind === 'disc' || p.thin || p.bare || p.under || p.timed || p.stack || p.L < (this.x ? .85 : 1.3) || p.opens.l.length || p.opens.r.length || !this.maybe(this.level.open)) continue
       // Of a bend the inner side, as one needs the outer one.
       const q = p.kind === 'arc' ? p.q : this.maybe(.5) ? 1 : -1, k = p.L * this.r(.1, .25)
       p.opens[q > 0 ? 'l' : 'r'].push([k, p.L - k])
       if (this.d > 2 && (p.kind === 'line' || this.x) && this.maybe(this.x ? .25 + this.x * .2 : .35)) p.opens[q > 0 ? 'r' : 'l'].push([k, p.L - k])
+    }
+  }
+  // The same for an outline: some of its edges, but none next to a door.
+  gaps(p) {
+    if (p.bare || p.move || this.d < 1 || !this.maybe(this.level.open + .15)) return
+    const n = 1 + this.d, l = p.pts.length, len_ = i => { const a = p.pts[i], b = p.pts[(i + 1) % l]; return Math.hypot(b[0] - a[0], b[1] - a[1]) }
+    for (let k = 0; k < n; k++) {
+      let i = this.rnd() * l | 0, left = this.r(.5, .9 + this.d * .25)
+      for (; left > 0; i = (i + 1) % l) { const a = p.pts[i], b = p.pts[(i + 1) % l], q = len_(i), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (p.doors.some(d => Math.hypot(d.s - m[0], d.t - m[1]) < d.w / 2 + .3)) break; const e = Math.min(q, left); p.opens.e.push([i, 0, e]); left -= e }
     }
   }
   // The cup of the roughest holes is defended, with what there is room for.
@@ -286,6 +428,15 @@ class Builder {
   }
   // The end of a hole: a round green with the cup in it.
   green(o = {}) {
+    // As often as round it is of another outline, and some of those have two levels.
+    if (!o.apart && !o.plain && o.s === undefined && o.t === undefined && this.last && this.last.kind !== 'disc' && this.maybe(.55)) {
+      const { d } = this, y = this.at.y, h = this.maybe(.3) ? this.r(.05, .08 + d * .015) * (this.maybe(.7) ? 1 : -1) : 0, w = this.last.w, p = this.shape(outline(this, Math.max(o.R ?? this.r(1.1, 1.3), w / 2 + .3)), [], { high: o.high, keys: h ? [[0, y], [.7, y], [1.2, y + h], [9, y + h]] : undefined })
+      this.far(p, .36, this.r(.35, 1)); this.cupAt(p)
+      if (this.maybe(d * .12)) this.strew(p, 1, .4, (s, t) => this.post(p, s, t, .065))
+      if (this.maybe(.15 + d * .05) && PLACES[this.place].likes.sand) this.strew(p, 1, .7, (s, t) => this.zone(p, 'sand', s, t, .26, .2))
+      if (this.maybe(d * .1)) this.strew(p, 1, .5, (s, t) => this.drop(p, s, t, .1 + d * .01))
+      return p
+    }
     const { d } = this, R = Math.max(o.R ?? this.r(1.05, 1.3), (o.enter ?? this.last?.w ?? 0) / 2 + .24), p = this.disc(R, o), g = this.r(-1, 1) * .9, far = this.r(.05, R - .5)
     const s = o.s ?? Math.cos(g) * far, t = o.t !== undefined ? this.t(o.t) : Math.sin(g) * far
     if (!o.plain) {
@@ -330,6 +481,7 @@ class Builder {
   done() {
     const { hole } = this
     if (this.x) this.defend()
+    links(this)
     this.edgy()
     for (const p of hole.patches) {
       const up = p.high ?? WALL, o = p.opens
@@ -340,7 +492,17 @@ class Builder {
         for (const [u, v] of l) { p.wall(k, at, from, u, p.bare && k === 'side' ? -.012 : up); p.wall(k, at, Math.max(from, u), v, -.012); from = Math.max(from, v) }
         p.wall(k, at, from, b, p.bare && k === 'side' ? -.012 : up)
       }
-      if (p.kind === 'disc') {
+      if (p.kind === 'poly') {
+        // Each edge ends where the next one begins, at a slant.
+        const n = p.pts.length, dir = i => { const a = p.pts[(i + n) % n], b = p.pts[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l, l] }, slant = (i, j) => { const [a, b] = dir(i), [c, d] = dir(j); return clamp(Math.tan(Math.atan2(a * d - b * c, a * c + b * d) / 2), -1.5, 1.5) }
+        p.pts.forEach((q, i) => {
+          const [ds, dt, l] = dir(i), more = { ds, dt, l, ka: slant(i - 1, i), kb: slant(i, i + 1) }, gaps = o.e.filter(e => e[0] === i).map(([, a, b]) => [Math.max(0, a), Math.min(l, b)]).filter(([a, b]) => b - a > 1e-3).sort((a, b) => a[0] - b[0])
+          const put = (a, b, h) => p.wall('cut', 0, a, b, h, undefined, q[0], q[1], more), full = p.bare ? -.012 : up
+          let from = 0
+          for (const [a, b] of gaps) { put(from, a, full); put(Math.max(from, a), b, -.012); from = Math.max(from, b) }
+          put(from, l, full)
+        })
+      } else if (p.kind === 'disc') {
         // Around the rim, from the middle of the first opening.
         const l = o.o.map(([a, h]) => [((a % TAU) + TAU) % TAU, h]).sort((a, b) => a[0] - b[0]), z = l.length ? l[0][0] : 0
         cut('round', p.R, z, z + TAU, l.length ? [[z, z + l[0][1]], ...l.slice(1).map(([a, h]) => [a - h, a + h]), [z + TAU - l[0][1], z + TAU]] : [])
@@ -359,8 +521,56 @@ class Builder {
     hole.low = low - .3
     const px = hole.patches.flatMap(p => [p.x1, p.x2]), pz = hole.patches.flatMap(p => [p.z1, p.z2])
     hole.size = { x1: Math.min(...px), x2: Math.max(...px), z1: Math.min(...pz), z2: Math.max(...pz) }
-    hole.period = Math.max(1, ...hole.movers.map(period))
+    hole.count = undefined; hole.at()
+    hole.period = Math.max(1, ...hole.movers.map(period), ...hole.patches.filter(p => p.move || p.timed).map(p => TAU / (p.move || p.timed).w))
     return hole
+  }
+}
+
+// ---- shortcuts
+
+// Where the way comes back close to itself there may be a quick way across: a
+// plank, one that moves, a drawbridge, or only a gap in the wall to leap through.
+// All of them save a lot, and cost a stroke if they go wrong.
+function links(b) {
+  const { hole, d } = b, all = hole.patches, list = [], l = {}
+  let way = 0
+  for (const p of all) { p.from = way; way += p.kind === 'disc' ? p.R * 2 : p.L }
+  const good = p => (p.kind === 'line' || p.kind === 'arc') && !p.under && !p.timed && !p.stack && !p.move && !p.link && !p.thin && !p.bare
+  const spots = p => { const out = []; for (const q of [-1, 1]) { if (p.kind === 'arc' && p.q === q && p.R - p.w / 2 < .3) continue; for (let s = .32; s < p.L - .3; s += .16) { const [x, z] = p.world(s, q * p.w / 2), a = p.way(s) + q * Math.PI / 2; out.push({ p, s, q, x, z, y: p.h(s, q * p.w / 2), c: Math.cos(a), n: Math.sin(a) }) } } return out }
+  const at = new Map(all.filter(good).map(p => [p, spots(p)]))
+  for (const [A, la] of at) for (const [B, lb] of at) {
+    if (A === B || B.from < A.from + A.L * .5) continue
+    for (const u of la) for (const v of lb) {
+      const dx = v.x - u.x, dz = v.z - u.z, long = Math.hypot(dx, dz), save = B.from + v.s - A.from - u.s - long
+      if (long < .3 || long > 2.1 || save < 2.4 || u.c * v.c + u.n * v.n > -.96 || (dx * u.c + dz * u.n) / long < .97 || v.y - u.y > .1 + long * .08 || u.y - v.y > .75) continue
+      list.push({ u, v, dx, dz, long, save, best: save / (1 + long) })
+    }
+  }
+  list.sort((a, b) => b.best - a.best)
+  const had = [], most = 1 + (hole.patches.length > 9)
+  for (const { u, v, dx, dz, long, save } of list) {
+    if (had.length >= most) break
+    if (had.some(o => Math.hypot(o.x - u.x, o.z - u.z) < 1.5 || Math.hypot(o.x2 - v.x, o.z2 - v.z) < 1)) continue
+    const w = [.62, .52, .44, .38][d], a = Math.atan2(dz, dx), near = o => [u, v].some(e => Math.hypot((o.x ?? (o.ax + o.bx) / 2) - e.x, (o.z ?? (o.az + o.bz) / 2) - e.z) < w * .5 + .25)
+    // Nothing in between, and nothing right before it or behind it.
+    if ([...hole.posts, ...hole.segs, ...hole.movers, ...hole.pipes, hole.cup, hole.tee].some(near) || hole.tracks.length && hole.tracks.some(k => k.pts.some(p => Math.hypot(p[0] - u.x - dx / 2, p[2] - u.z - dz / 2) < long / 2 + .4))) continue
+    if ([u, v].some(e => e.p.voids.some(o => Math.abs((o.s0 + o.s1) / 2 - e.s) < (o.s1 - o.s0) / 2 + w * .6) || e.p.opens[e.q > 0 ? 'l' : 'r'].some(([f, t]) => t > e.s - w && f < e.s + w))) continue
+    let free = true
+    for (let i = 0; i <= 8 && free; i++) for (const o of [-.35, 0, .35]) { const x = u.x + dx * i / 8 - dz / long * o, z = u.z + dz * i / 8 + dx / long * o, y = lerp(u.y, v.y, i / 8); for (const p of all) { if (p === u.p || p === v.p) continue; p.local(x, z, l); if (p.inside(l.s, l.t, .1) && Math.abs(p.h(l.s, l.t) - y) < .6) free = false } }
+    if (!free || !b.maybe(.85)) continue
+    for (const e of [u, v]) e.p.opens[e.q > 0 ? 'l' : 'r'].push([e.s - w / 2, e.s + w / 2])
+    const fall = u.y - v.y, how = fall > .13 && long < .8 ? 'leap' : b.pick(d < 1 || long < .6 ? ['plank', 'plank', 'shut'] : ['plank', 'shut', 'slide', 'slide'])
+    if (how === 'leap') hole.hops.push({ a: [u.x, u.y, u.z], b: [v.x, v.y, v.z] })
+    else {
+      const p = b.add({ kind: 'line', x: u.x - dx / long * .03, z: u.z - dz / long * .03, a, L: long + .06, w, keys: [[0, u.y], [.05, u.y], [long + .01, v.y], [long + .06, v.y]], bare: true, thin: true })
+      p.link = [all.indexOf(u.p), all.indexOf(v.p)]; p.opens[0].push([-9, 9]); p.opens[1].push([-9, 9])
+      if (how === 'shut' && Math.abs(fall) < .02) p.timed = { w: .9 + d * .14, f: b.r(0, TAU) }
+      if (how === 'slide') { const k = w * (.5 + d * .1); p.move = { x: -Math.sin(a) * k, z: Math.cos(a) * k, w: .9 + d * .15, f: b.r(0, TAU) }; p.box(); b.zone(p, 'belt', p.L / 2, 0, p.L / 2, w / 2, { box: true, a: 0, v: 1 }) }
+    }
+    hole.pools.push({ x: u.x + dx / 2, z: u.z + dz / 2, a, l: long + .1, w: Math.max(w + .5, 1), y: -.12 })
+    hole.deco.push({ kind: 'risk', x: u.x, z: u.z, y: u.y, a, w })
+    had.push({ x: u.x, z: u.z, x2: v.x, z2: v.z, how, save }); hole.links = (hole.links || 0) + 1
   }
 }
 
@@ -517,6 +727,7 @@ const THINGS = {
 
 const LOOP = .4
 export const KINDS = {
+  ...MORE,
   lane: { name: 'Straight on', make(b) {
     b.tee(b.line(1.2))
     const p = b.line(b.r(2.4, 3.2 + b.d * .3)); b.dress(p, .3, p.L - .2, b.level.things + .4)
@@ -1027,7 +1238,7 @@ export const KINDS = {
 }
 
 export const kindOf = (place, level, seed) => {
-  const rnd = dice(seed * 2654435761 ^ level * 977 ^ SPOTS.indexOf(place) * 7919), k = PLACES[place].kinds, l = Object.keys(KINDS).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), w = l.map(n => (k[n] || 1) * (KINDS[n].from ? 1.8 : 1))
+  const rnd = dice(seed * 2654435761 ^ level * 977 ^ SPOTS.indexOf(place) * 7919), k = PLACES[place].kinds, l = Object.keys(k).filter(n => level >= (KINDS[n].from || 0) && (level < 4 || n !== 'carousel')), w = l.map(n => k[n] * (KINDS[n].from ? 1.8 : 1))
   let v = rnd() * w.reduce((a, b) => a + b)
   return l[Math.max(0, w.findIndex(n => (v -= n) < 0))]
 }
@@ -1035,9 +1246,12 @@ export const kindOf = (place, level, seed) => {
 export function build(place, level, seed, long = 0, kind = kindOf(place, level, seed)) {
   const b = new Builder(place, TIERS[level], dice(seed ^ 0x5bd1e995 ^ level * 6151 ^ SPOTS.indexOf(place) * 131071 ^ long * 40014007))
   // Among the roughest even a short one has something before its idea.
-  b.before(Math.max(LONGS[long].parts, b.x ? 1 : 0), ['uturn', 'overpass', 'switchback'].includes(kind))
+  b.before(Math.max(LONGS[long].parts, b.x ? 1 : 0), ['uturn', 'overpass', 'switchback', 'pier', 'cascade'].includes(kind))
   KINDS[kind].make(b)
-  const hole = b.done()
+  const hole = b.done(), { g, sea, air } = PLACES[place]
+  if (g) hole.g = g
+  if (sea) { hole.sea = true; hole.low -= .2 }
+  if (air) hole.low -= .7
   return Object.assign(hole, { place, level, seed, long, kind, name: KINDS[kind].name })
 }
 
@@ -1052,7 +1266,7 @@ export function clash(hole) {
       if (!p.inside(s, t)) continue
       const [x, z] = p.world(s, t), y = p.h(s, t)
       for (const q of hole.patches) {
-        if (q === p || q.under || p.under || q.stack && p.stack || x < q.x1 || x > q.x2 || z < q.z1 || z > q.z2) continue
+        if (q === p || q.under || p.under || q.stack && p.stack || q.link && q.link.includes(hole.patches.indexOf(p)) || p.link && p.link.includes(hole.patches.indexOf(q)) || x < q.x1 || x > q.x2 || z < q.z1 || z > q.z2) continue
         q.local(x, z, l)
         if (!q.inside(l.s, l.t, -free)) continue
         const d = Math.abs(q.h(l.s, l.t) - y)
@@ -1070,7 +1284,7 @@ export function clash(hole) {
   const f = {}
   if (!hole.floor(cup.x, cup.z, cup.y + .01, f) || Math.hypot(f.gx, f.gz) > .09) return 'the cup is on a slope'
   if (hole.tracks.some(k => k.pts.some(p => Math.hypot(p[0] - cup.x, p[2] - cup.z) < cup.r + .1 && p[1] < cup.y + .3))) return 'the cup is under a track'
-  if (hole.zone(f.p, f.s, f.t)) return 'the cup is in sand'
+  if (hole.zone(f.p, f.s, f.t) && hole.zone(f.p, f.s, f.t).type !== 'slick') return 'the cup is in sand'
   for (let a = 0; a < 8; a++) { const x = cup.x + Math.cos(a * TAU / 8) * (cup.r + .05), z = cup.z + Math.sin(a * TAU / 8) * (cup.r + .05); if (!hole.floor(x, z, cup.y + .03, {}, .05)) return 'the cup is at an edge' }
   return ''
 }
