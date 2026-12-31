@@ -2,6 +2,7 @@ import { MOST, ranking } from './sim.js'
 import { open as openMatch } from './modes.js'
 import { briefed, doing, ticks } from './brief.js'
 import { SITES, sitesFor, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
+import { TIMES, timesOf } from './mood.js'
 import { Brain, NAMES, botKit } from './bot.js'
 import { Buddy } from './buddy.js'
 import { called, moans, how, ended as endOf } from './calls.js'
@@ -26,7 +27,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', site: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', time: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
   gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, names: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
@@ -37,6 +38,7 @@ try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (type
 set.kit = kitOf(set.kit)
 if (!MODES[set.mode]) set.mode = 'tdm'
 if (!ARMS[set.arms]) set.arms = 'all'
+if (!Object.hasOwn(TIMES, set.time)) set.time = 'any'
 if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
 set.split = clamp(Math.round(set.split), 1, 4)
@@ -205,11 +207,12 @@ function choose(site = set.site) {
 // Builds it, for the match or to be seen behind the menu.
 const soon = () => new Promise(r => setTimeout(r, 30))
 async function build(o) {
+  const time = o.time ?? set.time
   // A slow phone does not wait for all of the light, it comes in on the way.
   const lit = () => Promise.race([view.loading, new Promise(r => setTimeout(r, 6000))])
-  if (view.map?.site === o.site && view.map.seed === o.seed) { await lit(); return view.map }
+  if (view.map?.site === o.site && view.map.seed === o.seed && view.map.time === time) { await lit(); return view.map }
   await soon()
-  const map = prepare(o.site, o.seed)
+  const map = Object.assign(prepare(o.site, o.seed), { time })
   view.load(map)
   await lit()
   return map
@@ -534,7 +537,7 @@ function join(code) {
       if (m.t === 'start') {
         pending = [m]
         if (ready) enter()
-      } else if (m.t === 'lobby') { party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200)); const o = mapOf(m.map); if (o && ready && !game && !pending) build(o).catch(() => { }) }
+      } else if (m.t === 'lobby') { party(m.list.map(n => String(n).slice(0, 14)), String(m.text).slice(0, 200)); const o = mapOf(m.map); if (o && ready && !game && !pending) build({ ...o, time: String(m.time) }).catch(() => { }) }
       else if (m.t === 'menu') { pending = null; if (game) quit(); party([], 'The host is choosing the next match') }
       else if (m.t === 'wait') party([], 'This match just ended, the next one is yours too')
       else if (m.t === 'away') { away = !!m.yes; if (game && away) hud.news('The host is away for a moment', 60000); else if (game) hud.news('The host is back', 1200) }
@@ -554,7 +557,7 @@ async function enter() {
   note('')
   party([], `Building the ${SITES[m.site].name.toLowerCase()}…`)
   try {
-    const map = await build({ site: m.site, seed: m.seed })
+    const map = await build({ site: m.site, seed: m.seed, time: String(m.time) })
     if (pending !== mine || !room) return
     pending = null
     come(m, map)
@@ -574,7 +577,7 @@ function lobby() {
   if (!room) { party(null); buttons(); return }
   if (room.host) {
     const list = [set.name || 'Host', ...mine().slice(1).map(o => o.name), ...others().flatMap(l => l.party.map(o => o.name))], text = game ? 'In a match' : `The host starts the match: ${MODES[set.mode].name}${next ? ` on the ${SITES[next.site].name.toLowerCase()}` : ''}, ${MODES[set.mode].horde ? '' : 'bots '}${LEVELS[set.level].toLowerCase()}`
-    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next) }))
+    for (const l of others()) l.send(JSON.stringify({ t: 'lobby', list, text, map: next && codeOf(next), time: set.time }))
     party(list, others().length ? 'You start the match' : 'Room open, no one here yet')
   }
   buttons()
@@ -709,7 +712,7 @@ const MAKE = {
       modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', { textContent: m.name }); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { const was = MODES[set.mode].horde; set.mode = k; play('tap'); if (was !== m.horde) { set.site = 'any'; choose(); show().then(draw) } changed(); draw() }); return b }), el('small', { textContent: MODES[set.mode].about }))
       const m = MODES[set.mode]
       rest.replaceChildren(
-        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw),
+        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw), ...timesOf(next.site).length > 1 ? [choice('Time of day', 'time', timesOf(next.site).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(next.site).includes(set.time) ? set.time : 'any' })] : [],
         ...m.goals.length ? [choice(m.horde ? 'Difficulty' : m.asks ? m.asks : m.single ? 'Rounds' : `${m.unit[0].toUpperCase()}${m.unit.slice(1)} to win`, 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
         m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
         ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
@@ -961,7 +964,7 @@ arrange()
 const code = tidy(location.hash.slice(1))
 if (valid(code)) join(code)
 choose()
-view.load(prepare(next.site, next.seed)).then(() => {
+view.load(Object.assign(prepare(next.site, next.seed), { time: set.time })).then(() => {
   ready = true
   tune()
   buttons()

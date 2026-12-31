@@ -33,7 +33,7 @@ export function welcome(g, you) {
   const [first, ...also] = [].concat(you)
   return JSON.stringify({
     ...tells(g), arms: g.arms,
-    t: 'start', site: g.map.site, seed: g.map.seed, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you: first, also, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
+    t: 'start', site: g.map.site, seed: g.map.seed, time: g.map.time, holds: g.holds, mode: g.mode, goal: g.goal, limit: g.limit, k: r3(g.time), you: first, also, all: g.soldiers.map(p => ({ ...sheet(p), life: p.life, rank: p.rank })), p: g.soldiers.map(row),
     list: g.tally(), score: g.score, places: g.map.places_, homes: g.map.homes_, sites: g.map.sites_, packs: g.packs.filter(k => !k.away).map(({ id, x, y, z, big, what, gun, mag, spare, rack }) => ({ id, x, y, z, big, what, gun, mag, spare, rack })), over: g.over
   })
 }

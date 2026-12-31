@@ -1,4 +1,5 @@
 // The layouts: the same on every phone, and good to play.
+import { moodOf, timesOf, dark } from '../mood.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from '../doors.js'
@@ -92,5 +93,13 @@ test('one gets up the tower in the snow, and through the tunnel below it', () =>
   for (const s of seeds('ice').slice(0, 12)) {
     const map = build('ice', s), { nav } = judge(map), from = nav.closest(...map.starts[1][3], 1.6, true)
     for (const [x, y, z] of [[1, 8.7, 0], [0, -3, 0]]) assert.ok(nav.path(from, nav.closest(x, y, z, 1.8, true)), `seed ${s}: no way to ${y}`)
+  }
+})
+
+test('each place has a sky for every time of day it offers, and any other word means that the layout decides', () => {
+  for (const site of Object.keys(SITES)) for (const seed of seeds(site).slice(0, 40)) {
+    for (const t of timesOf(site)) assert.ok(moodOf(site, seed, t)?.name, `${site} ${t}`)
+    for (const t of [undefined, 'undefined', 'constructor', 'noon']) assert.equal(moodOf(site, seed, t), moodOf(site, seed, 'any'))
+    if (timesOf(site).includes('day') && timesOf(site).includes('night')) assert.ok(dark(moodOf(site, seed, 'night')) > dark(moodOf(site, seed, 'day')))
   }
 })

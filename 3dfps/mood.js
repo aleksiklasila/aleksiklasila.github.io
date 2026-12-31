@@ -20,8 +20,26 @@ const M = {
   under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 1.5, wet: 0, lamps: 1.2 },
   lit: { name: 'Under a roof', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.2, .24, .27], top: [.1, .12, .14], haze: '#39434a', far: [16, 95], clouds: .2, above: '#aebac4', below: '#7d7c78', fill: 2.6, wet: 0, lamps: 1.5 }
 }
-const OF = { lock: ['lit'], ice: ['frost', 'snow', 'dawn', 'frost'], rig: ['noon', 'dusk', 'rain', 'noon'], bridge: ['frost', 'snow', 'dawn', 'frost'], dune: ['heat', 'dusk', 'dawn', 'heat'], missile: ['gray', 'dawn', 'moon', 'dusk'], yard: ['dawn', 'gray', 'dusk', 'noon'],
-  house: ['night', 'fog', 'night', 'storm'], street: ['ember', 'night', 'dusk', 'fog'], tunnel: ['under'], cube: ['under', 'lit'], ferry: ['storm', 'rain'] }
+// What there is at each place, by time of day. any: how often which, when the
+// layout decides.
+const OF = {
+  yard: { any: ['dawn', 'gray', 'dusk', 'noon'], day: ['noon', 'gray'], dusk: ['dusk'], night: ['moon'] },
+  rig: { any: ['noon', 'dusk', 'rain', 'noon'], day: ['noon', 'rain'], dusk: ['dusk'], night: ['moon', 'storm'] },
+  bridge: { any: ['frost', 'snow', 'dawn', 'frost'], day: ['frost', 'snow'], dusk: ['dusk', 'dawn'], night: ['moon'] },
+  dune: { any: ['heat', 'dusk', 'dawn', 'heat'], day: ['heat'], dusk: ['dusk', 'dawn'], night: ['moon'] },
+  missile: { any: ['gray', 'dawn', 'moon', 'dusk'], day: ['gray', 'noon'], dusk: ['dusk', 'dawn'], night: ['moon'] },
+  ice: { any: ['frost', 'snow', 'moon', 'dawn'], day: ['frost', 'snow'], dusk: ['dusk', 'dawn'], night: ['moon'] },
+  lock: { any: ['lit'] },
+  house: { any: ['night', 'fog', 'night', 'storm'], day: ['gray', 'rain'], dusk: ['dusk'], night: ['night', 'fog', 'storm'] },
+  street: { any: ['ember', 'night', 'dusk', 'fog'], day: ['gray', 'rain'], dusk: ['dusk', 'ember'], night: ['night', 'fog'] },
+  ferry: { any: ['storm', 'rain'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['storm', 'moon'] },
+  tunnel: { any: ['under'] },
+  cube: { any: ['under', 'lit'], day: ['lit'], night: ['under'] }
+}
+export const TIMES = { any: 'By layout', day: 'Day', dusk: 'Evening', night: 'Night' }
+export const timesOf = site => Object.keys(TIMES).filter(k => OF[site][k])
+// time: what was chosen for the match, if the place has it.
+export const moodOf = (site, seed, time) => { const o = OF[site], l = Object.hasOwn(TIMES, time) && o[time] || o.any; return M[l[(seed * 7 + (seed >> 3) & 3) % l.length]] }
+export const mood = map => moodOf(map.site, map.seed, map.time)
 // How dark it is, from 0 to 1.
 export const dark = m => Math.max(0, Math.min(1, 1.25 - m.low[1] * 2.2))
-export const mood = map => { const l = OF[map.site]; return M[l[(map.seed * 7 + (map.seed >> 3) & 3) % l.length]] }
