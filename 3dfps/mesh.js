@@ -160,7 +160,8 @@ function rock(h, b, c) {
   for (const [p, q, s, n] of tris) for (const [a, b] of [[p, q], [q, s], [s, p]]) { const k = side(a, b); if (near.has(k)) near.get(k).n.push(n); else near.set(k, { a, b, n: [n] }) }
   // A line where it bends enough. Only what hangs together over some way: a stroke
   // here and there looks like a scribble.
-  for (const [k, { n }] of near) if (n.some(p => n.some(q => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] <= .8))) lines.add(k)
+  // A thin slab, as snow on a rock, is nothing but small bends: none there.
+  if (t > Math.min(w, d) * .5) for (const [k, { n }] of near) if (n.some(p => n.some(q => p[0] * q[0] + p[1] * q[1] + p[2] * q[2] <= .8))) lines.add(k)
   const ends = () => { const m = new Map(); for (const k of lines) for (const p of [near.get(k).a, near.get(k).b]) if (m.has(p)) m.get(p).push(k); else m.set(p, [k]); return m }
   let meet = ends()
   for (const l of meet.values()) if (l.length > 2) for (const k of l) { const { a, b } = near.get(k); if (meet.get(a).length === 1 || meet.get(b).length === 1) lines.delete(k) }
