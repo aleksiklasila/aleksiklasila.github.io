@@ -126,7 +126,7 @@ const MAKES = {
   },
   square(b, k, [x1, z1, x2, z2], P, x, z, r) {
     const w = 1.7; b.look(x1 + 1, -.02, z1 + 1, x2 - 1, .015, z2 - 1, 'brick', '#a79a8c')
-    if (b.free(x - w, z - w, x + w, z + w)) { b.box(x - w, 0, z - w, x + w, .55, z + w, 'concrete', '#c0bcb0'); b.box(x - .6, .55, z - .6, x + .6, 1.9, z + .6, 'concrete', '#a9a59a'); r() < .5 ? b.tube(x, 1.9, z, x, 4.4, z, .34, 'steel', '#6f7f74', { r2: .16, sides: 8 }) : b.look(x - .5, 1.9, z - .5, x + .5, 3.3, z + .5, 'rock', '#8d938e', { rock: 5 }); b.take(x - w, z - w, x + w, z + w) }
+    if (b.free(x - w, z - w, x + w, z + w)) { b.box(x - w, 0, z - w, x + w, .55, z + w, 'concrete', '#c0bcb0'); b.box(x - .6, .55, z - .6, x + .6, 1.9, z + .6, 'concrete', '#a9a59a'); r() < .5 ? b.tube(x, 1.9, z, x, 4.4, z, .34, 'steel', '#6f7f74', { r2: .16, sides: 8, solid: true }) : b.look(x - .5, 1.9, z - .5, x + .5, 3.3, z + .5, 'rock', '#8d938e', { rock: 5 }); b.take(x - w, z - w, x + w, z + w) }
     cover(b, x1, z1, x2, z2, { l: [['seats', 3], ['bags', 2], ['barrier', 1], ['car', 1]], per: 26, gap: 1.7, most: 5 })
   },
   park(b, k, [x1, z1, x2, z2]) {
