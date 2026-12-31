@@ -387,7 +387,9 @@ function happen(e) {
   if (g.rules.horde && called(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (briefed(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (e.e === 'shot') {
-    play(e.w, own ? .8 : 1, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2], up: 0 }, e.p)
+    // Friends are quieter, so that a shot that matters stands out.
+    const foe = here().some(s => g.foes(s.me, p || s.me))
+    play(e.w, own ? .8 : foe ? 1 : .6, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2], up: 0 }, e.p)
     // One hears that the magazine is almost empty.
     if (own) { const w = WEAPONS[e.w], left = p.guns?.[p.held]?.mag; if (w && w.mag > 9 && left <= w.mag * .25) play('low', 1.3 - left / w.mag * 3) }
     const [x, y, z, kind] = e.h[0], d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d) || 1

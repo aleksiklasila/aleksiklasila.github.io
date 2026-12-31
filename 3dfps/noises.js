@@ -108,7 +108,7 @@ export const GUNS = {
   mako: { crack: [3000, .75], punch: [175, 58, .085, 1], body: [1500, .085, .8], bite: [1100, 1.9, .7], metal: [2500, .16], loud: .8, big: 'mid', hot: 2 },
   ridge: { crack: [2100, .8], punch: [150, 47, .12, 1.15], body: [1050, .12, .95], bite: [640, 2, .95], metal: [1750, .2], loud: .94, big: 'mid', hot: 2.5 },
   kestrel: { crack: [3200, .55], punch: [165, 60, .075, .9], body: [1750, .075, .75], bite: [1300, 2.6, .85], metal: [2900, .14], loud: .8, big: 'mid', hot: 1.9 },
-  talon: { crack: [3500, .85], punch: [190, 66, .06, .95], body: [1900, .06, .9], bite: [2100, 1.8, .7], metal: [3100, .18], loud: .78, big: 'mid', hot: 2.2 },
+  talon: { crack: [3000, .75], punch: [190, 66, .06, .95], body: [1900, .06, .9], bite: [1950, 1.8, .7], metal: [3100, .18], loud: .78, big: 'mid', hot: 2.2 },
   trident: { crack: [3300, 1], punch: [180, 62, .065, 1], body: [1350, .065, .75], bite: [820, 2.6, .75], metal: [2700, .2], loud: .82, big: 'mid', hot: 2 },
   // Submachine guns
   wasp: { crack: [3900, .7], punch: [205, 78, .05, .85], body: [2100, .05, .85], bite: [1700, 2, .4], metal: [3300, .26], loud: .68, big: 'low', hot: 1.8 },
@@ -126,7 +126,7 @@ export const GUNS = {
   drum: { crack: [2300, .7], punch: [155, 50, .1, 1.1], body: [1250, .08, .9], bite: [980, 2.4, .8], metal: [2100, .5], loud: .88, big: 'mid', hot: 2.4 },
   barge: { crack: [2000, .75], punch: [145, 46, .115, 1.15], body: [850, .125, .85], bite: [400, 2.2, 1.05], metal: [1600, .26], loud: .92, big: 'mid', hot: 2.5 },
   // Small ones
-  stub: { crack: [3600, .8], punch: [200, 74, .055, .9], body: [1800, .06, .85], bite: [1350, 2, .45], metal: [3200, .3], loud: .7, big: 'low', hot: 1.8 },
+  stub: { crack: [3000, .72], punch: [200, 74, .055, .9], body: [1550, .065, .9], bite: [1350, 2, .45], metal: [3200, .3], loud: .7, big: 'low', hot: 1.8 },
   anvil: { crack: [2300, 1], punch: [180, 48, .12, 1.05], body: [1150, .13, 1], bite: [900, 2.8, 1], metal: [2400, .1], loud: .98, big: 'mid', hot: 2.6 },
   sprat: { crack: [4500, .75], punch: [215, 88, .038, .8], body: [2300, .04, .85], bite: [2700, 2.2, .4], metal: [4100, .28], loud: .6, big: 'low', hot: 1.7 }
 }
@@ -146,13 +146,13 @@ function shot(o) {
   return done(b)
 }
 // What the place gives back. Two sides that differ, so that it is wide.
-const SIZE = { low: [.55, 1.15, .5], mid: [.95, 1, .8], high: [1.35, .82, 1], blast: [2.1, .6, 1.2] }
+const SIZE = { low: [.55, 1.08, .5], mid: [.95, 1, .8], high: [1.35, .82, 1], blast: [2.1, .6, 1.2] }
 // Outside: a few walls far off, one after the other, each duller than the last.
 function open(big) {
   const [l, p, w] = SIZE[big], at = Array.from({ length: 7 }, (_, i) => .018 + l * .42 * ((i + some(.2, .8)) / 7) ** 1.35)
   return [0, 1].map(() => {
     const b = room(l * 1.25)
-    at.forEach((t, i) => noise(b, 'band', 1500 * p / (1 + i * .3), 420 * p, .07 + l * .055 * i * .5, .8 / (1 + i * .42) * some(.75, 1.15), { at: t + some(0, .007), q: .5, a: .004 + i * .003 }))
+    at.forEach((t, i) => noise(b, 'band', 1250 * p / (1 + i * .3), 400 * p, .07 + l * .055 * i * .5, .8 / (1 + i * .42) * some(.75, 1.15), { at: t + some(0, .007), q: .5, a: .004 + i * .003 }))
     noise(b, 'low', 1900 * p, 260 * p, l * .5, .5, { at: .012, q: .6, a: .02 })
     noise(b, 'low', 210 * p, 80, l * .42, .4 * w, { at: .01, q: .8, a: .015 })
     return done(b)
@@ -163,8 +163,8 @@ function closed(big) {
   const [l, p, w] = SIZE[big], d = .16 + l * .17
   return [0, 1].map(() => {
     const b = room(d * 2.6)
-    for (let i = 0; i < 9; i++) noise(b, 'band', some(900, 3200) * p, 700 * p, .022, .75 * .86 ** i, { at: .003 + i * some(.0045, .008), q: .6 })
-    noise(b, 'low', 4200 * p, 620 * p, d, .75, { at: .004, q: .6, a: .006 })
+    for (let i = 0; i < 9; i++) noise(b, 'band', some(650, 2100) * p, 600 * p, .022, .75 * .86 ** i, { at: .003 + i * some(.0045, .008), q: .6 })
+    noise(b, 'low', 2500 * p, 480 * p, d, .8, { at: .004, q: .6, a: .006 })
     noise(b, 'band', 270 * p, 210 * p, d * .8, .42 * w, { at: .006, q: 1.6, a: .008 })
     return done(b)
   })
@@ -187,6 +187,8 @@ function far(big) {
 export const GROUND = { deck: 'metal', grate: 'metal', steel: 'metal', plate: 'metal', panel: 'metal', corr: 'metal', paint: 'metal', hazard: 'metal', rust: 'metal', scrap: 'metal', vent: 'metal', planks: 'wood', crate: 'wood', sand: 'dirt', dirt: 'dirt', gravel: 'dirt', cloth: 'dirt', snow: 'snow', concrete: 'stone', brick: 'stone', plaster: 'stone', rock: 'stone', dark: 'stone' }
 // A step is a heel and then a toe. Both have to be heard on a phone, so most of it is above 300.
 const heel = (f) => (b, at, v) => { const r = some(.88, 1.14); f(b, at, v, r); f(b, at + some(.045, .065), v * some(.4, .55), r * 1.18) }
+// So that none of them gives away more than another.
+const EVEN = { metal: .57, wood: .41, stone: .59, dirt: .56, snow: .375 }
 const STEPS = {
   metal: heel((b, at, v, r) => { thump(b, 150 * r, 88 * r, .012, .05, v * .42, { at }); ring(b, 305 * r, .075, v * .42, { at, set: [1, 1.63, 2.41, 3.9] }); noise(b, 'band', 1700 * r, 1100, .022, v * .5, { at, q: .8 }) }),
   wood: heel((b, at, v, r) => { thump(b, 165 * r, 105 * r, .012, .06, v * .42, { at }); noise(b, 'band', 420 * r, 330, .045, v * .7, { at, q: 2 }); noise(b, 'band', 1500 * r, 900, .014, v * .35, { at }) }),
@@ -281,13 +283,13 @@ const REST = {
   creak: one(2, 3, b => { const f = some(105, 170); voice(b, { from: f, to: f * some(.75, 1.3), l: some(1, 1.7), v: 1, mouth: [f * 3.1, f * 5.2, f * 8.3], rough: .3, breath: .08, beat: some(9, 15), a: .3, up: 1.15 }); ring(b, f * 2, .5, .25, { at: .5, a: .2 }) }, .5),
   gust: one(3.4, 2, b => { noise(b, 'band', 420, 760, 1.3, 1, { a: .9, q: 3 }); noise(b, 'band', 760, 480, 1.1, .4, { at: .5, a: .7, q: 6 }) }, .5),
   drip: one(1, 4, b => { const f = some(800, 1500); for (let i = 0; i < 4; i++) thump(b, f, f * 1.55, .012, .035, .9 * .36 ** i, { at: .001 + i * .17, a: .002 }) }, .5),
-  bird: one(1.5, 4, b => { const f = some(2100, 3000), n = 2 + rnd() * 4 | 0, l = some(.07, .12), up = some(-.3, .35); for (let i = 0; i < n; i++) { const x = room(l); let p = 0; for (let k = 0; k < x.length; k++) { const t = k / x.length; p += f * (1 + up * t + .05 * Math.sin(t * 30)) / RATE; x[k] = Math.sin(p * TAU) * Math.sin(Math.PI * t) ** 1.5 } lay(b, x, i * some(.13, .2), some(.5, 1)) } }, .4),
+  bird: one(1.5, 4, b => { const f = some(1650, 2350), n = 2 + rnd() * 4 | 0, l = some(.07, .12), up = some(-.3, .35); for (let i = 0; i < n; i++) { const x = room(l); let p = 0; for (let k = 0; k < x.length; k++) { const t = k / x.length; p += f * (1 + up * t + .05 * Math.sin(t * 30)) / RATE; x[k] = Math.sin(p * TAU) * Math.sin(Math.PI * t) ** 1.5 } lay(b, x, i * some(.13, .2), some(.5, 1)) } }, .4),
   gull: one(1.9, 3, b => { const f = some(620, 760); for (let i = 0; i < 3; i++) voice(b, { at: i * .5, from: f * 1.05, to: f * .72, l: .42, v: .9 * .8 ** i, mouth: [1250, 2500, 3700], rough: .12, breath: .1, a: .05, up: 1.35 }) }, .42),
   // What is left in the ears after something went off close by.
   ear: one(1.6, 1, b => { note(b, 3650, 0, 1, .7, 0); note(b, 5230, 0, .7, .3, 0) }, .05)
 }
 for (const k in GUNS) REST[k] = { many: 3, make: () => shot(GUNS[k]) }
-for (const k in STEPS) REST['step-' + k] = one(.28, 5, b => STEPS[k](b, 0, 1), .5)
+for (const k in STEPS) REST['step-' + k] = one(.28, 5, b => STEPS[k](b, 0, 1), EVEN[k])
 for (const k in HITS) REST['hit-' + k] = one(.5, 4, HITS[k], .4)
 for (const k in PARTS) REST[k] = one(.5, 2, PARTS[k], .3)
 for (const k in SIZE) { REST['open-' + k] = { many: 1, make: () => open(k) }; REST['closed-' + k] = { many: 1, make: () => closed(k) }; REST['far-' + k] = { many: 2, make: () => far(k) } }
