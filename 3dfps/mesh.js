@@ -161,14 +161,49 @@ function rock(h, b, c) {
   for (const t of tris) put(...t)
 }
 
+// A part of a tube, seen from one side only: a roof, or the skin of a plane with
+// room for a door. from and to are in turns: 0 is level, .25 straight up. inner:
+// it is seen from within.
+function shell(h, b, c) {
+  const d = sub(b.b, b.a), len = Math.hypot(...d), u = unit(d), [s, t] = frame(u), turn = b.to - b.from, n = Math.max(2, Math.ceil(b.sides * turn)), rows = Math.max(1, Math.round(len / 2.6)), at = h.n, w = b.inner ? -1 : 1, slope = (b.r - b.r2) / (len || 1), arc = turn * 6.283 * b.r, open = turn < .999
+  for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
+    const a = (b.from + turn * i / n) * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), k = j / rows, r = b.r + (b.r2 - b.r) * k, e = [0, 1, 2].map(m => s[m] * p + t[m] * q), o = [0, 1, 2].map(m => b.a[m] + d[m] * k + e[m] * r)
+    h.corner(...o, ...unit(e.map((v, m) => (v + u[m] * slope) * w)), arc * i / n, k * len, c, ...o, b.edge === false ? null : [open ? arc * i / n : 9, open ? arc * (1 - i / n) : 9, 9, 9])
+  }
+  for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) { const k = at + j * (n + 1) + i, m = k + n + 1; w > 0 ? h.idx.push(k, m, k + 1, k + 1, m, m + 1) : h.idx.push(k, k + 1, m, k + 1, m + 1, m) }
+}
+
+// What is between two outlines with as many corners each, both of them flat and
+// without dents: wings, fins, glass that leans, a box with a corner cut off.
+function hull(h, b, c) {
+  const n = b.a.length, all = [...b.a, ...b.b], mid = [0, 1, 2].map(i => all.reduce((v, p) => v + p[i], 0) / all.length)
+  const face = l => {
+    let q = [0, 0, 0]
+    for (let i = 1; i + 1 < l.length; i++) q = cross(sub(l[i], l[0]), sub(l[i + 1], l[0])).map((v, m) => v + q[m])
+    if (Math.hypot(...q) < 1e-5) return
+    let m = unit(q); const o = [0, 1, 2].map(i => l.reduce((v, p) => v + p[i], 0) / l.length)
+    if (m[0] * (o[0] - mid[0]) + m[1] * (o[1] - mid[1]) + m[2] * (o[2] - mid[2]) < 0) { l = [...l].reverse(); m = m.map(v => -v) }
+    const ax = Math.abs(m[1]) > .6 ? [0, 2] : Math.abs(m[0]) > .6 ? [2, 1] : [0, 1], uv = p => [p[ax[0]], p[ax[1]]], rim = p => l.length === 4 ? l.map((s, i) => { const e = sub(l[(i + 1) % 4], s); return Math.hypot(...cross(sub(p, s), e)) / (Math.hypot(...e) || 1) || 0 }) : null
+    if (l.length === 4) { const k = h.n; for (const p of l) h.corner(...p, ...m, ...uv(p), c, ...o, rim(p)); h.idx.push(k, k + 1, k + 2, k, k + 2, k + 3); return }
+    // From the middle, with a line all around.
+    const k = h.corner(...o, ...m, ...uv(o), c, ...o, [Math.min(...l.map((s, i) => { const e = sub(l[(i + 1) % l.length], s); return Math.hypot(...cross(sub(o, s), e)) / Math.hypot(...e) })), 9, 9, 9])
+    for (const p of l) h.corner(...p, ...m, ...uv(p), c, ...o, [0, 9, 9, 9])
+    for (let i = 0; i < l.length; i++) h.idx.push(k, k + 1 + i, k + 1 + (i + 1) % l.length)
+  }
+  face(b.a); face(b.b)
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; face([b.a[i], b.a[j], b.b[j], b.b[i]]) }
+}
+
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
-  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam))
+  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull))
   for (const l of map.looks) {
     const h = out[l.gate === undefined ? l.m : `${l.m}#${l.gate}`] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
     else if (l.tube) tube(h, l, c)
     else if (l.beam) beam(h, l, c)
+    else if (l.shell) shell(h, l, c)
+    else if (l.hull) hull(h, l, c)
     else box(h, l, c, world, moved.get(l))
   }
   return out

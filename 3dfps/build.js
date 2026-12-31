@@ -31,6 +31,8 @@ export class Build {
     this.signs = []
     // What comes and goes in a survival: see horde.js.
     this.gates = []
+    // Shutters: see doors.js.
+    this.doors = []
   }
 
   // What is built in f is only there at times. o: { open, shut } are the rounds
@@ -42,6 +44,15 @@ export class Build {
     for (const b of this.solids.slice(n)) { b.gate = g.id; g.boxes.push(b) }
     for (const b of this.looks.slice(k)) b.gate = g.id
     return g
+  }
+
+  // A shutter: f builds it, shut. (x, z) is its middle, w how wide it is, along x
+  // or z, and h how far it goes up.
+  door(x, z, along, w, h, f, near = 2.5) {
+    const n = this.solids.length, k = this.looks.length, id = 1000 + this.doors.length, [X, Z] = this.at(x, z), t = (along === 'x') !== this.sw
+    f(this)
+    for (const b of this.looks.slice(k)) b.gate = id
+    this.doors.push({ id, x: X, z: Z, y: 0, h, near, dx: t ? w / 2 : 0, dz: t ? 0 : w / 2, open: 0, wait: 0, boxes: this.solids.slice(n).map(b => { b.gate = id; return [b, b.y1, b.y2] }) })
   }
 
   // Where a point is on the map.
@@ -127,6 +138,14 @@ export class Build {
     }
   }
 
+  // Only seen: a part of a tube, and what is between two outlines [[x, y, z], ...].
+  // See mesh.js.
+  shell(ax, ay, az, bx, by, bz, r, from, to, m, c = '#ffffff', { r2 = r, sides = 22, inner = false, edge } = {}) {
+    const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz)
+    this.looks.push({ shell: true, a: [x1, ay, z1], b: [x2, by, z2], r, r2, from, to, m, c, sides, inner, edge })
+  }
+  hull(a, e, m, c = '#ffffff') { const on = l => l.map(([x, y, z]) => { const [u, v] = this.at(x, z); return [u, y, v] }); this.looks.push({ hull: true, a: on(a), b: on(e), m, c }) }
+
   // A floor with holes in it, its top at y.
   slab(x1, z1, x2, z2, y, thick, m, c, holes = []) {
     let parts = [[x1, z1, x2, z2]]
@@ -175,9 +194,9 @@ export class Build {
     const len = n * run
     for (const s of [-1, 1]) {
       const px = x + Math.abs(dz) * s * (w + .04), pz = z + Math.abs(dx) * s * (w + .04)
-      this.beam(px, y1 + .1, pz, px + dx * len, y2 - .05, pz + dz * len, .09, YELLOW, .3)
-      this.beam(px, y1 + 1.05, pz, px + dx * len, y2 + 1, pz + dz * len, .05, YELLOW)
-      for (let k = 0; k <= 3; k++) { const t = k / 3; this.beam(px + dx * len * t, y1 + (y2 - y1) * t, pz + dz * len * t, px + dx * len * t, y1 + (y2 - y1) * t + 1.02, pz + dz * len * t, .05, YELLOW) }
+      this.beam(px, y1 + .1, pz, px + dx * len, y2 - .05, pz + dz * len, .09, this.bar, .3)
+      this.beam(px, y1 + 1.05, pz, px + dx * len, y2 + 1, pz + dz * len, .05, this.bar)
+      for (let k = 0; k <= 3; k++) { const t = k / 3; this.beam(px + dx * len * t, y1 + (y2 - y1) * t, pz + dz * len * t, px + dx * len * t, y1 + (y2 - y1) * t + 1.02, pz + dz * len * t, .05, this.bar) }
       // The sides are closed, so that nobody walks off by accident.
       for (let k = 0; k < 4; k++) {
         const a = len * k / 4, b = len * (k + 1) / 4, y = y1 + (y2 - y1) * (k + 1) / 4
@@ -225,8 +244,8 @@ export class Build {
     const px = x + dx * .42, pz = z + dz * .42
     // Something to lean on, or one would climb in under the floor above.
     this.box(px - Math.abs(dz) * .4 - Math.abs(dx) * .04, y1, pz - Math.abs(dx) * .4 - Math.abs(dz) * .04, px + Math.abs(dz) * .4 + Math.abs(dx) * .04, y2 - .02, pz + Math.abs(dx) * .4 + Math.abs(dz) * .04, null, '', { thin: true })
-    for (const s of [-1, 1]) this.beam(px + dz * s * .28, y1, pz + dx * s * .28, px + dz * s * .28, y2 + 1, pz + dx * s * .28, .07, YELLOW)
-    for (let y = y1 + .3; y < y2 + .1; y += .33) this.beam(px + dz * .28, y, pz + dx * .28, px - dz * .28, y, pz - dx * .28, .045, YELLOW)
+    for (const s of [-1, 1]) this.beam(px + dz * s * .28, y1, pz + dx * s * .28, px + dz * s * .28, y2 + 1, pz + dx * s * .28, .07, this.bar)
+    for (let y = y1 + .3; y < y2 + .1; y += .33) this.beam(px + dz * .28, y, pz + dx * .28, px - dz * .28, y, pz - dx * .28, .045, this.bar)
   }
 
   lamp(x, y, z, bright = 1) {

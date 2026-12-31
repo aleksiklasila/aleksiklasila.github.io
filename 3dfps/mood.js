@@ -15,8 +15,9 @@ const M = {
   fog: { name: 'Fog', sun: [.5, .7, -.4], glow: '#aab4b8', power: .5, low: [.24, .27, .28], top: [.16, .18, .2], haze: '#3d4648', far: [4, 44], clouds: .2, above: '#92a0a6', below: '#555c5c', fill: 2.6, wet: .6, lamps: 1.8 },
   storm: { name: 'Storm at night', sun: [.45, .7, .5], glow: '#a4b6c8', power: .55, low: [.16, .2, .25], top: [.06, .08, .11], haze: '#27313b', far: [10, 95], clouds: .2, above: '#8b9cb2', below: '#4d555c', fill: 2.6, wet: 1, fall: 'rain', lamps: 1.9 },
   ember: { name: 'The city burns', sun: [-.7, .32, -.4], glow: '#ff9a5c', power: 1.2, low: [.42, .2, .12], top: [.08, .07, .1], haze: '#4a2e28', far: [12, 85], clouds: .3, above: '#a08a94', below: '#5d4c46', fill: 3.1, wet: .4, lamps: 1.7 },
-  under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 2, wet: 0, lamps: 1.7 }
+  under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 2, wet: 0, lamps: 1.7 },
+  lit: { name: 'Under a roof', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.2, .24, .27], top: [.1, .12, .14], haze: '#39434a', far: [16, 95], clouds: .2, above: '#aebac4', below: '#7d7c78', fill: 2.6, wet: 0, lamps: 1.5 }
 }
-const OF = { rig: ['noon', 'dusk', 'rain', 'noon'], bridge: ['frost', 'snow', 'dawn', 'frost'], dune: ['heat', 'dusk', 'dawn', 'heat'], missile: ['gray', 'dawn', 'noon', 'dusk'], yard: ['dawn', 'gray', 'dusk', 'noon'],
+const OF = { lock: ['lit'], ice: ['frost', 'snow', 'dawn', 'frost'], rig: ['noon', 'dusk', 'rain', 'noon'], bridge: ['frost', 'snow', 'dawn', 'frost'], dune: ['heat', 'dusk', 'dawn', 'heat'], missile: ['gray', 'dawn', 'noon', 'dusk'], yard: ['dawn', 'gray', 'dusk', 'noon'],
   house: ['night', 'fog', 'night', 'storm'], street: ['ember', 'night', 'fog', 'ember'], tunnel: ['under'], cube: ['under'], ferry: ['storm'] }
 export const mood = map => { const l = OF[map.site]; return M[l[(map.seed * 7 + (map.seed >> 3) & 3) % l.length]] }

@@ -1,7 +1,8 @@
 // The layouts: the same on every phone, and good to play.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SITES, sitesFor, build, judge, seeds, codeOf, mapOf, planOf, another } from '../maps.js'
+import { run } from '../doors.js'
+import { SITES, sitesFor, build, prepare, settle, judge, seeds, codeOf, mapOf, planOf, another } from '../maps.js'
 import { sum } from '../tools/sum.mjs'
 import { GOOD, SUMS } from '../good.js'
 
@@ -72,5 +73,24 @@ test('every kind of a place is there to be played, and the next one is another',
   for (const site of Object.keys(SITES)) {
     for (const kind of Object.keys(SITES[site].plans)) assert.ok(seeds(site).filter(s => planOf(site, s) === kind).length >= (SITES[site].horde ? 20 : 40), `${site}: ${kind}`)
     for (let i = 0, last; i < 20; i++) { const s = another(site, last), kind = planOf(site, s); assert.ok(seeds(site).includes(s)); assert.notEqual(kind, last); last = kind }
+  }
+})
+
+test('a shutter rises for whoever is near, and shuts behind them', () => {
+  const map = prepare('lock', seeds('lock')[0]), d = map.doors[0], [box, y1] = d.boxes[0], { world } = map, X = d.dx ? 0 : 1, sees = () => world.sees(d.x - X, 1.2, d.z - (1 - X), d.x + X, 1.2, d.z + (1 - X))
+  const p = { alive: true, x: d.x + 9, y: 0, z: d.z }, wait = s => { for (let t = 0; t < s; t += 1 / 60) run(map, [p], 1 / 60) }
+  settle(map); wait(1)
+  assert.ok(!sees() && box.y1 === y1, 'shut at first')
+  p.x = d.x + 1.5; wait(.2); assert.ok(!sees(), 'not at once')
+  wait(1); assert.ok(sees() && world.free(d.x, 0, d.z), 'open')
+  // Up in the hallway nobody opens it.
+  p.y = 3.5; wait(2); assert.ok(!sees(), 'shut again')
+  p.y = 0; wait(1.2); p.alive = false; wait(2); assert.ok(!sees(), 'not for the dead')
+})
+
+test('one gets up the tower in the snow, and through the tunnel below it', () => {
+  for (const s of seeds('ice').slice(0, 12)) {
+    const map = build('ice', s), { nav } = judge(map), from = nav.closest(...map.starts[1][3], 1.6, true)
+    for (const [x, y, z] of [[1, 8.7, 0], [0, -3, 0]]) assert.ok(nav.path(from, nav.closest(x, y, z, 1.8, true)), `seed ${s}: no way to ${y}`)
   }
 })

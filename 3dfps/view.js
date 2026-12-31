@@ -196,9 +196,10 @@ export class View {
     this.weather(map)
     this.details(map)
     this.sheet.position.y = map.sea
-    this.sheet.visible = !map.inside
+    this.sheet.visible = !map.inside && !map.dry
     this.gated = (map.gates || []).map(g => ({ g, on: shut(g, 1, 99), list: group.children.filter(m => m.userData.gate === g.id) }))
     for (const o of this.gated) this.swing(o)
+    this.doors = (map.doors || []).map(d => ({ d, list: group.children.filter(m => m.userData.gate === d.id) }))
     if (map.foes) { ready(map); breed([...map.cast.pests, ...map.foes, ...map.foes.includes('brood') ? ['crawler'] : [], map.cast.boss]) }
     if (first) await this.warm()
     const mine = await this.light.bake(group, keys.map(k => all[k]), map, () => this.map === map)
@@ -212,6 +213,10 @@ export class View {
   swing(o) { for (const m of o.list) m.visible = o.g.trap ? !o.on : !!o.on }
   // What changes on the map while it is played: see stage.js.
   changes(f) {
+    for (const o of this.doors || []) {
+      const y = o.d.open * o.d.h
+      if (o.y !== y) { o.y = y; for (const m of o.list) m.position.y = y; if (o.d.starts) this.onGate?.({ boxes: o.d.boxes.map(b => b[0]) }, true) }
+    }
     const s = f?.stage
     for (const o of this.gated || []) {
       // Sparks before the fire, for who looks where they walk.
@@ -384,7 +389,7 @@ export class View {
       const rig = [[0, 22, 0, 60, 7, 30], [-20, 9, 0, 5, 20, 5], [20, 9, 0, 5, 20, 5], [-6, 46, 0, 3, 42, 3], [-6, 34, 0, 8, 18, 8], [18, 31, 0, 18, 11, 16], [-22, 29, 0, 11, 8, 12]]
       far(-420, -560, rig); far(640, -300, rig).scale.setScalar(.8)
       far(180, 620, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]])
-    } else if (map.site === 'bridge') {
+    } else if (map.site === 'bridge' || map.site === 'ice') {
       const r = dice(map.seed + 5), peak = new MeshLambertMaterial({ vertexColors: true, fog: false, emissive: haze, emissiveIntensity: .1 }), snow = new Color('#dfe8f0'), rock = new Color('#6d7780'), c = new Color()
       for (let i = 0; i < 40; i++) {
         const a = (i + r() * .7) / 40 * 6.283, near = i % 2, d = near ? 330 : 470 + r() * 90, h = near ? 50 + r() * 60 : 110 + r() * 120, g = new CylinderGeometry(3, h * (1 + r() * .4), h, 19, 11), p = g.attributes.position, ink = new Float32Array(p.count * 3), moved = new Map()
@@ -419,7 +424,7 @@ export class View {
         if (h > 34) l.push([0, h + 5, 0, w * .62, 10, 11], [w * .1, h + 17, 0, .7, 16, .7]); else if (k < .35) l.push([w * .2, h + 5.4, 2, 5.4, 5, 5.4], [w * .2 - 2, h + 2, 0, .5, 4, .5], [w * .2 + 2, h + 2, 0, .5, 4, .5], [w * .2 - 2, h + 2, 4, .5, 4, .5]); else if (k < .7) l.push([-w * .24, h + 2.4, 0, 6, 3.8, 7], [w * .3, h + 5, 3, .5, 9, .5], [w * .3, h + 8, 3, 3.4, .4, .4]); else l.push([-w * .7, h * .3, 2, w * .5, h * .6, 14])
         far(Math.sin(a) * d, Math.cos(a) * d, l, 0) }
     }
-    if (map.site !== 'bridge') own(melt(away, gray))
+    if (map.site !== 'bridge' && map.site !== 'ice') own(melt(away, gray))
   }
 
   // A canvas is empty after its size has changed. So this only takes a note, and

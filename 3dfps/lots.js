@@ -43,8 +43,8 @@ export function ground(b, F, m = 'dirt', c = '#ffffff') { b.slab(-F.LONG, -F.SID
 
 // Large pieces, drawn around 0, 0 along x: l long, d deep, h high. n: how much of
 // it, from 0 to 1. They keep free what has to stay free around them.
-const wheels = (b, l) => { for (const x of l) for (const z of [-1.05, 1.05]) wheel(b, x, .5, z, .15, .5) }
-function cab(b, x, c) { b.box(x, .5, -1.25, x + 2, 2.9, 1.25, 'paint', c); b.look(x - .04, 1.7, -1.1, x, 2.6, 1.1, 'dark', '#15191b'); b.look(x + .3, 1.7, -1.28, x + 1.4, 2.5, 1.28, 'dark', '#15191b'); b.box(x + .2, 0, -1.1, x + 1.8, .5, 1.1, 'steel', DARK); cabin(b, x, x + 2, .6, 2.9, 1.25, -1, c)
+export const wheels = (b, l) => { for (const x of l) for (const z of [-1.05, 1.05]) wheel(b, x, .5, z, .15, .5) }
+export function cab(b, x, c) { b.box(x, .5, -1.25, x + 2, 2.9, 1.25, 'paint', c); b.look(x - .04, 1.7, -1.1, x, 2.6, 1.1, 'dark', '#15191b'); b.look(x + .3, 1.7, -1.28, x + 1.4, 2.5, 1.28, 'dark', '#15191b'); b.box(x + .2, 0, -1.1, x + 1.8, .5, 1.1, 'steel', DARK); cabin(b, x, x + 2, .6, 2.9, 1.25, -1, c)
   // The front wheels, in an arch.
   for (const s of [-1, 1]) { b.tube(x + 1.48, .5, s * 1.25, x + 1.48, .5, s * 1.262, .62, 'paint', '#17191a', { sides: 16, cap: 'disc' }); wheel(b, x + 1.48, .5, s * 1.15, .15, .5) } }
 function lorry(b, x, full) {
@@ -142,7 +142,7 @@ export const PIECES = {
 
 // Fills a lane: along x at a place across, or the other way around. Every piece
 // is separated from the next by a way, and not all begin at the same place.
-function lane(b, F, along, at, from, to, deep, list, once) {
+export function lane(b, F, along, at, from, to, deep, list, once) {
   const { r } = b, fits = u => list.filter(([k]) => PIECES[k].l <= to - u && PIECES[k].d <= deep + .1 && !(once.has(k)))
   let u = from + between(r, 0, 1.6), last = null, put = 0
   for (let l; (l = fits(u)).length;) {

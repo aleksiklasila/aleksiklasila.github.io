@@ -101,6 +101,9 @@ export class Brain {
     }
     const w = g.gun(p)
     if (!to && w.scope && g.dice() < .75) to = pick(g, g.map.nests, p)
+    // A place everybody wants: whoever is up there sees all.
+    const hill = !to && g.map.draw && g.dice() < g.map.draw
+    if (hill) to = pick(g, g.map.nests, p)
     if (!to) {
       // Towards where the others are, more or less.
       let l = g.map.spots
@@ -120,7 +123,7 @@ export class Brain {
     this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) + round(u) : bad ? round : undefined)
     this.k = 0
     if (!this.way) { this.way = null; this.spot = null; return }
-    this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : w.scope && !this.spot ? 4 + g.dice() * 6 : 0
+    this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : (w.scope || hill) && !this.spot ? 4 + g.dice() * 6 : 0
   }
 
   // Which way to go along the path. False at the end of it.

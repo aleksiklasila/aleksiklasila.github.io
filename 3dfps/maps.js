@@ -14,6 +14,9 @@ import { street, STREETS } from './street.js'
 import { tunnel, TUNNELS } from './tunnel.js'
 import { cube, CUBES } from './cube.js'
 import { ferry, SHIPS } from './ferry.js'
+import { shutter, ROOMS } from './shutter.js'
+import { hollow, HOLLOWS } from './hollow.js'
+import { lift } from './doors.js'
 import { ways, trial } from './trial.js'
 
 export const SITES = {
@@ -24,6 +27,8 @@ export const SITES = {
   bridge: { name: 'Longspan', size: 'Large', make: bridge, stand: 1.5, plans: SPANS, about: 'One end against the other: along the train, under the deck, or far down by the river' },
   dune: { name: 'Claytown', size: 'Medium', make: dune, stand: 1.2, plans: DUNES, about: 'Three lanes between houses of clay, with alleys and roofs from one to the other' },
   missile: { name: 'Silo Wood', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
+  lock: { name: 'Shutter Room', size: 'Small', make: shutter, stand: .6, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
+  ice: { name: 'White Hollow', size: 'Large', make: hollow, stand: 1.4, plans: HOLLOWS, about: 'A tower in the snow, seen from everywhere. Huts and hills beside it, a tunnel below' },
   // For a survival, see horde.js: these have stages.
   house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
   street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
@@ -57,7 +62,7 @@ export function another(site, last) {
 }
 export function build(site, seed, kind = planOf(site, seed)) {
   const m = SITES[site].make(dice(seed * 2654435761 >>> 0), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
-  return { site, seed, kind, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
+  return { site, seed, kind, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 
 export function prepare(site, seed, kind) {
@@ -69,7 +74,10 @@ export function prepare(site, seed, kind) {
 export function settle(map) {
   if (map.nav) return map.nav
   if (map.regions) return ways(map)
-  const world = map.world ??= new World(map), nav = map.nav = new Nav(world, map), node = ([x, y, z]) => nav.closest(x, y, z, 1.6, true)
+  const world = map.world ??= new World(map)
+  lift(map, true)
+  const nav = map.nav = new Nav(world, map), node = ([x, y, z]) => nav.closest(x, y, z, 1.6, true)
+  lift(map, false)
   // Starts have to be in the open and joined to everything.
   for (const i of [1, 2]) map.starts[i] = map.starts[i].filter(s => world.free(s[0], s[1] + .02, s[2]) && node(s) >= 0)
   // Nobody gets shot at home from the other home. A start that can be seen from

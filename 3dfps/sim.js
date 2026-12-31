@@ -1,5 +1,6 @@
 // The match itself. What runs here is the truth for whoever plays alone and for
 // the host of a room. Guests run the same Field, but only their own soldier.
+import { run } from './doors.js'
 import { ballsOf } from './zeds.js'
 import { HANG } from './wild.js'
 import { WEB, webs } from './giants.js'
@@ -205,6 +206,7 @@ export class Field {
 
   common() {
     this.time += STEP
+    if (this.map.doors) run(this.map, this.soldiers, STEP)
     for (const n of this.nades) { n.left -= STEP; n.hit = 0; fly(this.world, n, STEP)
       if (n.snap) {
         if (n.hit) { n.vx = n.vy = n.vz = 0; n.left = 0; continue }
