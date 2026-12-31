@@ -7,7 +7,7 @@ export function shuffle(r, l) { const o = l.slice(); for (let i = o.length - 1; 
 export const TALL = 3.4
 
 export class Keep {
-  constructor(b) { this.b = b; this.regions = []; this.holes = []; this.vaults = []; this.traps = []; this.lifts = [] }
+  constructor(b) { this.b = b; this.regions = []; this.holes = []; this.vaults = []; this.traps = []; this.lifts = []; this.holds = [] }
   // Where one may be, from one round to another. at: a place in the middle of it.
   region(x1, z1, x2, z2, y1, y2, o, at) {
     const [a, b, c, d] = this.b.area(x1, z1, x2, z2), [x, z] = this.b.at(at?.[0] ?? (x1 + x2) / 2, at?.[2] ?? (z1 + z2) / 2)
@@ -17,6 +17,8 @@ export class Keep {
   }
   // Where the dead come from. near: how close one may be to it.
   hole(x, y, z, o) { const [X, Z] = this.b.at(x, z); this.holes.push({ x: X, y, z: Z, ...o }) }
+  // Where a way in is held from.
+  hold(x, y, z) { const [X, Z] = this.b.at(x, z); this.holds.push([X, y, Z]) }
   // One that comes along these points: over a rail, out of a high window.
   comes(points, o) { const l = points.map(([x, y, z]) => { const [X, Z] = this.b.at(x, z); return [X, y, Z] }), [x, y, z] = l[0]; this.holes.push({ x, y, z, over: l.slice(1, -1), to: l.at(-1), time: 1.4, ...o }) }
   // A way only they take. over: points in between.
@@ -29,7 +31,7 @@ export class Keep {
     this.b.gate({ trap: h }, k => { k.look(x1 + .1, y + .03, z1 + .1, x2 - .1, y + .1, z2 - .1, 'glow', '#ff7a2a') })
     this.traps.push(h)
   }
-  get parts() { const { regions, holes, vaults, traps, lifts } = this; return { regions, holes, vaults, traps, lifts, gates: this.b.gates } }
+  get parts() { const { regions, holes, vaults, traps, lifts, holds } = this; return { regions, holes, vaults, traps, lifts, holds, gates: this.b.gates } }
 
   // A stair with a floor above that has a hole for it, closed with boards until
   // round open. Gives that hole. (x, z): its low end.

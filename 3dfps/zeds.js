@@ -11,19 +11,19 @@ import { GREAT } from './giants.js'
 // much of a hit counts there. claw: what a blow takes.
 // does: what else it can do.
 export const ZEDS = {
-  walker: { name: 'Walker', hp: 58, up: 4.6, pace: [.34, .7], claw: 13, body: 1, head: 1, size: 1 },
-  gasser: { name: 'Gas trooper', hp: 105, up: 5, pace: [.5, .65], claw: 12, body: 1, head: 1, size: 1.02, does: ['spit'], every: 4.5 },
+  walker: { name: 'Walker', hp: 58, up: 1.6, pace: [.34, .7], claw: 13, body: 1, head: 1, size: 1 },
+  gasser: { name: 'Gas trooper', hp: 105, up: 2.5, pace: [.5, .65], claw: 12, body: 1, head: 1, size: 1.02, does: ['spit'], every: 4.5 },
   hulk: { name: 'Hulk', hp: 320, up: 14, pace: [.5, .6], claw: 34, body: .32, head: 1.15, size: 1.24, slow: 1.35, does: ['charge'], every: 7 },
   // Animals, see beasts.js. high: up to where one can hit them. balls: where, as
   // [x, y, z, how large, is it the head], the head at -z.
-  rats: { name: 'Rat swarm', hp: 40, up: 2.8, pace: [.86, 1], claw: 8, body: 1, head: 1, size: 1, high: .42, balls: [[0, .16, 0, .34], [0, .15, .42, .27], [0, .15, -.36, .24]] },
-  hound: { name: 'Hound', hp: 46, up: 3.2, pace: [1, 1.12], claw: 10, body: 1, head: 1, size: 1.08, does: ['pounce'], every: 5, high: 1, balls: [[0, .64, .26, .19], [0, .66, -.14, .22], [0, .86, -.55, .15, 1], [0, .3, 0, .22]] },
-  crawler: { name: 'Crawler', hp: 20, up: 1.2, pace: [.74, .9], claw: 6, body: 1, head: 1, size: .62, slow: 1.2, high: .8, balls: [[0, .42, -.12, .27, 1], [0, .5, .36, .28]] },
-  spider: { name: 'Cave spider', hp: 86, up: 4, pace: [.84, .96], claw: 14, body: 1, head: 1, size: 1.12, does: ['pounce'], every: 4, high: .85, balls: [[0, .42, -.12, .25, 1], [0, .5, .4, .29]] },
-  brood: { name: 'Brood spider', hp: 180, up: 7, pace: [.46, .56], claw: 15, body: 1, head: .8, size: 1.3, litter: 'crawler', high: 1, balls: [[0, .42, -.14, .24, 1], [0, .58, .5, .42]] },
-  raptor: { name: 'Raptor', hp: 88, up: 4.2, pace: [1, 1.12], claw: 16, body: 1, head: 1, size: 1.02, does: ['pounce'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.74, .16, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
-  spitter: { name: 'Spitter', hp: 105, up: 5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: .98, does: ['spit'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.72, .17, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
-  crab: { name: 'Shell crab', hp: 150, up: 7, pace: [.6, .72], claw: 20, body: .34, head: 1.3, size: 1.25, slow: 1.2, high: .75, balls: [[0, .44, .03, .33], [0, .62, -.24, .15, 1]] },
+  rats: { name: 'Rat swarm', hp: 40, up: 1, pace: [.86, 1], claw: 8, body: 1, head: 1, size: 1, high: .42, balls: [[0, .16, 0, .34], [0, .15, .42, .27], [0, .15, -.36, .24]] },
+  hound: { name: 'Hound', hp: 46, up: 1, pace: [1, 1.12], claw: 10, body: 1, head: 1, size: 1.08, does: ['pounce'], every: 5, high: 1, balls: [[0, .64, .26, .19], [0, .66, -.14, .22], [0, .86, -.55, .15, 1], [0, .3, 0, .22]] },
+  crawler: { name: 'Crawler', hp: 20, up: .5, pace: [.74, .9], claw: 6, body: 1, head: 1, size: .62, slow: 1.2, high: .8, balls: [[0, .42, -.12, .27, 1], [0, .5, .36, .28]] },
+  spider: { name: 'Cave spider', hp: 86, up: 1.5, pace: [.84, .96], claw: 14, body: 1, head: 1, size: 1.12, does: ['pounce'], every: 4, high: .85, balls: [[0, .42, -.12, .25, 1], [0, .5, .4, .29]] },
+  brood: { name: 'Brood spider', hp: 180, up: 4, pace: [.46, .56], claw: 15, body: 1, head: .8, size: 1.3, litter: 'crawler', high: 1, balls: [[0, .42, -.14, .24, 1], [0, .58, .5, .42]] },
+  raptor: { name: 'Raptor', hp: 88, up: 1.6, pace: [1, 1.12], claw: 16, body: 1, head: 1, size: 1.02, does: ['pounce'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.74, .16, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
+  spitter: { name: 'Spitter', hp: 105, up: 2.5, pace: [.55, .7], claw: 12, body: 1, head: 1, size: .98, does: ['spit'], every: 4.5, high: 1.6, balls: [[0, .96, .12, .24], [0, 1, -.26, .23], [0, 1.42, -.72, .17, 1], [0, .5, .02, .2], [0, .98, .6, .13]] },
+  crab: { name: 'Shell crab', hp: 150, up: 3.5, pace: [.6, .72], claw: 20, body: .34, head: 1.3, size: 1.25, slow: 1.2, high: .75, balls: [[0, .44, .03, .33], [0, .62, -.24, .15, 1]] },
   // Those of a quarantine: people play them, see rounds.js.
   sick: { name: 'Infected', hp: 220, size: 1, body: 1, head: 1 },
   host: { name: 'The first infected', hp: 325, size: 1.08, body: 1, head: 1 },

@@ -27,7 +27,7 @@ const WAS = {
 const LOOKS = 4
 // wide: how broad. thin: how much flesh is gone. hides: what is before the face.
 const KINDS = {
-  walker: { thin: .75, eyes: '#ffd98a' },
+  walker: { thin: .75, eyes: '#ff5a34' },
   hulk: { thin: .1, wide: 1.5, eyes: '#ff9a3a', plates: true, hides: 'steel', cloth: ['', '#3c4347'], skin: '#7d8783', strong: 1 },
   // It carries what it throws, in two bottles on its back.
   gasser: { thin: .5, eyes: '#9cff5a', cloth: ['#55583a', '#44452f'], kit: true, hides: 'gas', tank: true },
@@ -184,6 +184,8 @@ export class Undead extends Soldier {
     this.odd = p.id * 1.7 % 1; this.lame = p.id % 3
   }
   hold() { }
+  // Where its eyes are, see eyes.js.
+  gaze(put) { const e = this.head.matrixWorld.elements, c = KINDS[this.p.zed].eyes; put(e, -.031, .157, -.115, c); put(e, .031, .157, -.115, c) }
   claw() { this.swing = 1; this.side = !this.side }
   roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
   show(p, dt) {

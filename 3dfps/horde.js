@@ -11,7 +11,10 @@ import { corner, lay, leave } from './rack.js'
 import { STEP } from './shared.js'
 
 // REST: between two rounds.
-export const REST = 9
+export // How many more come with each round, and how many more of them at once: late
+// ones cannot be held by standing still.
+const WAVE = 2.3, CROWD = 1.1, HASTE = .08
+const REST = 9
 const SAFE = 2.5
 // Normal, hard and extreme are 10, 15 and 20 rounds. Each: how much they take, how
 // many come, and how much health the end of a round gives back. A map without much
@@ -33,7 +36,7 @@ export class Horde extends Game {
     this.late = 0
     this.hard = hardOf(this.goal)
     this.heals = 70
-    this.crowd = o.crowd || 22
+    this.crowd = o.crowd || 32
     this.packs = []
     this.lock()
   }
@@ -90,6 +93,9 @@ export class Horde extends Game {
     for (const k of this.packs) if (!k.gun) { const d = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (d < near && !stage.peril(k)) { near = d; best = k } }
     if (best) return best
     const lead = this.soldiers.find(q => q.alive && !q.zed && !q.bot) || this.soldiers.find(q => q.alive && !q.zed)
+    // Each of them has a way in to hold, on the floor where the first one is.
+    const ways = this.map.holds?.filter(h => Math.abs(h[1] - lead.y) < 1.5 && !stage.peril({ x: h[0], y: h[1], z: h[2] }))
+    if (ways?.length && p.bot) { const mates = this.people.filter(q => q.bot && q.alive), i = mates.indexOf(p); return at(ways[i % ways.length]) }
     if (lead !== p && Math.hypot(lead.x - p.x, lead.y - p.y, lead.z - p.z) > 9) return lead
     for (let i = 0; i < 8; i++) { const s = { x: r.x1 + this.dice() * (r.x2 - r.x1), y: r.at[1], z: r.z1 + this.dice() * (r.z2 - r.z1) }; if (lead === p || Math.hypot(lead.x - s.x, lead.z - s.z) < 11) return s }
     return at(r.at)
@@ -129,13 +135,13 @@ export class Horde extends Game {
   // ---- rounds
   begin() {
     const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = this.hard, boss = n % 5 === 0
-    let k = Math.round((7 + n * 1.3) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
+    let k = Math.round((7 + n * WAVE) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
     // The last round is always that of the red one.
     const foe = n >= this.goal ? 'boss' : this.map.foes[n / 5 - 1], order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss'), { cast } = this.map
     this.queue = []
     while (k--) {
       let kind = 'walker', v = this.dice()
-      for (const z of [...n > 1 ? cast.pests.slice(0, n > 3 ? 2 : 1) : [], ...known]) if ((v -= (cast.mix?.[z] ?? MIX[z]) * (.6 + n * .025)) < 0) { kind = z; break }
+      for (const z of [...n > 1 ? cast.pests.slice(0, n > 3 ? 2 : 1) : [], ...known]) if ((v -= (cast.mix?.[z] ?? MIX[z]) * .62) < 0) { kind = z; break }
       this.queue.push(kind)
     }
     if (boss) {
@@ -150,9 +156,9 @@ export class Horde extends Game {
   pour() {
     if (this.called > 0) { this.queue.unshift(...Array(this.called).fill(this.map.cast.boss === 'boss' ? 'walker' : this.map.cast.pests.at(-1))); this.called = 0 }
     if (!this.queue.length || (this.late -= STEP) > 0) return
-    if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (2 + this.many * 4 + this.round * .4) * (this.map.much || 1))) return
+    if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, 3 + this.many * 3 + this.round * CROWD)) return
     const at = this.hole()
-    this.late = Math.max(.7, 2 - this.round * .06) / (.4 + .45 * this.many) / (this.map.much || 1) * (.6 + this.dice() * .8)
+    this.late = Math.max(.2, 1.9 - this.round * HASTE) / (.4 + .45 * this.many) * (.6 + this.dice() * .8)
     if (at) { const z = this.queue.shift(), more = z === 'boss' ? { name: this.map.boss, ...giant(this.map.cast.boss) } : z === 'walker' ? { look: (this.dice() < this.map.cast.army ? 0 : 2) + (this.dice() * 2 | 0) } : {}; this.enter(summon(this, z, [at.x, at.y, at.z], { round: this.round, hard: this.hard[0], many: this.many, ...more }), at) }
   }
   enter(p, h) { if (h.to) p.brain.leap({ over: h.over, b: h.to, time: h.time }, h.v) }

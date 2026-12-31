@@ -13,7 +13,7 @@ export const HOUSES = {
   manor: { name: 'Old manor', make: house, floors: () => [[1, 10], [2, 15]], find: ['urchin', o => o.from === 15, 'in the attic'] },
   church: { name: 'Church', make: church }
 }
-const WALLS = [['planks', '#8f7f6a', '#6b5b48'], ['brick', '#a8806a', '#5b4a40'], ['planks', '#7f8a86', '#4f5a58'], ['concrete', '#b3aa98', '#6a5a4a']]
+const WALLS = [['planks', '#7d7568', '#57504a'], ['brick', '#86706a', '#4d4542'], ['planks', '#727b79', '#48504f'], ['concrete', '#989286', '#565049']]
 const KINDS = ['kitchen', 'living', 'bedroom', 'study', 'living']
 
 export function shelter(r, q, kind) {
@@ -38,7 +38,12 @@ function openings(k, r, sides, y, n, doors, o) {
         if (late) gate = k.boards(along, at, u, u + wide, y + .95, y + 2.15, late).id
         const low = y > .5 ? 0 : y
         k.vault([ox, low, oz], [x, y, z], y > .5 ? [[ox, y + .9, oz], [p(0)[0], y + 1, p(0)[1]]] : [[p(0)[0], y + .95, p(0)[1]]], { gate, time: y > .5 ? 1.6 + y * .3 : 1 })
-      } else if (y < .5) b.take(ox - 1, oz - 1, ox + 1, oz + 1, 0, 2.4, 'way')
+      } else {
+        // A lamp over the door, so one sees who stands in it, and where to hold it from.
+        if (y > -.5 && y < .5) { const [lx, lz] = p(-.45); b.lamp(lx, 2.95, lz, .8) }
+        const [hx, hz] = p(3.6); k.hold(hx, y, hz)
+      }
+      if (door && y < .5) b.take(ox - 1, oz - 1, ox + 1, oz + 1, 0, 2.4, 'way')
       return true
     }
     return false
@@ -104,13 +109,15 @@ function rooms(k, parts, y, names, h, dim = 1) {
   const { b } = k
   parts.forEach(([x1, z1, x2, z2], i) => {
     furnish(b, x1 + .2, z1 + .2, x2 - .2, z2 - .2, y, names[i % names.length])
+    // Few of the lamps still burn, and weakly: corners stay dark.
     const long = x2 - x1 > z2 - z1, n = Math.max(1, Math.round(Math.max(x2 - x1, z2 - z1) / 6.5))
-    for (let j = 0; j < n; j++) { const t = (j + .5) / n; b.lamp(long ? x1 + (x2 - x1) * t : (x1 + x2) / 2, y + h - .02, long ? (z1 + z2) / 2 : z1 + (z2 - z1) * t, 1.25 * dim) }
+    const lit = b.q() * n | 0
+    for (let j = 0; j < n; j++) { const t = (j + .5) / n; b.lamp(long ? x1 + (x2 - x1) * t : (x1 + x2) / 2, y + h - .02, long ? (z1 + z2) / 2 : z1 + (z2 - z1) * t, (j === lit ? .5 : .1) * dim) }
   })
 }
 
 function house(r, q, o) {
-  const b = Object.assign(new Build(r, q), { bar: '#7a5a40' }), k = new Keep(b), W = pick(r, WALLS), X = 8.2 + (r() * 3 | 0), Z = 5.2 + (r() * 3 | 0), floors = o.floors(r), small = between(r, 5.4, 6.6), p = X - small
+  const b = Object.assign(new Build(r, q), { bar: '#5e4a3a' }), k = new Keep(b), W = pick(r, WALLS), X = 8.2 + (r() * 3 | 0), Z = 5.2 + (r() * 3 | 0), floors = o.floors(r), small = between(r, 5.4, 6.6), p = X - small
   const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
   const make = () => b.turned(fx, fz, () => {
     // Two places for stairs: along the back of the large room, and along the
@@ -126,12 +133,13 @@ function house(r, q, o) {
     const levels = [0, ...floors.map(f => f[0])].sort((m, n) => m - n), names = shuffle(r, KINDS)
     for (const f of levels) {
       const y = f * H, open = f ? floors.find(g => g[0] === f)[1] : 0, under = f < 0, top = f === levels.at(-1), h = top && f > 0 ? 2.9 : H - .3
-      b.slab(-X, -Z, X, Z, y, .3, under ? 'concrete' : 'planks', under ? '#8d8b84' : pick(q, ['#a98a66', '#9b8168', '#b09a7a']), holes[y] ? [holes[y]] : [])
-      // Between the rooms: a wall with one or two ways through, or none at all.
-      const doors = [], n = f || r() < .5 ? 1 : 2
-      for (let i = 0; i < n * 8 && doors.length < n; i++) { const w = between(r, 1.6, 2.4), z = between(r, -Z + 2.6, Z - .6 - w); if (doors.every(d => z > d[1] + 1 || z + w < d[0] - 1)) { doors.push([z, z + w, 0, 2.4]); b.take(p - 1.1, z, p + 1.1, z + w, y, y + 2.4, 'way') } }
+      b.slab(-X, -Z, X, Z, y, .3, under ? 'concrete' : 'planks', under ? '#8d8b84' : pick(q, ['#756b5e', '#6d6459', '#7d7365']), holes[y] ? [holes[y]] : [])
+      // Between the rooms: a wall with two ways through, or none at all, so that
+      // one can run in a circle.
+      const doors = [], n = 2
+      for (let i = 0; i < 40 && doors.length < n; i++) { const w = between(r, 1.6, 2.4), z = between(r, -Z + 2.6, Z - .6 - w); if (doors.every(d => z > d[1] + 1 || z + w < d[0] - 1)) { doors.push([z, z + w, 0, 2.4]); b.take(p - 1.1, z, p + 1.1, z + w, y, y + 2.4, 'way') } }
       const open_ = f && r() < .3
-      if (!open_) b.wall('z', p, -Z + .15, Z - .15, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#b5a68c', doors, .2)
+      if (!open_) b.wall('z', p, -Z + .15, Z - .15, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#8f8878', doors, .2)
       else for (const z of [-Z * .35, Z * .4]) b.box(p - .18, y, z - .18, p + .18, y + h, z + .18, 'planks', '#6d5943')
       const sides = [['n', 'x', -Z, -X, p], ['s', 'x', Z, -X, p], ['s', 'x', Z, p, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z], ['n', 'x', -Z, p, X]]
       if (under) {
@@ -144,7 +152,7 @@ function house(r, q, o) {
       rooms(k, [[-X, -Z, p, Z], [p, -Z, X, Z]], y, under ? ['store', 'power', 'pumps'] : [names[(f + 3) % 5], names[(f + 4) % 5]], h, under ? .95 : 1)
     }
     const hi = levels.at(-1), y = hi * H + (hi > 0 ? 2.9 : H)
-    if (hi <= 0) b.box(-X, H - .3, -Z, X, H, Z, 'planks', '#a08463')
+    if (hi <= 0) b.box(-X, H - .3, -Z, X, H, Z, 'planks', '#6b6255')
     const peak = roof(b, -X, -Z, X, Z, y, W, between(r, .5, .85))
     if (r() < .8) b.box(p - 1.4, y, -Z + 1, p - .4, peak + .9, -Z + 2, 'brick', '#8d6a58')
     outside(k, -X, -Z, X, Z)
@@ -155,19 +163,19 @@ function house(r, q, o) {
 
 // One high room with a gallery to jump down from, a crypt, and a side room.
 function church(r, q) {
-  const b = new Build(r, q), k = new Keep(b), W = pick(r, [['brick', '#a59a8c', '#54504e'], ['concrete', '#b7b2a4', '#5a4f48'], ['planks', '#a7a49a', '#4c5558']])
+  const b = Object.assign(new Build(r, q), { bar: '#5e4a3a' }), k = new Keep(b), W = pick(r, [['brick', '#857c72', '#54504e'], ['concrete', '#b7b2a4', '#5a4f48'], ['planks', '#a7a49a', '#4c5558']])
   const X = 9.2 + (r() * 3 | 0), Z = 6.2 + (r() * 2 | 0), first = r() < .6, crypt = first ? 10 : 15, side = first ? 15 : 10, top = 7.2, len = Math.round(H / .25) * .36
   const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
   const make = () => b.turned(fx, fz, () => {
     // Down into the crypt along one long side.
     const cx = between(r, -X + 4.6, X - 2 - len), dir = r() < .5 ? 'e' : 'w', hole = k.flight(dir === 'e' ? cx : cx + len, -Z + 1.2, dir, -H, 0, 1.9, crypt)
-    b.slab(-X, -Z, X, Z, 0, .3, 'concrete', pick(q, ['#b0aa9c', '#a39a90']), [hole])
+    b.slab(-X, -Z, X, Z, 0, .3, 'concrete', pick(q, ['#8a857b', '#7f7972']), [hole])
     // The gallery: over one end and along the other side, and the stair at its end.
     const deep = between(r, 3, 4.2), wide = between(r, 2.5, 3.1), gx = between(r, -X + deep + 2.5, X - 2.2 - len), z = Z - wide
     k.b.stairs(gx + len, Z - 1.2, 'w', 0, H, 1.9, 'planks', '#a5835c')
     b.box(gx, 0, Z - 2.1, gx + len * .5, 1.35, Z - .3, 'planks', '#8d7250')
     b.take(gx - 1.5, Z - 2.1, gx + len + 1.7, Z, 0, H + 2, 'way')
-    b.box(-X, H - .3, -Z, -X + deep, H, Z, 'planks', '#a08463'); b.box(-X + deep, H - .3, z, gx, H, Z, 'planks', '#a08463')
+    b.box(-X, H - .3, -Z, -X + deep, H, Z, 'planks', '#6b6255'); b.box(-X + deep, H - .3, z, gx, H, Z, 'planks', '#6b6255')
     b.rail(-X + deep, -Z + .2, -X + deep, z, H, '#7a5a3c'); b.rail(-X + deep, z, gx, z, H, '#7a5a3c')
     for (const u of [-X + deep - .2, (gx - X + deep) / 2, gx - .3]) b.box(u - .16, 0, z - .16, u + .16, H - .3, z + .16, 'planks', '#6d5943')
     b.box(-X + deep - .36, 0, -Z * .35, -X + deep - .04, H - .3, -Z * .35 + .32, 'planks', '#6d5943')
@@ -184,12 +192,12 @@ function church(r, q) {
     const r2 = { e: [], n: [], s: [] }, more = openings(k, r, [['e', 'z', X + depth, w1, w2], ['s', 'x', w2, X + .2, X + depth], ['n', 'x', w1, X + .2, X + depth]], 0, 2 + (r() < .5), 0, {})
     b.wall('x', w1, X + .15, X + depth + .15, 0, H, W[0], W[1], more.n || r2.n); b.wall('x', w2, X + .15, X + depth + .15, 0, H, W[0], W[1], more.s || r2.s); b.wall('z', X + depth, w1 + .15, w2 - .15, 0, H, W[0], W[1], more.e || r2.e)
     b.box(X + .15, H, w1 - .3, X + depth + .3, H + .3, w2 + .3, 'planks', W[2])
-    furnish(b, X + .4, w1 + .3, X + depth - .3, w2 - .3, 0, pick(r, KINDS)); b.lamp(X + depth / 2, H - .02, (w1 + w2) / 2, 1.3)
+    furnish(b, X + .4, w1 + .3, X + depth - .3, w2 - .3, 0, pick(r, KINDS)); b.lamp(X + depth / 2, H - .02, (w1 + w2) / 2, .55)
     // Pews, an altar, candles.
     b.box(X - 2.6, 0, -1.1 + (dz < 1 ? 3 : -1.5), X - 1.6, 1.05, 1.1 + (dz < 1 ? 3 : -1.5), 'planks', '#b8a888')
     cover(b, -X + 1, -Z + .4, X - 3, Z - 2.4, { l: [['seats', 6], ['bench', 1], ['crates', 1]], per: 15, gap: 1.5, most: 8 })
-    for (const u of [-X * .6, 0, X * .6]) b.lamp(u, top - 1.2, -.5, 2)
-    b.lamp(-X + deep / 2, H - .32, 0, .9); b.lamp((gx - X) / 2, H - .32, Z - 1.3, .8)
+    for (const u of [-X * .6, 0, X * .6]) b.lamp(u, top - 1.2, -.5, u ? .2 : .6)
+    b.lamp(-X + deep / 2, H - .32, 0, .35); b.lamp((gx - X) / 2, H - .32, Z - 1.3, .4)
     k.region(-X - .9, -Z - .9, X + .5, Z + .9, -.7, top + 2, {}, [1, 0, 0]); k.region(X - .5, w1 - .9, X + depth + .9, w2 + .9, -.7, H, { from: side }, [X + depth / 2, 0, (w1 + w2) / 2])
     // The crypt, with pillars.
     b.slab(-X, -Z, X, Z, -H, .3, 'concrete', '#85827a')

@@ -5,7 +5,7 @@ import { World } from './physics.js'
 import { shapes } from './mesh.js'
 import { cull, parts } from './cull.js'
 import { Light, ROW } from './light.js'
-import { mood } from './mood.js'
+import { mood, dark } from './mood.js'
 import { materials, sign, label, blob, threads } from './textures.js'
 import { melt } from './models.js'
 import { gunMesh } from './guns.js'
@@ -16,6 +16,7 @@ import { Marks } from './marks.js'
 import { Undead, ready, infected } from './undead.js'
 import { Beast, beast, breed } from './beasts.js'
 import { formOf } from './zeds.js'
+import { Eyes } from './eyes.js'
 import { shut, hot } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
@@ -142,6 +143,7 @@ export class View {
       vertexShader: 'attribute vec2 corner; varying vec2 at; void main() { at = corner * .5 + .5; vec4 p = modelViewMatrix * vec4(position, 1.); p.xy += corner * .75; gl_Position = projectionMatrix * p; }',
       fragmentShader: 'uniform sampler2D map; uniform vec3 ink; varying vec2 at; void main() { vec4 c = texture2D(map, at); gl_FragColor = vec4(c.rgb * ink, c.a * .32); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' })
     this.shades()
+    this.eyes = new Eyes(this.softMap()); scene.add(this.eyes.mesh)
   }
 
   get camera() { return this.cams[0].camera }
@@ -241,6 +243,7 @@ export class View {
     a.sun.value.set(...m.sun).normalize()
     a.skyLow.value.setRGB(...m.low); a.skyTop.value.setRGB(...m.top); a.haze.value.set(m.haze)
     a.glow.value.set(m.glow).multiplyScalar(Math.min(1, m.power / 3.5))
+    this.eyes.look.uniforms.much.value = dark(m)
     a.wet.value = m.wet; a.lamps.value = m.lamps; a.cloud.value = m.clouds
     Object.assign(this.scene.fog, { near: m.far[0], far: m.far[1] })
     this.scene.fog.color.set(m.haze)
@@ -294,7 +297,7 @@ export class View {
       float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = p * 2.03 + 17.; a *= .5; } return v; }
       void main() { float a = at.x * 6.28318, h = at.y * at.y * 1.5708; vec3 d = vec3(sin(a) * cos(h), sin(h), cos(a) * cos(h)); vec3 c = sky(d);
         vec2 p = d.xz / (d.y + .16) * 1.5; float n = fbm(p + fbm(p * .7) * .8), k = (smoothstep(cloud + .06, cloud + .09, n) * .55 + smoothstep(cloud + .17, cloud + .2, n) * .45) * smoothstep(.0, .14, d.y), m = fbm(p + sun.xz * .35), lit = smoothstep(.74, .71, m) * .35 + smoothstep(.62, .59, m) * .35 + smoothstep(.5, .47, m) * .3;
-        vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(1.), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
+        vec3 cloud = mix(mix(skyLow, skyTop, .45) * .82, mix(skyLow, vec3(min(1., skyLow.g * 1.9 + .06)), .55) * (.6 + .5 * glow), lit); c = mix(c, cloud, k * .85);
         float s = dot(d, sun); c += glow * smoothstep(.9994, .9998, s) * 2.4 * (1. - k); gl_FragColor = sRGBTransferOETF(vec4(clamp(c, 0., 1.), 1.)); }` })
     const quad = new Mesh(new PlaneGeometry(2, 2), mat)
     quad.frustumCulled = false
@@ -536,6 +539,7 @@ export class View {
       s.at = [x, (s.floor ?? y) + .02, z]
     }
     for (const [id, s] of this.people) if (!f.soldiers.some(p => p.id === id)) { this.drop(s); this.people.delete(id) }
+    this.eyes.frame(this.people.values())
   }
 
   // For one of the views: not the own body, and the names of the own side.

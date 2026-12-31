@@ -26,6 +26,8 @@ const RIGS = {
   spider: [[-1, 0, .42, 0], [0, 0, .44, .16], [0, -.06, .4, -.24], [0, .06, .4, -.24], ...[0, 1, 2, 3].flatMap(i => [-1, 1].map(s => [0, s * .15, .42, -.15 + i * .1]))],
   pack: Array.from({ length: 14 }, () => [-1, 0, 0, 0])
 }
+// Where the eyes are: the bone, and one of them.
+const GAZE = { lizard: [2, .06, 1.437, -.75], dog: [2, .037, .885, -.54], spider: [0, .035, .46, -.3] }; GAZE.crab = GAZE.king = [0, .075, .615, -.275]
 // What differs: which rig, and how it looks. back, side and belly are colors.
 const LOOK = {
   raptor: { rig: 'lizard', back: '#39422f', side: '#7c7a56', belly: '#b3a784', bar: '#1f2419', eyes: '#ffb03a', crest: '#8a3a22' },
@@ -224,6 +226,13 @@ export class Beast {
     if (this.rig === 'pack') this.rats = Array.from({ length: RATS }, (_, i) => ({ late: .04 + i * .045, a: i * 2.4, r: .1 + .34 * Math.sqrt((i + .5) / RATS), x: null, y: 0, z: 0, yaw: 0, t: i * 1.3, gone: 0 }))
   }
   hold() { }
+  // Where its eyes are, see eyes.js.
+  gaze(put) {
+    const { x, y, z } = this.root.position
+    if (this.rats) { const l = this.skin.userData.bones.value; for (let i = 0; i < RATS; i++) if (!this.rats[i].gone) { const e = this.one ??= []; for (let j = 0; j < 16; j++) e[j] = l[i * 16 + j]; e[12] += x; e[13] += y; e[14] += z; put(e, 0, .075, -.15, '#ff7a4a') } return }
+    const [bone, a, b, c] = GAZE[this.form] || GAZE[this.rig], r = this.rest[bone], e = this.bones[bone].matrixWorld.elements
+    for (const s of [-1, 1]) put(e, s * a - r[1], b - r[2], c - r[3], this.k.eyes)
+  }
   claw() { this.swing = 1; this.side = !this.side }
   roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
   far(yes) { const g = shape(this.form, yes ? FAR : NEAR); if (this.body.geometry !== g) this.body.geometry = g }

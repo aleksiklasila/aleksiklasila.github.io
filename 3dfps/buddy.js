@@ -30,13 +30,13 @@ export class Buddy extends Brain {
   choose(g) {
     const { p, nav } = this, post = g.post(p), must = g.unsafe(p), here = nav.closest(p.x, p.y, p.z, 2.5, true)
     if (here < 0) return post
-    const close = this.near.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 6.5 && Math.abs(q.y - p.y) < 2.5)
-    if (must || !close.length) return post
+    const close = this.near.filter(q => Math.hypot(q.x - p.x, q.z - p.z) < 6.5 && Math.abs(q.y - p.y) < 2.5), many = this.near.filter(q => Math.abs(q.y - p.y) < 2.5).length
+    if (must || !close.length && many < 5) return post
     let best = null, top = -Infinity
     // Where it was going already counts more, or it would dance on the spot.
     const old = this.goal && Math.hypot(this.goal.x - p.x, this.goal.z - p.z) > 1.2 ? this.goal : null
     for (let i = old ? -1 : 0; i < 30; i++) {
-      const a = g.dice() * 6.283, r = 3 + g.dice() * 10, v = i < 0 ? nav.closest(old.x, old.y, old.z, 1.6, true) : nav.closest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r, 1.6, true)
+      const a = g.dice() * 6.283, r = 3 + g.dice() * (many > 4 ? 15 : 10), v = i < 0 ? nav.closest(old.x, old.y, old.z, 1.6, true) : nav.closest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r, 1.6, true)
       if (v < 0) continue
       const x = nav.x[v], y = nav.y[v], z = nav.z[v]
       if (g.stage.peril({ x, y, z }) || g.stage.burns({ x, y, z }, .4, 1.6) || g.stage.leaves({ x, y, z })) continue
@@ -49,6 +49,8 @@ export class Buddy extends Brain {
       }
       // Dead ends are bad.
       let open = 0; for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) if (nav.closest(x + dx, y, z + dz, .9, true) >= 0) open++
+      // Where it runs already it goes on: round them, not back into them.
+      if (many > 4) { const l = Math.hypot(x - p.x, z - p.z) || 1; s += ((x - p.x) * p.vx + (z - p.z) * p.vz) / l * .5 + Math.min(m, 14) * .4 }
       s += Math.min(m, 11) + open * 1.1 + (nav.walks(p.x, p.y, p.z, x, z) !== null ? 1.5 : 0)
       if (s > top) { top = s; best = { x, y, z } }
     }

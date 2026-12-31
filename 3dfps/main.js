@@ -241,7 +241,7 @@ async function start() {
   next = null
   const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level, arms: MODES[set.mode].horde || MODES[set.mode].bare ? 'all' : set.arms }
   // Fewer at once where there is more to draw, or less to draw it with.
-  const g = openMatch(horde ? { ...o, crowd: view.weak || set.split > 2 ? 15 : phone || set.split > 1 ? 18 : 22 } : { ...o, limit: 600 })
+  const g = openMatch(horde ? { ...o, crowd: view.weak || set.split > 2 ? 18 : phone || set.split > 1 ? 24 : 32 } : { ...o, limit: 600 })
   const team = mine()
   g.me = g.add({ ...team[0], team: horde || MODES[set.mode].single ? 1 : set.team })
   g.mine = [g.me, ...team.slice(1).map(o => g.add({ ...o, team: beside(g, g.me, o) }))]
