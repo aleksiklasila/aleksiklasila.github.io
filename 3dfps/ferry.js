@@ -28,14 +28,41 @@ export function ferry(r, q, kind) {
       const dir = r() < .5 ? 'e' : 'w', most = n === 3 ? 6 : X - 2, x = Math.round(between(r, -most, most - len)), s = (n % 2 ? 1 : -1) * side, z = s * (n === 3 ? 2.2 : Z - 1.2)
       holes[n + 1] = k.flight(dir === 'e' ? x : x + len, z, dir, Y[n], Y[n + 1], 1.9, OPEN[n + 1], { m: 'plate', c: '#a3abae' })
     }
-    for (let n = 0; n < 3; n++) below(k, r, P, X, n, holes[n])
+    for (let n = 0; n < 3; n++) below(k, r, P, X, n, holes[n], holes[n + 1])
     open(k, r, P, X, holes, side)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)
   return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: [[1, -13.4], [OPEN[1] + 1, Y[0] + 2.6], [OPEN[2] + 1, Y[1] + 2.6], [OPEN[3] + 1, Y[2] + 2.6], [OPEN[4] + 1, Y[3] + 1.9]], long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['welder', 'bloater', 'hulk', 'boss'], boss: pick(r, P.boss) }
 }
 
-function below(k, r, P, X, n, hole) {
+// What is left of a wall from a to c between its doors, for what is fixed to it.
+const between_ = (cuts, a, c) => { const out = []; let at = a; for (const [p, q] of [...cuts].sort((s, t) => s[0] - t[0])) { if (p - at > .15) out.push([at, p]); at = Math.max(at, q) } if (c - at > .15) out.push([at, c]); return out }
+// The four walls of a room, seen from inside: on(from, to, near, far) of each piece
+// that has no door, for a thing that stands out from the wall by that much.
+function lining(b, X, Z, cut, m, c, y1, y2, out) {
+  for (const s of [-1, 1]) {
+    for (const [p, q] of between_(cut[s < 0 ? 'n' : 's'] || [], -X + .1, X - .1)) b.look(p, y1, s * (Z - .07), q, y2, s * (Z - .08 - out), m, c)
+    for (const [p, q] of between_(cut[s < 0 ? 'w' : 'e'] || [], -Z + .1, Z - .1)) b.look(s * (X - .07), y1, p, s * (X - .08 - out), y2, q, m, c)
+  }
+}
+const wood = (b, X, Z, cut, y) => { lining(b, X, Z, cut, 'planks', '#7d5c40', y, y + .9, .09); lining(b, X, Z, cut, 'paint', '#4a3424', y + .9, y + .97, .12) }
+// The bones of the ship: ribs up the walls and beams under the deck above, and
+// pipes with their valves.
+function bones(b, X, Z, cut, y, h, up, wet) {
+  const c = '#6d777a', clear = (l, x) => !(l || []).some(d => x > d[0] - .25 && x < d[1] + .25)
+  for (let x = -X + 1.3; x < X - .6; x += 2.55) {
+    for (const s of [-1, 1]) if (clear(cut[s < 0 ? 'n' : 's'], x)) { b.look(x - .05, y, s * (Z - .07), x + .05, y + h, s * (Z - .22), 'steel', c); b.look(x - .13, y, s * (Z - .2), x + .13, y + h, s * (Z - .24), 'steel', c) }
+    if (!up || x < up[0] - .2 || x > up[2] + .2) { b.look(x - .05, y + h - .2, -Z + .1, x + .05, y + h, Z - .1, 'steel', c); b.look(x - .12, y + h - .23, -Z + .1, x + .12, y + h - .2, Z - .1, 'steel', c) }
+  }
+  if (!wet) return
+  for (const s of [-1, 1]) for (const [p, q] of between_(cut[s < 0 ? 'n' : 's'] || [], -X + .2, X - .2)) if (q - p > 1.4) for (const [v, e, r] of [[1.35, '#a4553a', .07], [1.55, '#8d9a9c', .05]]) {
+    const z = s * (Z - .32); b.tube(p + .1, y + v, z, q - .1, y + v, z, r, 'paint', e, { sides: 8 })
+    for (const x of [p + .1, q - .1]) b.tube(x, y, z, x, y + v, z, r, 'paint', e, { sides: 8 })
+    if (r > .06) b.tube((p + q) / 2, y + v, z, (p + q) / 2, y + v, z - s * .16, .13, 'paint', '#a8322a', { sides: 10 })
+  }
+}
+
+function below(k, r, P, X, n, hole, up) {
   const { b } = k, y = Y[n], I = INSIDE[P.decks[n]], o = { from: OPEN[n], until: OPEN[n + 1] + 1 }, h = H - .3
   b.slab(-X, -Z, X, Z, y, .3, I.floor[0], I.floor[1], hole ? [hole] : [])
   k.region(-X - .4, -Z - .4, X + .4, Z + .4, y - .7, y + H - .7, { from: OPEN[n], until: OPEN[n + 1] }, [0, y, 0])
@@ -59,6 +86,7 @@ function below(k, r, P, X, n, hole) {
     ;(cut[s] ??= []).push([m - .9, m + .9, 0, 2.2]); k.burrow(x, z, s, y, { ...o, near: 4.5 }, { m: 'panel', c: '#4d575b', h: 2.2, deep: 2 }); got++
   }
   b.wall('x', -Z, -X - .15, X + .15, y, y + h, ...I.wall, cut.n || []); b.wall('x', Z, -X - .15, X + .15, y, y + h, ...I.wall, cut.s || []); b.wall('z', -X, -Z + .15, Z - .15, y, y + h, ...I.wall, cut.w || []); b.wall('z', X, -Z + .15, Z - .15, y, y + h, ...I.wall, cut.e || [])
+  I.names ? wood(b, X, Z, cut, y) : bones(b, X, Z, cut, y, h, up, P.decks[n] === 'engine')
   const e = [-X, ...cuts, X]
   if (I.names) e.slice(1).forEach((x, i) => furnish(b, e[i] + .2, -Z + .2, x - .2, Z - .2, y, I.names[i % 4]))
   else cover(b, -X + .3, -Z + .3, X - .3, Z - .3, { y, l: I.l, per: 24, gap: 1.6, most: 11 })
@@ -80,6 +108,10 @@ function open(k, r, P, X, holes, side) {
   // Windows, to see and shoot through.
   const win = (f, long) => { const l = doors[f] || [], out = l.slice(); for (let u = -long + 1; u < long - 2; u += 2.6) if (l.every(d => u > d[1] + .5 || u + 1.5 < d[0] - .5)) out.push([u, u + 1.5, 1, 2.1]); return out }
   b.wall('x', -D, -A - .15, A + .15, 0, H - .3, 'panel', c, win('n', A)); b.wall('x', D, -A - .15, A + .15, 0, H - .3, 'panel', c, win('s', A)); b.wall('z', -A, -D + .15, D - .15, 0, H - .3, 'panel', c, win('w', D)); b.wall('z', A, -D + .15, D - .15, 0, H - .3, 'panel', c, win('e', D))
+  wood(b, A, D, doors, 0)
+  // Inside it is lighter than the hull: between the windows, and above them.
+  const all = { n: win('n', A), s: win('s', A), w: win('w', D), e: win('e', D) }
+  lining(b, A, D, all, 'panel', '#d5ccb4', .97, 2.14, .085); lining(b, A, D, {}, 'panel', '#d5ccb4', 2.34, H - .3, .085); lining(b, A, D, doors, 'panel', '#d5ccb4', 2.14, 2.34, .085)
   furnish(b, -A + .2, -D + .2, A - .2, D - .2, 0, pick(r, ['mess', 'wait', 'control']))
   for (const s of [-1, 1]) b.lamp(s * A * .5, H - .32, 0, 1.5)
   over(0, E, U, 9, -3, { ...o, time: 2.2 })

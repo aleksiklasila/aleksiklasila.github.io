@@ -13,9 +13,24 @@ function under(b, x1, x2) {
   b.box(x1, .55, -1.5, x2, FLOOR, 1.5, 'steel', DARK)
   for (const x of [x1 + 1.5, x2 - 1.5]) {
     b.box(x - 1, .05, -.95, x + 1, .55, .95, 'steel', '#363c40')
-    for (const u of [-.6, .6]) for (const s of [-1, 1]) b.tube(x + u, .47, s * .78, x + u, .47, s * .95, .42, 'steel', '#5a5f62', { sides: 14 })
+    for (const s of [-1, 1]) {
+      // Wheels with a bright tread and a hub, and the frame they hang in.
+      for (const u of [-.6, .6]) {
+        b.tube(x + u, .47, s * .78, x + u, .47, s * .95, .42, 'steel', '#8d9396', { sides: 16, cap: 'end' }); b.tube(x + u, .47, s * .95, x + u, .47, s * .955, .34, 'steel', '#4b4540', { sides: 14, cap: 'disc' })
+        b.look(x + u - .15, .32, s * .96, x + u + .15, .62, s * 1.12, 'steel', '#565c60'); b.tube(x + u, .47, s * 1.12, x + u, .47, s * 1.15, .09, 'paint', YELLOW, { sides: 8, cap: 'end' })
+      }
+      b.look(x - .98, .5, s * 1, x + .98, .64, s * 1.1, 'steel', '#454b50')
+      for (const u of [-.14, .14]) b.tube(x + u, .22, s * 1.05, x + u, .52, s * 1.05, .09, 'rust', '#9a7a62', { sides: 8, cap: false })
+      b.look(x - .32, .14, s * .98, x + .32, .24, s * 1.12, 'steel', '#454b50')
+    }
   }
-  for (const [x, s] of [[x1, -1], [x2, 1]]) for (const z of [-.95, .95]) b.tube(x, .8, z, x + s * .32, .8, z, .12, 'steel', DARK, { sides: 8 })
+  for (const [x, s] of [[x1, -1], [x2, 1]]) {
+    for (const z of [-.95, .95]) { b.tube(x, .8, z, x + s * .27, .8, z, .08, 'steel', GRAY, { sides: 8, cap: false }); b.tube(x + s * .27, .8, z, x + s * .32, .8, z, .19, 'steel', DARK, { sides: 12 }) }
+    b.look(x, .68, -.1, x + s * .26, .86, .1, 'steel', '#565c60'); b.beam(x, .7, .4, x + s * .2, .36, .3, .05, '#2a2e30')
+  }
+  // What hangs below: a tank for the air, and a box for the brakes.
+  const m = (x1 + x2) / 2
+  if (x2 - x1 > 7) { b.tube(m - 1.1, .34, .7, m + .3, .34, .7, .2, 'paint', '#3a4044', { sides: 10 }); b.look(m + .5, .18, .5, m + 1.2, .55, 1.1, 'panel', '#4b5257'); b.look(m - .5, .18, -1.1, m + .4, .55, -.5, 'panel', '#4b5257') }
 }
 export const WAGONS = {
   box(b, x1, x2, c) {
@@ -28,6 +43,8 @@ export const WAGONS = {
       for (const x of open) { steps(b, x, s); b.look(x + 1, FLOOR + .05, s * 1.52 - .03, x + 2.7, FLOOR + 2.35, s * 1.52 + .03, 'panel', c) }
     }
     ends(b, x1, x2, c, 'corr'); b.box(x1, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#8f9698')
+    // Posts at the corners, the rail the doors run on.
+    for (const s of [-1, 1]) { for (const x of [x1 + .06, x2 - .06]) b.look(x - .08, FLOOR, s * 1.47, x + .08, TOP - .2, s * 1.55, 'steel', c); b.look(x1 + .2, FLOOR + 2.36, s * 1.5, x2 - .2, FLOOR + 2.44, s * 1.59, 'steel', DARK) }
     for (const x of doors) b.lamp(x, TOP - .2, 0, .75)
     if (b.q() < .7) b.crate(x1 + .8, FLOOR, pick(b.q, [-.75, .75]), 1.1)
     if (b.q() < .7) b.crate(x2 - .8, FLOOR, pick(b.q, [-.75, .75]), 1.1)
@@ -42,6 +59,13 @@ export const WAGONS = {
       b.look(x1, FLOOR + .75, s * 1.5 - .02, x2, FLOOR + .9, s * 1.5 + .02, 'paint', '#d8cfae')
     }
     ends(b, x1, x2, c, 'paint'); b.box(x1, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#a7adae')
+    // A dark skirt, a line under the roof, and frames of the windows.
+    for (const s of [-1, 1]) {
+      const door = s > 0 ? x2 - 1.5 : x1 + 1.5
+      for (const [p, q] of [[x1, door - .7], [door + .7, x2]]) if (q - p > .1) b.look(p, FLOOR, s * 1.49, q, FLOOR + .22, s * 1.53, 'paint', '#3a3f42')
+      b.look(x1, TOP - .34, s * 1.5, x2, TOP - .28, s * 1.54, 'paint', '#d8cfae')
+      for (let x = x1 + .8; x + 1.5 < x2 - .4; x += 2) if (x + 1.4 < door - .9 || x > door + .9) { b.look(x + .67, FLOOR + 1.62, s * 1.4, x + .73, FLOOR + 2.05, s * 1.46, 'steel', GRAY); b.look(x, FLOOR + 1.6, s * 1.4, x + 1.4, FLOOR + 1.64, s * 1.46, 'steel', GRAY) }
+    }
     for (let x = x1 + 3; x < x2 - 3; x += 2) { const s = b.q() < .5 ? -1 : 1; b.box(x - .25, FLOOR, s * .45 - .02, x + .25, FLOOR + .45, s * 1.3, 'cloth', '#7a3f35'); b.box(x + .25, FLOOR, s * .45 - .02, x + .37, FLOOR + 1.1, s * 1.3, 'cloth', '#7a3f35') }
     b.lamp((x1 + x2) / 2 - 2, TOP - .2, 0, .8); b.lamp((x1 + x2) / 2 + 2, TOP - .2, 0, .8); b.spot((x1 + x2) / 2, FLOOR, 0)
   },
@@ -50,6 +74,9 @@ export const WAGONS = {
     b.tube(x1 + .4, 2.3, 0, x2 - .4, 2.3, 0, 1.36, 'paint', c, { solid: true, sides: 20 })
     for (const t of [.25, .5, .75]) { const x = x1 + (x2 - x1) * t; b.tube(x - .06, 2.3, 0, x + .06, 2.3, 0, 1.39, 'steel', DARK, { sides: 20, cap: false }) }
     b.box(x1, TOP - .15, -.75, x2, TOP, .75, 'grate', '#c9ced0'); b.tube((x1 + x2) / 2, TOP, 0, (x1 + x2) / 2, TOP + .28, 0, .4, 'steel', GRAY, { sides: 12, solid: true })
+    // Rounded ends, a ladder up the side, and what is in it.
+    for (const [x, s] of [[x1 + .4, -1], [x2 - .4, 1]]) b.tube(x, 2.3, 0, x + s * .26, 2.3, 0, 1.36, 'paint', c, { sides: 20, r2: .95, cap: 'end' })
+    { const m = (x1 + x2) / 2, on = i => [2.3 + Math.sin(-1.1 + i * .3) * 1.45, Math.cos(-1.1 + i * .3) * 1.45]; for (const s of [-1, 1]) for (let i = 0; i < 7; i++) { const [y, z] = on(i), [h, w] = on(i + 1); for (const u of [-.2, .2]) b.beam(m + u, y, s * z, m + u, h, s * w, .04, GRAY); b.beam(m - .2, y, s * z, m + .2, y, s * z, .03, GRAY) } }
     for (const x of [x1 + .4, x2 - .4]) b.box(x - .08, FLOOR, -.7, x + .08, TOP - .15, .7, 'steel', DARK)
   },
   flat(b, x1, x2, c) {
@@ -72,6 +99,13 @@ export const WAGONS = {
     b.box(x1 + .2, FLOOR, -1.15, m, TOP, 1.15, 'paint', c); b.look(x1, FLOOR, -1.45, x2, FLOOR + .16, 1.45, 'steel', YELLOW)
     for (const s of [-1, 1]) for (let x = x1 + 1; x + 1.4 < m; x += 1.9) b.look(x, 1.7, s * 1.16 - .02, x + 1.4, 3.3, s * 1.16 + .02, 'vent', GRAY)
     b.tube(x1 + 1.6, TOP, .5, x1 + 1.6, TOP + .5, .5, .2, 'steel', DARK, { sides: 10 })
+    // Both fronts: lights, a grille, stripes. A hand rail along the back, horns.
+    for (const [x, s, w] of [[x1 + .2, -1, 1.15], [x2, 1, 1.42]]) {
+      b.look(x, FLOOR + .16, -w, x + s * .03, FLOOR + .5, w, 'hazard')
+      for (const z of [-w + .3, w - .3]) { b.tube(x, FLOOR + .78, z, x + s * .08, FLOOR + .78, z, .16, 'steel', '#c9ced0', { sides: 12, cap: false }); b.tube(x + s * .06, FLOOR + .78, z, x + s * .07, FLOOR + .78, z, .14, 'glow', '#fff0d0', { sides: 12, cap: 'disc' }) }
+    }
+    b.look(x1 + .14, 1.8, -.7, x1 + .2, 3.4, .7, 'vent', GRAY)
+    for (const s of [-1, 1]) { b.beam(x1 + .4, 2.15, s * 1.36, m - .2, 2.15, s * 1.36, .04, YELLOW); for (let x = x1 + .4; x < m; x += 1.9) b.beam(x, FLOOR + .16, s * 1.36, x, 2.15, s * 1.36, .04, YELLOW); b.look(x1 + .2, 3.55, s * 1.152, m, 3.72, s * 1.17, 'paint', '#d8cfae'); b.look(m, FLOOR + .5, s * 1.5, m + .85, FLOOR + .66, s * 1.52, 'paint', '#d8cfae'); b.tube(m + .7, TOP + .1, s * .3, m + 1.3, TOP + .1, s * .3, .05, 'steel', YELLOW, { sides: 8, r2: .11 }) }
     for (const s of [-1, 1]) { b.wall('x', s * 1.42, m, x2, FLOOR, TOP - .2, 'paint', c, [[m + .9, m + 2.6, 0, 2.2]], .16); steps(b, m + 1.75, s); b.wall('z', s < 0 ? m + .08 : x2 - .08, -1.34, 1.34, FLOOR, TOP - .2, 'paint', c, [[-1, 1, 1.05, 2.2]], .16) }
     b.box(m, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#8f9698'); b.lamp(m + 1.8, TOP - .2, 0, .7); b.spot(m + 1.8, FLOOR, 0)
   }
