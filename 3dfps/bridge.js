@@ -178,7 +178,9 @@ export function bridge(r, q, plan) {
       for (const [a, e] of [...down.filter(d => d.s === s && DOWN[d.k].cliff).map(d => DOWN[d.k].cliff), [SIDE, SIDE]]) { if (a - v > .05) b.rail(CLIFF + .1, Math.min(s * v, s * a), CLIFF + .1, Math.max(s * v, s * a), 0, T.rail); v = e }
     })
     own.forEach(w => wagon(w, own))
-    up.forEach((w, i) => b.ladder(w.x1 - .5, w.z + (i % 2 ? 1.05 : -1.05), 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP))
+    // Between two wagons, where no planks lead from roof to roof.
+    const covered = (x, z) => { const [u, v] = b.at(x, z); return b.solids.some(o => o.x1 < u + .4 && o.x2 > u - .4 && o.z1 < v + .4 && o.z2 > v - .4 && o.y1 > 2 && o.y1 < TOP + 1.5) }
+    up.forEach((w, i) => { const z = [i % 2 ? 1.05 : -1.05, i % 2 ? -1.05 : 1.05].map(d => w.z + d).find(z => !covered(w.x1 - .5, z)); if (z !== undefined) b.ladder(w.x1 - .5, z, 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP) })
     // Where one comes onto the roofs of the train: nothing stands there.
     const onto = [foot, ...over, ...up.map(w => w.x1 + .4)]
     for (const u of over) b.slab(u - .7, -far + 1.3, u + .7, far - 1.3, TOP + .04, .16, 'planks', '#b99a6c')

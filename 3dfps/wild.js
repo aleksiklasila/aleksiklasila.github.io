@@ -126,12 +126,15 @@ function spider(d, g, q, far) {
   p.y = y
   const pace = p.pace * 5.2 * .92 * want.z, vx = -Math.sin(p.yaw) * pace, vz = -Math.cos(p.yaw) * pace, x = p.x + vx * STEP, z = p.z + vz * STEP
   const under = world.under(x, d.ground, z, LEDGE), above = (x, z) => world.ray(x, d.ground + 1, z, 0, 1, 0, 5) + 1
-  const roof = Math.min(above(p.x, p.z), above(p.x + vx * .12, p.z + vz * .12), above(x + vx * .3, z + vz * .3)), top = d.ground + roof - HANG * S
+  // Ahead of it, and as wide as its body.
+  const roof = Math.min(above(p.x, p.z), above(p.x + vx * .12, p.z + vz * .12), above(x + vx * .3, z + vz * .3), ...[-.2, .2].flatMap(u => [above(x + u, z - .2), above(x + u, z + .2)])), top = d.ground + roof - HANG * S
   if (!goes || near || d.vault || d.to?.kind || roof > 5.6 || top < d.ground + .5 || Math.abs(under - d.ground) > .8) return drops(d, g, q, far)
   p.vy = clamp((top - y) / STEP, -5, 6); p.y += p.vy * STEP
   // First down to a beam or a door, then on under it.
   const on = p.y <= top + .06 && p.y > top - .9
   p.vx = on ? vx : 0; p.vz = on ? vz : 0
+  // Against a pillar there is no way along: down, and up again elsewhere.
+  if (on && world.touch(x - .12, p.y + .15, z - .12, x + .12, p.y + .5, z + .12, () => true)) return drops(d, g, q, far)
   if (on) { p.x = x; p.z = z; d.ground = under }
   p.ground = true
   return true

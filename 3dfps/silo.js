@@ -17,8 +17,8 @@ import { cover, pick, between, weigh, wheel, cabin, fir } from './props.js'
 const TOP = 4, DEEP = -3.25, OLIVE = ['#98a27c', '#a3a585', '#889a7e'], PALE = '#d9dbd3', STONE = '#b4b6ac'
 export const SILOS = {
   silo: { name: 'Shaft', middle: 'Shaft', make: shaft },
-  pad: { name: 'Launch pad', middle: 'Rocket', make: pad },
-  hall: { name: 'Assembly hall', middle: 'Hall', make: hall },
+  pad: { name: 'Launch pad', middle: 'Rocket', off: 3.6, make: pad },
+  hall: { name: 'Assembly hall', middle: 'Hall', off: 3, make: hall },
   convoy: { name: 'Convoy', middle: 'Launchers', make: convoy }
 }
 
@@ -29,7 +29,9 @@ export function silo(r, q, plan) {
   const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F
   const lanes = () => ({ shift: between(r, -2.8, 2.8), lane: between(r, 2.5, 4.2), edge: between(r, 3.3, 5.2) }), L = { 1: lanes(), [-1]: lanes() }
   F.olive = olive
-  const m = K.make(b, F)
+  // Some of them stand nearer to one of the fences.
+  const off = K.off ? pick(r, [-1, 1]) * Math.round(between(r, .6, K.off)) : 0
+  let m; b.moved(0, off, () => { m = K.make(b, F) })
   // What the middle needs goes for both sides.
   if (F.road) for (const o of [L[1], L[-1]]) Object.assign(o, F.road)
   F.half(s => {
@@ -219,7 +221,7 @@ function shaft(b, F) {
 function pad(b, F) {
   const { r } = b, R = between(r, 3.1, 3.7), T = -2, Z = between(r, 6.4, 7.6), W = 2, run = 8 * .36, m = R + between(r, 5.4, 6.6), c = pick(b.q, [YELLOW, '#b5533c', '#7f8f94'])
   // A trench for the fire, with steps down at both ends.
-  F.holes.push([-W, -Z, W, Z]); b.box(-W, T - .4, -Z, W, T, Z, 'concrete', '#5f6058')
+  F.holes.push(b.area(-W, -Z, W, Z)); b.box(-W, T - .4, -Z, W, T, Z, 'concrete', '#5f6058')
   // Stairs up to the ring, or a ladder: quicker, and nothing to hide behind. Who has
   // that has a wall on the way there.
   const quick = r() < .6 ? r() < .5 ? 1 : -1 : 0

@@ -19,7 +19,7 @@ const TOP = 4, BED = -2.25, WOOD = '#a07c54'
 const CLAY = [['#d9b98c', '#c9a273'], ['#e0c9a2', '#c7ad84'], ['#c99f74', '#b98a60'], ['#dccdb0', '#b9a27e'], ['#cfae90', '#a9836a']], CLOTH = ['#a8443a', '#3f7f86', '#d0a344', '#c9c0aa', '#6b7f4a']
 export const DUNES = {
   market: { name: 'Market', middle: 'Square', make: market },
-  gate: { name: 'Old gate', middle: 'Gate', make: gate },
+  gate: { name: 'Old gate', middle: 'Gate', off: 3, make: gate },
   wadi: { name: 'Dry river', middle: 'River bed', make: wadi },
   ruins: { name: 'Ruins', middle: 'Ruins', make: ruins }
 }
@@ -29,7 +29,10 @@ export function dune(r, q, plan) {
   b.paints = [pick(q, CLOTH), '#8d7a5c', '#a5653c']
   b.trim = ['planks', WOOD]
   b.wash = 'plaster'; b.steps = ['planks', '#b08d62']; b.bar = WOOD
-  const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F, m = K.make(b, F) ?? 7
+  const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F, off = K.off ? pick(r, [-1, 1]) * Math.round(between(r, .6, K.off)) : 0
+  let m = 7
+  // The gate is not in the middle of its wall.
+  b.moved(0, off, () => { m = K.make(b, F) ?? 7 })
   // Where the lane in the middle runs, and how deep the houses are.
   const lanes = () => ({ shift: between(r, -3, 3), lane: between(r, 2.4, 4.2), edge: between(r, 3.3, 5.3) }), L = { 1: lanes(), [-1]: lanes() }, inks = [0, 1, 2].map(() => pick(q, CLAY))
   F.half(s => {
@@ -184,10 +187,12 @@ function market(b, F) {
     }
     b.spot(m - 1.4, 0, -4); b.spot(m - 1.4, 0, 5); b.spot(3, 0, F.SIDE - 2.5); b.spot(3, 0, -F.SIDE + 2.5)
   })
-  if (b.free(-2.4, -2.4, 2.4, 2.4, 0, 2)) {
-    if (big) { b.tube(0, 0, 0, 0, .55, 0, 2.1, 'plaster', '#d9c39c', { solid: true, sides: 20 }); b.tube(0, .55, 0, 0, .56, 0, 1.85, 'dark', '#3a6a72', { sides: 20 }); b.tube(0, .5, 0, 0, 1.7, 0, .34, 'plaster', '#d9c39c', { solid: true, sides: 10 }); b.tube(0, 1.7, 0, 0, 1.85, 0, .8, 'plaster', '#c9ae88', { sides: 14, r2: .95 }) } else well(b, 0, 0, 1.2)
-    b.take(-2.2, -2.2, 2.2, 2.2, 0, 2)
-  }
+  b.moved(between(r, -1.2, 1.2), between(r, -4.5, 4.5), () => {
+    if (b.free(-2.4, -2.4, 2.4, 2.4, 0, 2)) {
+      if (big) { b.tube(0, 0, 0, 0, .55, 0, 2.1, 'plaster', '#d9c39c', { solid: true, sides: 20 }); b.tube(0, .55, 0, 0, .56, 0, 1.85, 'dark', '#3a6a72', { sides: 20 }); b.tube(0, .5, 0, 0, 1.7, 0, .34, 'plaster', '#d9c39c', { solid: true, sides: 10 }); b.tube(0, 1.7, 0, 0, 1.85, 0, .8, 'plaster', '#c9ae88', { sides: 14, r2: .95 }) } else well(b, 0, 0, 1.2)
+      b.take(-2.2, -2.2, 2.2, 2.2, 0, 2)
+    }
+  })
   b.spot(0, 0, 3.4); b.spot(0, 0, -3.4)
   return m
 }

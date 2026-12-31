@@ -156,7 +156,7 @@ export function judge(map) {
   // To where a way crosses from one half into the other, or to the platform in
   // between: one team may be quicker below and the other one above, but not the
   // same one everywhere. Above 0 it is the second one that is quicker.
-  const lead = routes.slice(0, 4).map(p => { const e = map.hub || 0, k = p.findIndex(q => q.x >= -e), da = len(p.slice(0, k + 1)), db = len(p.slice(e ? p.findIndex(q => q.x >= e) : k)); return (da - db) / Math.max(1, Math.min(da, db)) }), sum = lead.reduce((a, v, i) => a + v * (i ? 1 : 1.5), 0) / (lead.length + .5), diff = Math.abs(sum)
+  const lead = routes.slice(0, 4).map(p => { const e = map.hub || 0, o = map.off || 0, k = p.findIndex(q => q.x >= o - e), da = len(p.slice(0, k + 1)), db = len(p.slice(e ? p.findIndex(q => q.x >= o + e) : k)); return (da - db) / Math.max(1, Math.min(da, db)) }), sum = lead.reduce((a, v, i) => a + v * (i ? 1 : 1.5), 0) / (lead.length + .5), diff = Math.abs(sum)
   if (diff > .22 || lead.some(v => Math.abs(v) > 1)) bad.push('not fair')
   // One can get to all the heights there are, and most is under the sky.
   const zero = map.levels.indexOf(0), floors = map.levels.slice(0, zero + 2).filter(y => { let n = 0; for (let v = 0; v < nav.n; v++) if (nav.main[v] && Math.abs(nav.y[v] - y) < .3) n++; return n > 14 }).length

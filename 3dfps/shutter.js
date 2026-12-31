@@ -9,7 +9,7 @@
 //   drain  two shutters, and a drain below that goes under the wall
 //
 // And with each seed: how large the rooms are, where the shutters and the stairs
-// are, what stands in the rooms. The rooms are the same, turned around.
+// are, what stands in the rooms, and which of them is the longer one.
 import { Build, DARK, GRAY } from './build.js'
 import { open, ends } from './lots.js'
 import { cover, pick, between, PROPS } from './props.js'
@@ -28,7 +28,7 @@ const LOOKS = [
 ]
 
 export function shutter(r, q, plan) {
-  const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6], true), { LONG: L, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
+  const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6], true), { LONG, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
   // Always turned around: who has the stairs on the left sees the others' on the right.
   const T = lock ? between(r, 2.2, 2.7) : cross ? between(r, 3.2, 3.9) : between(r, 1.5, 1.9), zp = () => between(r, drain ? 4.6 : 3.4, W - 5.2), w = lock ? between(r, 2, 2.6) : between(r, 1.25, 1.55)
   const slim = () => W - between(r, 1.9, 3.4)
@@ -37,7 +37,11 @@ export function shutter(r, q, plan) {
   // Each room has its own stairs. Two of them have a price: they are the long ones.
   const both = cross ? pick(r, [0, 0, 1, -1]) : 0, arm = cross ? between(r, 1.3, 1.6) : 0
   const up = s => { const how = both ? both === s ? 'back' : 'side' : pick(r, drain || lock || cross ? ['side', 'back'] : ['side', 'front', 'back']); return { how, zs: how === 'front' ? 0 : W - 1.3, sides: both === s ? [-1, 1] : [1] } }, ups = { 1: up(1), [-1]: up(-1) }
-  if (drain) F.holes.push([-T - 6.7, -1.5, T + 6.7, 1.5])
+  // The wall stands nearer to one end: one room is long, with more in it, the other
+  // short, and sooner at the shutters.
+  const off = pick(r, [-1, 1]) * pick(r, [1, 2])
+  if (drain) F.holes.push([off - T - 6.7, -1.5, off + T + 6.7, 1.5])
+  b.moved(off, 0, () => {
 
   // ---- the wall: solid between the passages
   let at = -W
@@ -45,6 +49,7 @@ export function shutter(r, q, plan) {
   block(b, I, -T, at, T, W)
   b.slab(-T, -W, T, W, UP, UP - LOW - .06, ...I.up); for (const v of [-1, 1]) b.look(v * T - .05, LOW + .02, -W, v * T + .05, UP + .04, W, 'steel', I.beam); b.look(-T + .4, LOW - .02, -W, T - .4, LOW, W, 'concrete', '#6f7472')
   F.half(s => {
+    const L = LONG - b.fx * off
     // The same passages, as they are seen from this room.
     const { how, zs, sides } = ups[s], seen = passes.map(([z, k]) => [z * b.fz, k])
     const col = TEAMS[s], face = T - .22, gaps = []
@@ -89,9 +94,10 @@ export function shutter(r, q, plan) {
 
     room(b, F, I, T, L, W, H, col, seen, { how, zs, sides, drain })
   })
-  b.slab(-L, -W - .4, L, W + .4, 0, .4, ...I.floor, F.holes)
-  shell(b, F, I, L, W, T)
-  return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, rooms: [[-L * .6, 0, 0], [0, UP, 0], [L * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how: ups[1].how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: L, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
+  })
+  b.slab(-LONG, -W - .4, LONG, W + .4, 0, .4, ...I.floor, F.holes)
+  shell(b, F, I, LONG, W, T)
+  return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, off, rooms: [[off - LONG * .6, 0, 0], [off, UP, 0], [off + LONG * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how: ups[1].how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: LONG, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
 }
 
 function block(b, I, x1, z1, x2, z2) {

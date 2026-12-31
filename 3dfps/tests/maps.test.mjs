@@ -92,7 +92,8 @@ test('a shutter rises for whoever is near, and shuts behind them', () => {
 test('one gets up the tower in the snow, and through the tunnel below it', () => {
   for (const s of seeds('ice').slice(0, 12)) {
     const map = build('ice', s), { nav } = judge(map), from = nav.closest(...map.starts[1][3], 1.6, true)
-    for (const [x, y, z] of [[1, 8.7, 0], [0, -3, 0]]) assert.ok(nav.path(from, nav.closest(x, y, z, 1.8, true)), `seed ${s}: no way to ${y}`)
+    // Wherever along the middle of the map it stands.
+    for (const y of [8.7, -3]) assert.ok(Array.from({ length: 15 }, (_, i) => nav.closest(1, y, i - 7, .8, true)).some(v => v >= 0 && nav.path(from, v)), `seed ${s}: no way to ${y}`)
   }
 })
 

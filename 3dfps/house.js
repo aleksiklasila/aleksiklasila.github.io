@@ -36,14 +36,16 @@ export function house(b, o) {
       else if (d >= 8.4 && w >= 4.6) { const t = w >= 4.9 + LEAST ? x1 + 4.9 : x2; rooms = [{ x1, z1, x2: t, z2 }, ...t < x2 ? divide(r, { x1: t, z1, x2, z2 }, 1) : []] }
     }
     const a = rooms.find(fits)
-    if (a) {
+    if (a) stairs: {
       const X = a.x2 - a.x1 >= 8.4 && a.z2 - a.z1 >= 4.6, rise = h + .4, len = Math.round(rise / .25) * .36
-      let up = r() < .5 ? 1 : -1, low = r() < .5
+      const u = r() < .5 ? 1 : -1, l = r() < .5
       // The opening in the roof stays away from where one steps onto it from elsewhere.
       const over = (up, low) => { const [p, e] = X ? [a.x1, a.x2] : [a.z1, a.z2], s = up > 0 ? p + 1.3 : e - 1.3, u = [s + up * 1.6, s + up * len].sort((p, s) => p - s), m = X ? low ? a.z1 + 1.5 : a.z2 - 1.5 : low ? a.x1 + 1.5 : a.x2 - 1.5; return X ? [u[0], m - 1.12, u[1], m + 1.12] : [m - 1.12, u[0], m + 1.12, u[1]] }
       const step = ([s, p, e]) => s === 'w' ? [x1, p, x1 + 1.6, e] : s === 'e' ? [x2 - 1.6, p, x2, e] : s === 'n' ? [p, z1, e, z1 + 1.6] : [p, z2 - 1.6, e, z2]
       const clear = ([up, low]) => { const l = over(up, low); return gaps.map(step).every(g => l[0] > g[2] + .1 || l[2] < g[0] - .1 || l[1] > g[3] + .1 || l[3] < g[1] - .1) }
-      ;[up, low] = [[up, low], [up, !low], [-up, low], [-up, !low]].find(clear) || [up, low]
+      const to = [[u, l], [u, !l], [-u, l], [-u, !l]].find(clear)
+      if (!to) break stairs
+      const [up, low] = to
       if (X) {
         const z = low ? a.z1 + 1.5 : a.z2 - 1.5, s = up > 0 ? a.x1 + 1.3 : a.x2 - 1.3, e = s + up * len
         hole = [Math.min(s + up * 1.6, e), z - 1.12, Math.max(s + up * 1.6, e), z + 1.12]
