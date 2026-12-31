@@ -24,6 +24,7 @@ export function called(g, e, { all, play, own }) {
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200); s.hud.call('Round over', lift ? 'The lift works now' : opens ? 'The way on is open' : 'All bullets are back'); if (lost) s.hud.news(`This part is lost in ${GRACE} seconds: go on`, 5200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
   else if (e.e === 'claw') play('claw', .8, p)
+  else if (e.e === 'slam') { play('thud', 1.2, p); play('roar', .8, p) }
   else if (e.e === 'roar') play(ZEDS[p?.zed]?.boss ? 'roar' : VOICE[p?.zed] || 'roar', 1.5, p)
   else if (e.e === 'spit') play('spit', 1, p)
   else if (e.e === 'boom' && e.acid) play('burst', 1.3, e)

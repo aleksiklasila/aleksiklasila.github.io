@@ -8,6 +8,7 @@ import { Clay } from './models.js'
 import { Form, heap, bare, clip, noise, ease } from './sculpt.js'
 import { recipe, ask, get } from './forge.js'
 import { bounds, NEAR, FAR } from './soldier.js'
+import { HANG } from './wild.js'
 import { formOf } from './zeds.js'
 
 const glow = (c, k = 3) => ink(c).map(v => v * k), BONE = '#c9bd9c', CLAW = '#2b2620', BLOOD = [.1, .012, .01], PI = Math.PI
@@ -216,8 +217,8 @@ export class Beast {
     this.root = new Group(); this.lean = new Group(); this.root.add(this.lean); this.root.rotation.order = 'YXZ'; this.root.scale.setScalar(p.size || 1)
     this.bones = []
     for (const [up, x, y, z] of this.rest) { const o = new Group(), q = this.rest[up]; o.position.set(x - (q?.[1] || 0), y - (q?.[2] || 0), z - (q?.[3] || 0)); (up < 0 ? this.lean : this.bones[up]).add(o); this.bones.push(o) }
-    this.body = new Mesh(shape(this.form, 1), material); this.body.receiveShadow = true
-    this.phase = p.id * 1.7 % 6; this.down = this.swing = this.howl = this.turn = this.air = 0; this.odd = p.id * 1.7 % 1; this.most = 1
+    this.body = new Mesh(shape(this.form, NEAR), material); this.body.receiveShadow = true
+    this.phase = p.id * 1.7 % 6; this.down = this.swing = this.howl = this.turn = this.air = this.flip = this.low = this.drop = this.fast = 0; this.odd = p.id * 1.7 % 1; this.most = 1
     this.at = null
     if (this.rig === 'pack') this.rats = Array.from({ length: RATS }, (_, i) => ({ late: .04 + i * .045, a: i * 2.4, r: .1 + .34 * Math.sqrt((i + .5) / RATS), x: null, y: 0, z: 0, yaw: 0, t: i * 1.3, gone: 0 }))
   }
@@ -232,7 +233,11 @@ export class Beast {
     const turn = this.was === undefined ? 0 : Math.atan2(Math.sin(p.yaw - this.was), Math.cos(p.yaw - this.was)) / Math.max(dt, .001); this.was = p.yaw
     this.turn += (Math.max(-3, Math.min(3, turn)) - this.turn) * Math.min(1, dt * 6)
     this.air += ((p.ground || f ? 0 : 1) - this.air) * Math.min(1, dt * 9)
-    this.root.position.set(p.x, p.y - (p.sinks || 0), p.z); this.root.rotation.y = p.yaw
+    // Under a ceiling, or on the way down from it. The dead do not stay up there.
+    const S = this.p.size || 1
+    this.flip += ((p.climbs ? 1 : 0) - this.flip) * Math.min(1, dt * (p.climbs ? 7 : 11)); this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 9)
+    if (p.alive) this.drop = this.fast = 0; else if (p.floor !== undefined && p.y - this.drop > p.floor + .02) { this.fast += dt * 15; this.drop = Math.min(p.y - p.floor, this.drop + this.fast * dt) }
+    this.root.position.set(p.x, p.y - this.drop - (p.sinks || 0) + this.flip * HANG * S, p.z); this.root.rotation.set(0, p.yaw, this.flip * PI)
     this.body.position.copy(this.root.position)
     if (this.rats) { this.scurry(p, dt, speed); return }
     const s = this.swing, back = s > .6 ? ease(1, .6, s) : 0, hit = s && s <= .6 ? ease(.6, .35, s) * ease(0, .25, s) : 0, h = Math.sin(this.howl * PI) * (1 - f)
@@ -248,7 +253,7 @@ export class Beast {
     const size = p.size || this.p.size || 1, B = this.bones, up = 1 - f, w = Math.min(1, speed / 2.2) * up, run = Math.min(1, speed / 6) * up, t = this.phase += dt * (1.6 + speed * 1.75 / size), a = this.air * up, idle = Math.sin(t * .6) * (1 - w)
     // Falls on its side, the legs still away from it.
     this.lean.rotation.set(0, 0, f * 1.45); this.lean.position.set(f * .3, -f * .02, 0)
-    B[0].position.y = .95 - .05 * w + Math.abs(Math.sin(t)) * .05 * w - a * .02
+    B[0].position.y = .95 - this.low * .16 - .05 * w + Math.abs(Math.sin(t)) * .05 * w - a * .02
     B[0].rotation.set(-.06 * run - a * .3 - h * .28 + hit * .22 - back * .14, Math.sin(t) * .1 * w, Math.sin(t) * .05 * w)
     B[1].rotation.set(-.04 * run + h * .1, -Math.sin(t) * .12 * w + this.turn * .05, 0)
     B[2].rotation.set(.1 * run + h * .5 - back * .35 + hit * .35 + idle * .06 + Math.cos(t * 2) * .05 * w + f * .4, Math.sin(t * .31 + this.odd * 9) * .28 * (1 - run) * up + this.turn * .09, 0)
@@ -266,8 +271,8 @@ export class Beast {
     this.lean.rotation.set(0, 0, f * 1.5); this.lean.position.set(f * .12, -f * .0, 0)
     // Walking the legs go crosswise; in a run it stretches and folds.
     const g = Math.sin(t) * run
-    B[0].position.y = .62 + Math.abs(Math.cos(t)) * .05 * run - .02 * w; B[0].rotation.set(g * .16 + a * .25 - hit * .1, 0, 0); B[1].rotation.set(-g * .24 - .1 * run + back * .12 - h * .2, this.turn * .08, 0)
-    B[2].rotation.set(-.28 * (1 - run) + g * .12 - back * .4 + hit * .5 + h * .4 + Math.sin(t * .5) * .05, Math.sin(t * .23 + this.odd * 9) * .3 * (1 - run) * up + this.turn * .1, f * .3)
+    B[0].position.y = .62 - this.low * .13 * up + Math.abs(Math.cos(t)) * .05 * run - .02 * w; B[0].rotation.set(g * .16 + a * .25 - hit * .1, 0, 0); B[1].rotation.set(-g * .24 - .1 * run + back * .12 - h * .2, this.turn * .08, 0)
+    B[2].rotation.set(-.55 * this.low - .28 * (1 - run) + g * .12 - back * .4 + hit * .5 + h * .4 + Math.sin(t * .5) * .05, Math.sin(t * .23 + this.odd * 9) * .3 * (1 - run) * up + this.turn * .1, f * .3)
     B[3].rotation.x = -(.18 + Math.abs(Math.sin(t * 1.3)) * .12 + back * .6 + a * .4 + f * .3)
     B[4].rotation.set(.3 * run + Math.sin(t) * .1 * w, Math.sin(t * .9) * .3 * (1 - run) * up, 0)
     both((s, i) => {
@@ -280,8 +285,8 @@ export class Beast {
     const size = this.p.size || 1, B = this.bones, up = 1 - f, crab = !!this.k.shell, w = Math.min(1, speed / 1.2) * up, t = this.phase += dt * (1.2 + speed * 3.4 / size), a = this.air * up, rear = back * .45 + h * .6 - hit * .12
     // On its back, with the legs drawn in.
     this.lean.rotation.set(0, 0, f * PI); this.lean.position.set(0, f * .52, 0)
-    B[0].position.y = .42 + (Math.sin(t * 2) * .012 * w + Math.sin(t * .8) * .012 * (1 - w)) - hit * .06 + rear * .12; B[0].rotation.set(rear + a * .3, Math.sin(t) * .04 * w, 0); B[1].rotation.set(-rear * .5 + Math.sin(t * .7) * .04 * up + a * .2, -Math.sin(t) * .06 * w + this.turn * .05, 0)
-    both((s, i) => { const o = crab ? .5 : 1; B[2 + i].rotation.set(crab ? back * .7 + h * .8 - hit * .5 + Math.sin(t * .6 + i * 2) * .1 * up : back * .7 * o + h * .7, crab ? s * (back * .5 - hit * .45 + h * .3) : 0, s * (Math.sin(t * 2.3 + i) * .12 * (1 - w) * o * up)) })
+    B[0].position.y = .42 + (Math.sin(t * 2) * .012 * w + Math.sin(t * .8) * .012 * (1 - w)) - hit * .06 + rear * .12 - this.low * .12 * up; B[0].rotation.set(rear + a * .3, Math.sin(t) * .04 * w, 0); B[1].rotation.set(-rear * .5 + Math.sin(t * .7) * .04 * up + a * .2, -Math.sin(t) * .06 * w + this.turn * .05, 0)
+    both((s, i) => { const o = crab ? .5 : 1; B[2 + i].rotation.set(crab ? this.low * .55 + back * .7 + h * .8 - hit * .5 + Math.sin(t * .6 + i * 2) * .1 * up : back * .7 * o + h * .7, crab ? s * (this.low * -.55 + back * .5 - hit * .45 + h * .3) : 0, s * (Math.sin(t * 2.3 + i) * .12 * (1 - w) * o * up)) })
     for (let i = 0; i < 4; i++) both((s, j) => {
       const q = t + ((i + j) % 2) * PI + i * .35, x = Math.sin(q), l = Math.max(0, Math.cos(q)), lead = i === 0 ? rear * 1.3 : i === 1 ? rear * .6 : 0
       B[4 + i * 2 + j].rotation.set(0, s * x * (crab ? .1 : .27) * w, s * (l * .3 * w + lead + a * .35 - f * 1.05 + (crab ? x * .16 * w : 0) - rear * .2 + Math.sin(t * .8 + i) * .015))

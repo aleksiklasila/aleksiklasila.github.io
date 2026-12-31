@@ -504,7 +504,7 @@ export class View {
       const u = s.skin.userData, k2 = Math.min(1, dt * 8)
       u.sunny.value += (p.sunny - u.sunny.value) * k2; u.room.value += (p.room - u.room.value) * k2
       s.hold((p.guns[p.held] || { key: 'mako' }).key)
-      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
+      s.show({ x, y, z, vx: p.vx, vy: p.vy, vz: p.vz, yaw: p.yaw, pitch: p.pitch, low: p.low, ground: p.ground, alive: p.alive, climbs: p.climbs, floor: s.floor, loads: p.load > 0, runs: p.running, sinks: Math.max(0, s.gone - 2.2) * .8 }, dt)
       if (s.name) s.name.position.set(x, y + (p.alive ? 2.15 - p.low * .5 : .9), z)
       if (!(this.frames % 4)) s.floor = this.world.under(x, y + .3, z, .1)
       s.at = [x, (s.floor ?? y) + .02, z]

@@ -80,6 +80,32 @@ test('a brood leaves small ones, and these can be shot', () => {
   for (const q of l) { g.hurt(q, 999, p, 'mako', false); assert.ok(!q.alive) }
 })
 
+test('spiders use the ceiling, and come down from it', () => {
+  const g = game('tunnel'), p = g.people[0], { nav } = g.map
+  g.rests = 99; g.step(STILL)
+  let up = 0, down = 0
+  const l = []; for (let v = 0; v < nav.n; v++) if (nav.far[v] > 7 && nav.far[v] < 14) l.push(v)
+  for (let i = 0; i < 4; i++) { const v = l[(i + .5) / 4 * l.length | 0]; summon(g, 'spider', [nav.x[v], nav.y[v], nav.z[v]]) }
+  const all = g.soldiers.filter(q => q.zed), was = new Set()
+  for (let i = 0; i < 60 * 25; i++) {
+    p.hp = 100; g.step(STILL)
+    for (const q of all) if (q.climbs) { was.add(q); if (q.y > p.y + .5) up++; assert.ok(!g.world.touch(q.x - .05, q.y + .2, q.z - .05, q.x + .05, q.y + .5, q.z + .05, () => true), 'not in a wall') } else if (was.has(q) && q.ground) down++
+  }
+  assert.ok(up > 30 && down > 30, `${up} ${down}`)
+})
+
+test('a crab shuts itself when its eyes are hit, and a hulk is open after it ran into a wall', () => {
+  const g = game('ferry'), p = g.people[0], c = summon(g, 'crab', free(g, p)), h = summon(g, 'hulk', free(g, p))
+  g.rests = 99
+  const eyes = g.soft(c, true), body = g.soft(h, false)
+  g.hurt(c, 5, p, 'mako', true); c.brain.prey = p; c.brain.habit(c.brain, g, p, 6, true)
+  assert.ok(g.soft(c, true) < eyes / 2)
+  h.vx = h.vz = 0; h.brain.rush = .8; h.brain.rams(g, null, 99, false)
+  assert.ok(g.soft(h, false) > body * 2)
+  for (let i = 0; i < 130; i++) h.brain.step(g)
+  assert.equal(g.soft(h, false), body)
+})
+
 test('each place has its own crowd, that is made of kinds there are', () => {
   for (const site of sitesFor('horde')) { const { cast, foes } = prepare(site, seeds(site)[0]); for (const k of [...cast.pests, ...foes]) assert.ok(ZEDS[k], k); assert.ok(giant(cast.boss).look >= 0) }
 })

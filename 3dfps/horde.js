@@ -39,7 +39,8 @@ export class Horde extends Game {
   get people() { return this.soldiers.filter(p => !p.zed) }
   get left() { return this.queue.length + this.soldiers.filter(p => p.zed && p.alive).length }
   side() { return 1 }
-  soft(p, head) { return p.zed ? ZEDS[p.zed][head ? 'head' : 'body'] : 1 }
+  // open: it ran into a wall. guard: it hides its head.
+  soft(p, head) { const k = ZEDS[p.zed]; return !k ? 1 : p.open ? Math.max(1, k.head) : k[head && !p.guard ? 'head' : 'body'] }
 
   // The ways as they are now, for the living and the dead.
   lock() {
@@ -137,7 +138,7 @@ export class Horde extends Game {
   calls() { return this.soldiers.filter(p => p.zed && p.alive).length < 9 }
   // They do not come all at once.
   pour() {
-    if (this.called > 0) { this.queue.unshift(...Array(this.called).fill('walker')); this.called = 0 }
+    if (this.called > 0) { this.queue.unshift(...Array(this.called).fill(this.map.cast.boss === 'boss' ? 'walker' : this.map.cast.pests.at(-1))); this.called = 0 }
     if (!this.queue.length || (this.late -= STEP) > 0) return
     if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (2 + this.many * 4 + this.round * .4) * (this.map.much || 1))) return
     const at = this.hole()
@@ -169,7 +170,7 @@ export class Horde extends Game {
     p.brain.lost = p.waits = 0
     if (!at) return
     p.x = at.x; p.y = at.y; p.z = at.z; p.vx = p.vy = p.vz = 0; p.past.length = 0
-    p.brain.at = -1; p.brain.to = null; p.brain.vault = null
+    p.brain.falls(); p.brain.at = -1; p.brain.to = null; p.brain.vault = null
     this.enter(p, at)
   }
 
@@ -194,17 +195,20 @@ export class Horde extends Game {
   hurt(p, sum, by, w, head) {
     // The living do nothing to each other.
     if (!p.zed && !by.zed && by !== p) return
+    // Some let their young go when it gets close.
+    if (p.zed && ZEDS[p.zed].litter && !p.burst && p.hp - sum < p.most / 2) { p.burst = true; this.litter = [...this.litter || [], ...Array(2).fill([ZEDS[p.zed].litter, p.x, p.y, p.z])] }
     super.hurt(p, p.zed ? sum : sum * (w === 'claw' ? .8 + this.round * .02 : 1), by, w, head)
   }
   fall(p, by, w, head) {
     p.alive = false; p.hp = 0; p.row = p.multi = 0
     if (p.zed) {
+      p.brain?.falls()
       if (!by.zed) { by.frags++; by.row++; if (head) by.heads++; by.multi = this.time - by.killAt < 2 ? by.multi + 1 : 1; by.killAt = this.time }
       const b = ZEDS[p.zed].bursts
       if (b) this.boom({ id: 0, by: p.id, x: p.x, y: p.y + .8, z: p.z, ...b })
       this.drops(p, by)
       const small = ZEDS[p.zed].litter
-      if (small) this.litter = [...this.litter || [], ...Array(this.many > 1 ? 4 : 3).fill([small, p.x, p.y, p.z])]
+      if (small) this.litter = [...this.litter || [], ...Array(p.burst ? 2 : 4).fill([small, p.x, p.y, p.z])]
     } else { p.deaths++; p.back = Infinity }
     this.say({ e: 'kill', p: p.id, by: by.id, w, head, row: by.row, multi: by.multi, list: this.tally(), score: this.score.slice(), up: 0 })
     if (p.zed || this.people.some(q => q.alive || q.away)) return

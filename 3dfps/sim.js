@@ -1,6 +1,7 @@
 // The match itself. What runs here is the truth for whoever plays alone and for
 // the host of a room. Guests run the same Field, but only their own soldier.
 import { ballsOf } from './zeds.js'
+import { HANG } from './wild.js'
 import { World, walk, fly, eye, tall } from './physics.js'
 import { WEAPONS, NADE, RACE, ARMS, given, damage } from './weapons.js'
 import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
@@ -221,7 +222,7 @@ function balls(o, d, q, p, l) {
   const sin = Math.sin(q.yaw ?? p.yaw), cos = Math.cos(q.yaw ?? p.yaw), s = p.size
   let best = null
   for (const [x, y, z, r, head] of l) {
-    const ox = o[0] - q.x - (x * cos + z * sin) * s, oy = o[1] - q.y - y * s, oz = o[2] - q.z - (z * cos - x * sin) * s, b = ox * d[0] + oy * d[1] + oz * d[2], c = ox * ox + oy * oy + oz * oz - r * r * s * s
+    const ox = o[0] - q.x - (x * cos + z * sin) * s, oy = o[1] - q.y - (p.climbs ? HANG - y : y) * s, oz = o[2] - q.z - (z * cos - x * sin) * s, b = ox * d[0] + oy * d[1] + oz * d[2], c = ox * ox + oy * oy + oz * oz - r * r * s * s
     if (b < 0 && b * b >= c) { const t = -b - Math.sqrt(b * b - c); if (t > 0 && (!best || t < best.t)) best = { t, head: !!head, low: false } }
   }
   return best
@@ -422,7 +423,7 @@ export class Game extends Field {
     const had = p.hp
     p.hp -= sum
     p.hurtAt = this.time
-    p.brain?.struck(by)
+    p.brain?.struck(by, head)
     this.say({ e: 'hurt', p: p.id, by: by.id, d: Math.round(Math.min(had, sum)), hp: Math.max(0, Math.ceil(p.hp)), head })
     if (p.hp <= 0) this.fall(p, by, w, head)
   }

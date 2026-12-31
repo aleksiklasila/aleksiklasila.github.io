@@ -92,6 +92,7 @@ const kinds = {
   over: v => { for (const [i, f] of [523, 659, 784, 1046].entries()) tone('triangle', f, f, .3, v * .35, i * .13) },
   beep: v => { tone('square', 1950, 1950, .07, v * .16); tone('sine', 1950, 1950, .09, v * .2) },
   tap: v => tone('sine', 620, 760, .04, v * .15),
+  thud: v => { tone('sine', 92, 34, .35, v * .9); noise('lowpass', 420, 90, .3, v * .8) },
   groan: v => { const f = 70 + Math.random() * 45, l = .5 + Math.random() * .6; tone('sawtooth', f, f * .7, l, v * .2); tone('sawtooth', f * 1.52, f * .9, l * .9, v * .1, .05); noise('bandpass', 420, 260, l, v * .35, 0, 3) },
   squeak: v => { for (let i = 0; i < 3; i++) { const f = 1900 + Math.random() * 1500; tone('square', f, f * 1.3, .05, v * .04, i * .07 + Math.random() * .04) } noise('highpass', 3000, 5000, .25, v * .1) },
   growl: v => { const f = 85 + Math.random() * 30; for (let i = 0; i < 7; i++) tone('sawtooth', f * (1 + i % 2 * .12), f * .8, .09, v * .2, i * .07); noise('bandpass', 700, 380, .5, v * .4, 0, 2) },
