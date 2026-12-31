@@ -45,7 +45,8 @@ function scrap(b) {
   const half = halves(b, k, change)
 
   // ---- the ground, with the ditch in it
-  const zd = between(r, 9.6, 11.2), wd = 1.5, long = { 1: between(r, 10, 18), [-1]: between(r, 10, 18) }, holes = [], STEPS = 4, run = .42
+  // few: who has the short row of containers has the long ditch.
+  const zd = between(r, 9.6, 11.2), wd = 1.5, few = r() < .5 ? pick(r, [-1, 1]) : 0, dig = s => !few ? between(r, 10, 18) : few === s ? between(r, 15.5, 18.5) : between(r, 9, 12), long = { 1: dig(1), [-1]: dig(-1) }, holes = [], STEPS = 4, run = .42
   const dug = (x1, z1, x2, z2) => { const a = b.area(x1, z1, x2, z2); holes.push(a) }
   half(s => dug(change ? -1.5 : 0, zd - wd, long[s] + STEPS * run, zd + wd))
   if (change) holes.push([-1.5, -zd + wd, 1.5, zd - wd])
@@ -82,7 +83,7 @@ function scrap(b) {
   const zr = r() < .5 ? -9 : -10, through = middle === bus ? 0 : r() < .3 ? 1 : 2, core = !change && r() < .55
   const box = (x, z, along, open) => { b.container(x, 0, z, along, pick(q, b.paints), open); along === 'x' ? b.take(x - 3.05, z - 1.22, x + 3.05, z + 1.22, 0, TOP) : b.take(x - 1.22, z - 3.05, x + 1.22, z + 3.05, 0, TOP) }
   const plank = (x1, x2, z) => b.box(x1 - .25, TOP, z - .5, x2 + .25, TOP + .09, z + .5, 'planks', '#b99a6c')
-  const roll = () => ({ turnedOne: r() < .5, g1: between(r, 2.2, 3), g2: between(r, 2.2, 3), step: r() < .5, up: r() < .6 }), rows = { 1: roll(), [-1]: roll() }, few = r() < .4 ? pick(r, [-1, 1]) : 0
+  const roll = () => ({ turnedOne: r() < .5, g1: between(r, 2.2, 3), g2: between(r, 2.2, 3), step: r() < .5, up: r() < .6 }), rows = { 1: roll(), [-1]: roll() }
   let first = 0
   if (core) { b.turned(1, k, () => { box(0, zr, 'x', through === 1); b.spot(0, TOP, zr) }); first = 3.05 }
   half(s => {

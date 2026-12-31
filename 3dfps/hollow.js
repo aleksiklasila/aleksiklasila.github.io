@@ -48,8 +48,10 @@ export function hollow(r, q, plan) {
   b.paints = [wood, '#7f8f94', '#b5583f']; b.bar = plan === 'radar' ? YELLOW : '#8a6a4a'
   const F = open(b, [41, 45], [21.5, 25], true), { LONG: L, SIDE: W } = F
   const R = between(r, 4.7, 5.4)
-  tower(b, F, K, R)
-  tunnel(b, F, R)
+  // Who has the ladder outside has the short tunnel, and more snow to cross.
+  const climbs = pick(r, [0, 0, 1, -1])
+  tower(b, F, K, R, climbs)
+  tunnel(b, F, R, climbs)
   // ---- small things to either side
   const E = L - 11.5, once = new Set()
   F.half(() => {
@@ -80,15 +82,16 @@ function cap(b, x, z, w, d, y) { b.look(x - w / 2, y, z - d / 2, x + w / 2, y + 
 // ================ the tower
 // Four floors. Stairs along two sides of it from the first to the third, a ladder
 // for the last, and one outside that goes past all of them.
-function tower(b, F, K, R) {
+function tower(b, F, K, R, climbs) {
   const { r } = b, T = R * .62, F1 = STEP, F2 = STEP * 2, F3 = STEP * 3, s1 = -R + 2, s2 = R - 2.1, w = 1.7
   b.take(-R, -R, R, R, 0, 12, 'house')
   const up1 = [s1 + .35, R - 2.05, s1 + RUN, R - .15], up2 = [R - 2.05, s2 - RUN, R - .15, s2 - .35]
   const both = h => [h, [-h[2], -h[3], -h[0], -h[1]]]
   b.slab(-R, -R, R, R, F1, .25, ...K.floor, both(up1)); b.slab(-R, -R, R, R, F2, .25, ...K.floor, both(up2)); b.slab(-T, -T, T, T, F3, .25, ...K.floor)
-  // Which walls there are, for both halves the same: open, low, or with windows.
-  const ways = [0, 1, 2].map(() => [0, 1].map(() => weigh(r, [['low', 4], ['wall', 4], ['open', 2]]))), lx = between(r, 1.25, 1.75) - R
-  F.half(() => {
+  const lx = between(r, 1.25, 1.75) - R
+  F.half(s => {
+    // Which walls there are: open, low, or with windows.
+    const ways = [0, 1, 2].map(() => [0, 1].map(() => weigh(b.r, [['low', 4], ['wall', 4], ['open', 2]]))), rungs = !climbs || climbs === s, gap = rungs ? [[lx - .7, lx + .7]] : []
     const c = K.wall, out = (y, along, a, e, kind, gaps = []) => {
       const at = R - .1, seg = (u, v) => {
         if (v - u < .3) return
@@ -101,8 +104,8 @@ function tower(b, F, K, R) {
     }
     // The ground floor: a wide way in on each side.
     out(0, 'z', -R, R, ways[0][0] === 'open' ? 'low' : ways[0][0], [[-1.4, 1.4]]); out(0, 'x', -R, R, ways[0][1], [[1.6, 3.6]])
-    out(F1, 'z', -R, R, ways[1][0], [[lx - .7, lx + .7]]); out(F1, 'x', -R, R, ways[1][1] === 'wall' ? 'low' : ways[1][1])
-    out(F2, 'z', -R, R, 'low', [[lx - .7, lx + .7]]); out(F2, 'x', -R, R, 'low')
+    out(F1, 'z', -R, R, ways[1][0], gap); out(F1, 'x', -R, R, ways[1][1] === 'wall' ? 'low' : ways[1][1])
+    out(F2, 'z', -R, R, 'low', gap); out(F2, 'x', -R, R, 'low')
     for (const v of [-1.4, 1.4]) b.take(R - 1.5, Math.min(v, 0), R + 2, Math.max(v, 0), 0, 3, 'way'); b.take(1.6, R - 1, 3.6, R + 1.8, 0, 3, 'way')
     // What carries it.
     for (const v of [-1, 1]) { b.box(R - .32, 0, v * R - (v > 0 ? .32 : 0), R + .02, F2 + 1.3, v * R + (v > 0 ? 0 : .32), ...K.post) }
@@ -116,7 +119,7 @@ function tower(b, F, K, R) {
     b.take(s1 - 1.5, R - 2.2, s1 + RUN + 1.4, R, 0, F1 + 2, 'way'); b.take(R - 2.2, s2 - RUN - 1.4, R, s2 + 1.4, F1, F2 + 2, 'way')
     // To the top, and the long one outside.
     b.ladder(-T * .4, T + .5, 'n', F2, F3); b.fence(-T + .1, -T + .1, T - .1, T - .1, F3, [['s', -T * .4 - .65, -T * .4 + .65], ['n', T * .4 - .65, T * .4 + .65], ['w', -T, T], ['e', -T, T]], b.parapet(1, c[1])); b.rail(T - .05, -T, T - .05, T, F3)
-    b.ladder(R + .5, lx, 'w', 0, F2)
+    if (rungs) b.ladder(R + .5, lx, 'w', 0, F2)
     // Somewhere to hide on each floor.
     b.crate(-1.9, 0, -1.4, 1.15, '#8f7a58'); b.crate(-2.9, F1, 1, 1.1, '#8f7a58'); b.box(R - 3.3, F2, R - 1.2, R - 1.7, F2 + 1, R - .5, 'crate', '#a88255'); b.take(-2.6, -2.1, -1.2, -.7, 0, 1.3)
     for (const [x, z] of [[-R * .5, -R * .5], [R * .5, -R * .3]]) { b.lamp(x, F1 - .27, z, .8) } b.lamp(R * .4, F2 - .27, R * .4, .8)
@@ -170,11 +173,12 @@ function lodge(b, F, R, T, y) {
 }
 
 // ================ below
-function tunnel(b, F, R) {
-  const { r } = b, e = F.LONG - between(r, 14.5, 17.5), w = 1.5, c = ['concrete', '#7d8588'], hole = [1.05, -.65, 2.35, .65]
-  F.holes.push([-e, -w, -e + RUN - .4, w], [e - RUN + .4, -w, e, w], hole, [-hole[2], -hole[3], -hole[0], -hole[1]])
-  b.box(-e - .3, DEEP - .4, -w - .3, e + .3, DEEP, w + .3, 'gravel', '#8b9294')
-  F.half(() => {
+function tunnel(b, F, R, climbs) {
+  const { r } = b, ends = s => F.LONG - (!climbs ? between(r, 13.5, 18.5) : climbs === s ? between(r, 17.5, 20) : between(r, 13, 14.5)), far = { 1: ends(1), [-1]: ends(-1) }, w = 1.5, c = ['concrete', '#7d8588'], hole = [1.05, -.65, 2.35, .65]
+  F.holes.push([-far[-1], -w, -far[-1] + RUN - .4, w], [far[1] - RUN + .4, -w, far[1], w], hole, [-hole[2], -hole[3], -hole[0], -hole[1]])
+  b.box(-far[-1] - .3, DEEP - .4, -w - .3, far[1] + .3, DEEP, w + .3, 'gravel', '#8b9294')
+  F.half(half => {
+    const e = far[half]
     for (const s of [-1, 1]) b.box(0, DEEP, s * (w + .15) - .15, e + .3, -.02, s * (w + .15) + .15, ...c); b.box(e, DEEP, -w, e + .3, -.02, w, ...c); b.box(hole[2], -.75, -w, e - RUN + .4, -.5, w, ...c); b.box(0, -.75, -w, hole[0], -.5, w, ...c); for (const s of [-1, 1]) b.box(hole[0], -.75, s > 0 ? .65 : -w, hole[2], -.5, s > 0 ? w : -.65, ...c)
     b.stairs(e - RUN, 0, 'e', DEEP, 0, w * 2 - .1, 'concrete', '#a4a9aa'); for (const s of [-1, 1]) b.rail(e - RUN + .4, s * w, e, s * w, 0); b.rail(e - RUN + .4, -w, e - RUN + .4, w, 0)
     b.take(e - RUN - 1.5, -w - .3, e + 2, w + .3, DEEP, 2, 'way')

@@ -30,11 +30,13 @@ const LOOKS = [
 export function shutter(r, q, plan) {
   const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6], true), { LONG: L, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
   // Always turned around: who has the stairs on the left sees the others' on the right.
-  const T = lock ? between(r, 2.2, 2.7) : cross ? between(r, 3.2, 3.9) : between(r, 1.5, 1.9), zp = lock ? 0 : between(r, drain ? 4.6 : 3.4, W - 5.2), w = lock ? between(r, 2, 2.6) : between(r, 1.25, 1.55)
-  const how = pick(r, drain || lock || cross ? ['side', 'back'] : ['side', 'front', 'back']), two = cross && r() < .5, slim = W - between(r, 1.9, 2.4)
-  const passes = lock ? [[0, w], [-slim, .85], [slim, .85]] : [[-zp, w], [zp, w]]
+  const T = lock ? between(r, 2.2, 2.7) : cross ? between(r, 3.2, 3.9) : between(r, 1.5, 1.9), zp = () => between(r, drain ? 4.6 : 3.4, W - 5.2), w = lock ? between(r, 2, 2.6) : between(r, 1.25, 1.55)
+  const slim = () => W - between(r, 1.9, 3.4)
+  const passes = lock ? [[0, w], [-slim(), .85], [slim(), .85]] : [[-zp(), w], [zp(), w]]
   // Where the hallway opens to a room: at the top of its stairs.
-  const zs = how === 'front' ? 0 : how === 'side' ? W - 1.3 : W - 1.3, arm = cross ? between(r, 1.3, 1.6) : 0, sides = two ? [-1, 1] : [1]
+  // Each room has its own stairs. Two of them have a price: they are the long ones.
+  const both = cross ? pick(r, [0, 0, 1, -1]) : 0, arm = cross ? between(r, 1.3, 1.6) : 0
+  const up = s => { const how = both ? both === s ? 'back' : 'side' : pick(r, drain || lock || cross ? ['side', 'back'] : ['side', 'front', 'back']); return { how, zs: how === 'front' ? 0 : W - 1.3, sides: both === s ? [-1, 1] : [1] } }, ups = { 1: up(1), [-1]: up(-1) }
   if (drain) F.holes.push([-T - 6.7, -1.5, T + 6.7, 1.5])
 
   // ---- the wall: solid between the passages
@@ -43,20 +45,22 @@ export function shutter(r, q, plan) {
   block(b, I, -T, at, T, W)
   b.slab(-T, -W, T, W, UP, UP - LOW - .06, ...I.up); for (const v of [-1, 1]) b.look(v * T - .05, LOW + .02, -W, v * T + .05, UP + .04, W, 'steel', I.beam); b.look(-T + .4, LOW - .02, -W, T - .4, LOW, W, 'concrete', '#6f7472')
   F.half(s => {
+    // The same passages, as they are seen from this room.
+    const { how, zs, sides } = ups[s], seen = passes.map(([z, k]) => [z * b.fz, k])
     const col = TEAMS[s], face = T - .22, gaps = []
     // Its face above, with doors where the stairs end and windows between.
     for (const v of sides) gaps.push([v * zs - .85, v * zs + .85, 0, 2.25])
-    for (const z of [-W + 2.6, -W * .5, 0, W * .5]) for (const u of [z]) if (!passes.some(([p, k]) => Math.abs(u - p) < k + 1.1) && !gaps.some(g => u + 2.4 > g[0] && u - 2.4 < g[1]) && b.r() < .8) gaps.push([u - 1, u + 1, 1.05, 2.05])
+    for (const z of [-W + 2.6, -W * .5, 0, W * .5]) for (const u of [z]) if (!seen.some(([p, k]) => Math.abs(u - p) < k + 1.1) && !gaps.some(g => u + 2.4 > g[0] && u - 2.4 < g[1]) && b.r() < .8) gaps.push([u - 1, u + 1, 1.05, 2.05])
     b.wall('z', face, -W, W, UP, H, ...I.wall, gaps, .44)
     // Over the passages: what the shutters go up into.
-    for (const [i, [z, k]] of passes.entries()) {
+    for (const [i, [z, k]] of seen.entries()) {
       b.box(face - .22, LOW, z - k, face + .22, UP, z + k, ...I.wall)
       b.look(face + .2, 0, z - k - .24, T + .1, LOW + .24, z - k, 'steel', col); b.look(face + .2, 0, z + k, T + .1, LOW + .24, z + k + .24, 'steel', col); b.look(face + .2, LOW, z - k, T + .1, LOW + .24, z + k, 'hazard')
       b.take(T - 1, z - k, T + 2.6, z + k, 0, 3, 'way'); b.spot(0, 0, z); b.spot(T + 2, 0, z)
       if (lock ? !i : z < 0) { b.door(face, z, 'z', k * 2, LOW, () => leaf(b, face, z, k, col)); b.look(T, LOW + .34, z - .3, T + .12, LOW + .5, z + .3, 'glow', '#ffcf8a') }
       b.look(.2, LOW - .07, z - .35, T - .7, LOW, z + .35, 'glow', '#e8f0f0')
     }
-    b.lamps.push(...passes.map(([z]) => { const [x, y] = b.at(T * .5, z); return { x, y: LOW - .3, z: y, bright: .8 } }))
+    b.lamps.push(...seen.map(([z]) => { const [x, y] = b.at(T * .5, z); return { x, y: LOW - .3, z: y, bright: .8 } }))
     // A number on the wall, to know where one is.
     b.look(T, .9, -W, T + .02, 1.5, W, 'paint', col)
 
@@ -83,11 +87,11 @@ export function shutter(r, q, plan) {
       b.tube(0, -.75, 1.25, T + 1.2, -.75, 1.25, .16, 'paint', '#8c5a44', { sides: 8 }); b.look(0, DEEP, -.3, e - 4.4, DEEP + .02, .3, 'dark', '#39453f'); b.lamp(T * .6, -.4, 0, .9); b.spot(1, DEEP, 0); b.spot(T + 1.4, DEEP, 0)
     }
 
-    room(b, F, I, T, L, W, H, col, passes, { how, zs, sides, drain })
+    room(b, F, I, T, L, W, H, col, seen, { how, zs, sides, drain })
   })
   b.slab(-L, -W - .4, L, W + .4, 0, .4, ...I.floor, F.holes)
   shell(b, F, I, L, W, T)
-  return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, rooms: [[-L * .6, 0, 0], [0, UP, 0], [L * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: L, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
+  return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, rooms: [[-L * .6, 0, 0], [0, UP, 0], [L * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how: ups[1].how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: L, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
 }
 
 function block(b, I, x1, z1, x2, z2) {

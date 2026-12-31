@@ -36,7 +36,7 @@ export function dune(r, q, plan) {
     const { shift, lane, edge } = L[s], W = F.LONG - 9.6 - m, alley = between(b.r, 2.8, 4.4)
     for (const v of [-1, 1]) {
       const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, alley), roofs = []
-      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, { v, first: !i, ink: pick(b.q, inks), roof: i === 1 && !roofs[0] })) })
+      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, { v, first: !i, ink: pick(b.q, inks), roof: i === 1 && !roofs[0] && F.climbs !== s || !i && F.climbs === -s })) })
       for (let i = 1; i < row.length; i++) {
         const x1 = row[i - 1][1], x2 = row[i][0], mx = (x1 + x2) / 2
         b.take(mx - 1.1, z1, mx + 1.1, z2, 0, 3, 'way'); b.spot(mx, 0, (z1 + z2) / 2)
@@ -205,7 +205,8 @@ function stall(b, x, z, t) {
 // The tower: one can go through it and over it.
 function gate(b, F) {
   const { r } = b, X = between(r, 3.6, 4.6), G = between(r, 2, 2.6), Z = between(r, 6.6, 8.2), c = pick(b.q, CLAY), m = X + between(r, 4.6, 5.8), up = r() < .5
-  const stairs = up ? 1 : -1
+  // Stairs onto it for both, or for one. Then the other has the better roofs.
+  const stairs = up ? 1 : -1, one = F.climbs = pick(r, [0, 0, 1, -1])
   F.half(s => {
     // Half of it: two rooms of stone beside the way.
     for (const v of [-1, 1]) {
@@ -220,9 +221,11 @@ function gate(b, F) {
     }
     b.spot(X + 1.6, 0, 0)
     // Stairs along the wall outside.
-    const z = stairs * (Z + 1.35), at = X - 6.2
-    b.take(at - 1.4, z - 1, X + .4, z + 1, 0, 4, 'way')
-    b.stairs(at + .2, z, 'e', 0, TOP, 1.6, 'plaster', '#d8c6a4'); b.slab(at + 5.96, stairs > 0 ? Z : -Z - 2.2, X + .5, stairs > 0 ? Z + 2.2 : -Z, TOP, .3, 'plaster', '#d8c6a4')
+    if (!one || one === s) {
+      const z = stairs * (Z + 1.35), at = X - 6.2
+      b.take(at - 1.4, z - 1, X + .4, z + 1, 0, 4, 'way')
+      b.stairs(at + .2, z, 'e', 0, TOP, 1.6, 'plaster', '#d8c6a4'); b.slab(at + 5.96, stairs > 0 ? Z : -Z - 2.2, X + .5, stairs > 0 ? Z + 2.2 : -Z, TOP, .3, 'plaster', '#d8c6a4')
+    }
     // Teeth of the wall on top.
     for (let u = -Z + 1.4; u < Z - 1; u += 1.35) b.box(X - .3, TOP, u, X, TOP + 1.05, u + .75, 'plaster', c[0])
     b.box(X - .3, TOP, -Z, X, TOP + .45, Z, 'plaster', c[0])

@@ -15,13 +15,13 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
   const link = how === 'cross' || how === 'both' && r() < .65
   // Each side has its own: how far the way goes before it comes up, its rooms, and
   // a ladder in between, up through a hole.
-  const own = () => {
-    const end = step(o.field - between(r, .5, 5) - (home.x1 - segs[segs.length - 1].x2) * .3)
+  const own = side => {
+    const more = o.better ? o.better === side : null, end = step(o.field - between(r, more === false ? 3 : .5, more ? 1.5 : 5) - (home.x1 - segs[segs.length - 1].x2) * .3)
     const rooms = segs.map(s => r() < o.low.rooms ? { x1: Math.max(s.x1, 3), x2: Math.min(s.x2, Math.max(s.x1, 3) + 9.5, end - 1.5) } : null).filter(s => s && s.x2 - s.x1 > 5.5)
     const cuts = [...core ? [(core.x2 + segs[0].x1) / 2] : [], ...segs.slice(1).map((s, i) => (segs[i].x2 + s.x1) / 2)].filter(x => (x < end - 2.4 || x > end + len + 2.4) && !rooms.some(a => x > a.x1 - 1 && x < a.x2 + 1))
-    return { end, rooms, hx: cuts.length && r() < .7 ? step(pick(r, cuts)) : null, pier: 0 }
+    return { end, rooms, hx: cuts.length && r() < (more === null ? .7 : more ? 1 : .2) ? step(pick(r, cuts)) : null, pier: 0 }
   }
-  const sides = { 1: own(), [-1]: own() }
+  const sides = { 1: own(1), [-1]: own(-1) }
   const each = f => lines.forEach(z => f(z))
   return {
     lines, link, len, how, sides,
