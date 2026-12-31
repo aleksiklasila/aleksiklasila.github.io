@@ -7,10 +7,10 @@ import { WEB, webs } from './giants.js'
 import { World, walk, fly, eye, tall } from './physics.js'
 import { WEAPONS, NADE, RACE, ARMS, given, damage } from './weapons.js'
 import { near, grab } from './rack.js'
-import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
+import { MODES, HEALING, HEALS_AS, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
 import { prepare } from './maps.js'
 
-const RESPAWN = 5, SAFE = 3, CALM = 15, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
+const RESPAWN = 5, SAFE = 3, CALM = 15, KEPT = 48
 const BACK = 60
 // Falls hurt from this speed on, which is a little more than one storey.
 const HARD = 13.6, CRATE = 28
@@ -269,6 +269,7 @@ export class Game extends Field {
     this.tick = 0
     // As far as one gets well again without help.
     this.heals = 100
+    this.healing = HEALING[o.healing] || HEALING[HEALS_AS]
     // Crates in the middle, on the ground and on another way.
     if (!this.rules.bare) for (const [x, y, z] of this.map.supplies || []) this.packs.push({ id: ++this.packId, x, y, z, big: 1, from: 0, until: Infinity })
   }
@@ -355,7 +356,7 @@ export class Game extends Field {
       else if (p.zed && !p.turned) { /* see zeds.js */ }
       else if (p.brain) this.act(p, p.brain.think(this))
       else if (p.link) { p.carry?.(p); p.safe = Math.max(0, p.safe - STEP); if (p.y < this.map.drowned) this.drown(p) }
-      if (p.alive && !p.zed && p.hp < this.heals && this.time - p.hurtAt > HEAL_AFTER) p.hp = Math.min(this.heals, p.hp + HEAL * STEP)
+      if (p.alive && !p.zed && p.hp < this.heals && this.time - p.hurtAt > this.healing.after) p.hp = Math.min(this.heals, p.hp + this.healing.rate * STEP)
       if (p.link || p.brain || p.here || p === this.me) { p.past.push({ t: this.time, x: p.x, y: p.y, z: p.z, low: p.low }); if (p.past.length > BACK) p.past.shift() }
     }
     this.nades = this.nades.filter(n => n.left > 0 && n.y > this.map.sea || (n.left <= 0 && this.boom(n), false))

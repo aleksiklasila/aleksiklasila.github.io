@@ -17,7 +17,7 @@ import { Room, LETTERS, tidy, valid } from './net.js'
 import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
 import { near } from './rack.js'
 import { WEAPONS, PRIMARY, SIDE, RACE, ARMS, given } from './weapons.js'
-import { MODES, sided, TEAMS, LEVELS, STEP, clamp, ahead } from './shared.js'
+import { MODES, sided, TEAMS, LEVELS, HEALING, HEALS_AS, STEP, clamp, ahead } from './shared.js'
 import { eye } from './physics.js'
 import { sound, unlock, play, listen, mix } from './sound.js'
 import { qr, qrPath } from './qr.js'
@@ -28,7 +28,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', site: 'any', time: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', time: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, healing: HEALS_AS, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
   gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, names: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
@@ -39,6 +39,7 @@ try { const s = JSON.parse(localStorage.rigops); for (const k in FIRST) if (type
 set.kit = kitOf(set.kit)
 if (!MODES[set.mode]) set.mode = 'tdm'
 if (!ARMS[set.arms]) set.arms = 'all'
+if (!HEALING[set.healing]) set.healing = HEALS_AS
 if (!Object.hasOwn(TIMES, set.time)) set.time = 'any'
 if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
@@ -279,7 +280,7 @@ async function start() {
   let map
   try { map = await build(next); settle(map) } finally { busy = false; buttons() }
   next = null
-  const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level, arms: MODES[set.mode].horde || MODES[set.mode].bare ? 'all' : set.arms }
+  const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level, healing: set.healing, arms: MODES[set.mode].horde || MODES[set.mode].bare ? 'all' : set.arms }
   // Fewer at once where there is more to draw, or less to draw it with.
   const g = openMatch(horde ? { ...o, crowd: view.weak || set.split > 2 ? 18 : phone || set.split > 1 ? 24 : 32 } : { ...o, limit: 600 })
   const team = mine()
@@ -756,6 +757,7 @@ const MAKE = {
         ...m.goals.length ? [choice(m.horde ? 'Difficulty' : m.asks ? m.asks : m.single ? 'Rounds' : `${m.unit[0].toUpperCase()}${m.unit.slice(1)} to win`, 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
         m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
         ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
+        choice('Auto-heal', 'healing', HEALING.map((h, i) => [i, h.name]), { wide: true, note: 'How soon and how fast health comes back without a hit. The same for everyone in the match, bots too.' }),
         ...m.horde || m.bare ? [] : [choice('Guns', 'arms', Object.entries(ARMS).map(([k, a]) => [k, a.name]), { wide: true })],
         ...sided(m) && !m.horde ? [choice('Your team', 'team', [[0, 'Any'], [1, 'Blue'], [2, 'Red']])] : [])
     }
@@ -831,7 +833,7 @@ const MAKE = {
     ...canWide && !installed ? [yes('Full screen on Play', 'full')] : installed ? [] : [help([['Full screen', 'On an iPhone: Share, then Add to Home Screen, and start it from there']])],
     yes('Names of foes', 'names', { then: tune }), yes('Show the speed', 'speed', { then: () => tune() }),
     choice('Picture', 'sharp', [['auto', 'Auto'], ['low', 'Fast'], ['high', 'Sharp']], { then: tune, note: 'Auto takes simpler bodies and fewer pixels when the device cannot keep up. Sharp never does. Smooth edges on a console start with Sharp and a reload.' }),
-    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after five seconds without a hit'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Night Shift', 'Whoever falls is back in the next round. Red packs heal, green ones are for the gun in your hand, yellow ones for all. When a part of the map is lost, the yellow dot on the radar is where to go'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
+    help([['Sliding', 'Crouch while running'], ['Ledges', 'Jump towards one to climb it, up to about your own height'], ['Yellow crates', 'In the middle of the map: more health than usual and all bullets. A new one comes after half a minute'], ['Packs', 'Whoever falls leaves one: bullets, a grenade and some health'], ['Health', 'Comes back by itself after a while without a hit. How soon and how fast is up to Auto-heal under Match'], ['Knife', 'One stab in the back is enough'], ['Ladders', 'Walk against one to go up, away from it to go down'], ['Falls', 'More than one storey hurts'], ['Night Shift', 'Whoever falls is back in the next round. Red packs heal, green ones are for the gun in your hand, yellow ones for all. When a part of the map is lost, the yellow dot on the radar is where to go'], ['Friends', 'The one who opens the room has to stay. Bots make room for people.']]),
     el('small', { className: 'wide', textContent: `Version ${window.rigVersion || 'of the workshop'}` }))
 }
 const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div', {}, el('dt', { textContent: a }), el('dd', { textContent: b }))))
