@@ -3,7 +3,7 @@
 // the attic, and later there is one more part. Outside one does not last.
 import { Build } from './build.js'
 import { Keep, between, pick, shuffle, TALL as H } from './keep.js'
-import { furnish, cover } from './props.js'
+import { furnish, cover, fir } from './props.js'
 
 // floors: what is above and below, and when it opens.
 export const HOUSES = {
@@ -73,7 +73,8 @@ function outside(k, x1, z1, x2, z2, more = []) {
   const { b } = k, { r, q } = b
   b.slab(-EDGE, -EDGE, EDGE, EDGE, 0, .4, 'dirt', '#7c8068', [[x1, z1, x2, z2], ...more])
   for (const s of [-1, 1]) { b.look(s * EDGE, -.6, -300, s * 300, -.05, 300, 'dirt', '#666c56', { far: true }); b.look(-EDGE, -.6, s * EDGE, EDGE, -.05, s * 300, 'dirt', '#666c56', { far: true }); b.box(s * EDGE - .2, 0, -EDGE, s * EDGE + .2, 9, EDGE, null, '', { thin: true }); b.box(-EDGE, 0, s * EDGE - .2, EDGE, 9, s * EDGE + .2, null, '', { thin: true }) }
-  const tree = (x, z, h, solid) => { b.tube(x, 0, z, x, h * .5, z, .2 + h * .012, 'planks', '#4d4238', { sides: 6, solid }); for (let i = 0; i < 3; i++) b.tube(x, h * (.22 + i * .23), z, x, h * (.56 + i * .22), z, h * (.2 - i * .045), 'cloth', ['#2f3f33', '#34463a', '#2a3a35'][i], { sides: 7, r2: .05 }) }
+  // Those one gets close to are thicker, and bare as far up as one can reach.
+  const inks = ['#3c4f42', '#465a4c', '#38493f'], bark = '#5a4c40', tree = (x, z, h, solid) => { if (solid) b.tube(x, 0, z, x, h * .5, z, .2 + h * .012, 'planks', bark, { sides: 7, solid, cap: false }); fir(b, x, z, h, solid ? 7 : Math.hypot(x, z) < EDGE * 1.3 ? 6 : 4, { inks, bark, low: solid ? .24 : .16 }) }
   for (let i = 0; i < 70; i++) { const a = i / 70 * 4, s = a | 0, u = (a - s) * 2 - 1, d = EDGE + 1.5 + q() * 14, v = u * (EDGE + 12); tree(...[[v, d], [d, v], [v, -d], [-d, v]][s], 7 + q() * 6) }
   for (let i = 0; i < 9; i++) { const x = between(q, -EDGE + 3, EDGE - 3), z = between(q, -EDGE + 3, EDGE - 3); if (x > x1 - 4 && x < x2 + 4 && z > z1 - 4 && z < z2 + 4 || !b.free(x - 1, z - 1, x + 1, z + 1)) continue; tree(x, z, 6 + q() * 4, true); b.take(x - .6, z - .6, x + .6, z + .6) }
   // The path to the door is a little lighter, and there is what a house has.

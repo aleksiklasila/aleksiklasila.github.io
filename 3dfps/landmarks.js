@@ -3,7 +3,7 @@
 // the corridor's roof. gang: where a walk from there arrives, or null.
 import { RED, TEAL, WHITE, GRAY, DARK, YELLOW, ORANGE, SAND } from './build.js'
 import { house } from './house.js'
-import { cover, pick } from './props.js'
+import { cover, pick, footed } from './props.js'
 
 const gate = g => g === null ? [] : [['w', g - 1, g + 1]]
 const put = (b, x1, z1, x2, z2, y, h, f) => { if (b.free(x1, z1, x2, z2, y + .1, y + h, .9)) { f(); b.take(x1, z1, x2, z2, y, y + h) } }
@@ -18,7 +18,7 @@ export const drill = {
     b.slab(-8, -8, 8, 8, 4, .4, 'plate', '#a9b0ae')
     b.fence(-8, -8, 8, 8, 4, [['n', -3.54, -1.5], ['s', 1.5, 3.54], ...gate(gang)])
     b.fence(-2.6, -2.6, 2.6, 2.6, 0)
-    for (const x of [-7.6, 7.6]) for (const z of [-7.6, 7.6]) b.box(x - .4, 0, z - .4, x + .4, 3.6, z + .4, 'steel', YELLOW)
+    for (const x of [-7.6, 7.6]) for (const z of [-7.6, 7.6]) { b.box(x - .4, 0, z - .4, x + .4, 3.6, z + .4, 'steel', YELLOW); footed(b, x, z, .4, 0, 3.6) }
     // Two walls at most, the rest is open.
     both(s => { if (b.r() < .6) b.wall('z', s * 7.85, -7.2, 7.2, 0, 3.6, 'panel', '#8a9a93', [[-6, -3.4], [3.4, 6], [-1.6, 1.6, 1.1, 2.2]]) })
     b.machine(-6.6, -2, -5, 2, 0, 1.5, TEAL); b.machine(5, -2, 6.6, 2, 0, 1.5, TEAL)
@@ -51,8 +51,8 @@ export const plant = {
     const holes = [[-1.1, -7.6, 1.1, -5.2], [-8, 4.6, -4.6, 7.6], [-.9, 1, 1.2, 3.4]].filter(([x1, z1, , z2]) => gang === null || x1 > -8 || gang + 1.4 < z1 || gang - 1.4 > z2)
     b.slab(-8, -7.6, 8, 7.6, 4, .25, 'grate', '#c9ced0', holes); b.fence(-8, -7.6, 8, 7.6, 4, [['n', -3.54, -1.5], ['s', 1.5, 3.54], ...gate(gang)])
     for (const h of holes) b.fence(...h, 4)
-    for (const x of [-7.7, 0, 7.7]) for (const z of [-7.3, 7.3]) b.box(x - .2, 0, z - .2, x + .2, 3.75, z + .2, 'steel', YELLOW)
-    for (const x of [-7.7, 7.7]) b.box(x - .2, 0, -.2, x + .2, 3.75, .2, 'steel', YELLOW)
+    for (const x of [-7.7, 0, 7.7]) for (const z of [-7.3, 7.3]) { b.box(x - .2, 0, z - .2, x + .2, 3.75, z + .2, 'steel', YELLOW); footed(b, x, z, .2, 0, 3.75) }
+    for (const x of [-7.7, 7.7]) { b.box(x - .2, 0, -.2, x + .2, 3.75, .2, 'steel', YELLOW); footed(b, x, 0, .2, 0, 3.75) }
     for (const [x, z, R, h] of V) { b.tube(x, 0, z, x, h, z, R, 'paint', c, { solid: true, sides: 20 }); b.tube(x, h, z, x, h + R * .7, z, R, 'paint', c, { sides: 20, r2: R * .3 }); for (const y of [5.6, h - 1.2]) b.tube(x, y, z, x, y + .3, z, R + .04, 'steel', DARK, { sides: 20, cap: false }); b.take(x - R, z - R, x + R, z + R, 4, 7) }
     b.tube(-3.4, 11, -3, 3.8, 11, -3.6, .22, 'paint', RED, { sides: 8 }); b.tube(3.6, 8, 2.8, 3.8, 8, -3.6, .3, 'paint', TEAL, { sides: 8 }); b.tube(-3.4, 8.6, -3, 3.6, 8.6, 2.8, .18, 'steel', GRAY, { sides: 8 })
     for (const z of [-6.4, 6.3]) for (const o of [0, .5]) b.tube(-7.6, 3.2, z + o, 7.6, 3.2, z + o, .16, 'paint', o ? RED : TEAL, { sides: 8 })

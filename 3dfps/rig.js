@@ -11,7 +11,7 @@
 //             that all ways bend there
 import { Build, BLUE, RUST, SAND, TEAL, WHITE, DARK, YELLOW, ORANGE, RED } from './build.js'
 import { drill, quarters, works, plant, pad } from './landmarks.js'
-import { cover, pick, between } from './props.js'
+import { cover, pick, between, lifeboat } from './props.js'
 
 const GAP = 10.5, LONG = 47, SIDE = 20.5, LOW = -4, TOP = 4, IN = 14.5
 
@@ -73,7 +73,7 @@ function platform(b, p, i, { c, d, gate, starts }) {
   for (const z of [-SIDE + .25, SIDE - .25]) b.look(z > 0 && p.notch ? p.notch[0] : GAP, -1.3, z - .25, LONG, -.5, z + .25, 'steel', YELLOW)
   for (const x of [GAP + .25, LONG - .25]) b.look(x - .25, -1.3, -SIDE, x + .25, -.5, x < 20 && p.notch ? p.notch[1] : SIDE, 'steel', YELLOW)
   // A lifeboat at the back.
-  for (const z of [-9, 9]) { b.tube(LONG + 2.4, .7, z - 2.4, LONG + 2.4, .7, z + 2.4, 1.1, 'paint', ORANGE, { sides: 12 }); b.look(LONG + 1.8, 1.6, z - 1, LONG + 3, 2.2, z + .6, 'paint', ORANGE); for (const v of [-2, 2]) { b.beam(LONG - .2, 0, z + v, LONG + .6, 3.4, z + v, .16, WHITE); b.beam(LONG + .6, 3.4, z + v, LONG + 2.6, 3.2, z + v, .16, WHITE); b.beam(LONG + 2.4, 3.2, z + v, LONG + 2.4, 1.6, z + v, .05, DARK) } }
+  for (const z of [-9, 9]) { lifeboat(b, LONG + 2.4, .7, z, ORANGE); for (const v of [-2, 2]) { b.beam(LONG - .2, 0, z + v, LONG + .6, 3.4, z + v, .16, WHITE); b.beam(LONG + .6, 3.4, z + v, LONG + 2.6, 3.2, z + v, .16, WHITE); b.beam(LONG + 2.4, 3.2, z + v, LONG + 2.4, 1.6, z + v, .05, DARK) } }
   if (!i) {
     // The flame that burns off the gas.
     for (const v of [-.5, .5]) { b.beam(LONG - 4, .4, -SIDE, LONG + 12, 13, -SIDE - 16 + v, .16, WHITE); b.beam(LONG - 4, 1.8, -SIDE, LONG + 12, 14, -SIDE - 16, .16, WHITE) }

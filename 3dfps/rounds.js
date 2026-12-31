@@ -150,8 +150,9 @@ export class Quarantine extends Rounds {
   }
   // by: who did it, nobody for the first ones.
   turn(p, by) {
-    // The more there are against them, the more they stand.
-    const zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (SITES[this.map.site]?.stand || 1) * (.2 + .028 * this.soldiers.filter(q => !q.away).length))
+    // The fewer there are, the more each of them stands. The first one is alone,
+    // and with few players nobody comes to help soon.
+    const n = this.soldiers.filter(q => !q.away).length, zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (SITES[this.map.site]?.stand || 1) * (.58 - .012 * Math.min(n, 12)) * (by ? 1 : .4 + 8 / Math.max(4, n)))
     Object.assign(p, { team: 2, zed, turned: true, size: ZEDS[zed].size, hp, most: hp, still: 0, job: null })
     this.arm(p)
     p.row = 0

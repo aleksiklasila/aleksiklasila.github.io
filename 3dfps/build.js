@@ -236,7 +236,7 @@ export class Build {
   }
 
   container(x, y, z, along, c, open = false) {
-    const l = 3.05, w = 1.22, h = 2.6
+    const l = 3.05, w = 1.22, h = 2.6, a_ = l
     const [a, b] = along === 'x' ? [l, w] : [w, l]
     if (!open) this.box(x - a, y, z - b, x + a, y + h, z + b, 'corr', c, { up: along })
     else {
@@ -245,7 +245,11 @@ export class Build {
       for (const s of [-1, 1]) along === 'x' ? this.box(x - a, y + .1, z + s * (b - .05) - .05, x + a, y + h - .1, z + s * (b - .05) + .05, 'corr', c) : this.box(x + s * (a - .05) - .05, y + .1, z - b, x + s * (a - .05) + .05, y + h - .1, z + b, 'corr', c)
     }
     for (const p of [-1, 1]) for (const q of [-1, 1]) this.look(x + p * a - .08, y, z + q * b - .08, x + p * a + .08, y + h + .01, z + q * b + .08, 'steel', c)
-    if (!open) for (const s of [-1, 1]) along === 'x' ? this.look(x + s * a, y + .15, z - .03, x + s * (a + .04), y + h - .15, z + .03, 'steel', DARK) : this.look(x - .03, y + .15, z + s * b, x + .03, y + h - .15, z + s * (b + .04), 'steel', DARK)
+    if (open) return
+    // One end is a wall, the other has the doors: rods to lock them, with handles.
+    const put = (u, y1, v, w, y2, q, m, k) => along === 'x' ? this.look(x + u, y1, z + v, x + w, y2, z + q, m, k) : this.look(x + v, y1, z + u, x + q, y2, z + w, m, k)
+    put(a_, y + .1, -.025, a_ + .02, y + h - .1, .025, 'steel', DARK); put(-a_ - .03, y + h - .16, -1.1, -a_, y + h - .04, 1.1, 'steel', c); put(-a_ - .03, y + .04, -1.1, -a_, y + .18, 1.1, 'steel', c)
+    for (const v of [-.86, -.32, .32, .86]) { put(a_, y + .1, v - .02, a_ + .05, y + h - .1, v + .02, 'steel', '#aeb4b6'); put(a_ + .02, y + 1.02, v < 0 ? v : v - .3, a_ + .07, y + 1.07, v < 0 ? v + .3 : v, 'steel', '#aeb4b6') }
   }
   // Rock, snow, scrap: rough to look at, two boxes to walk into.
   rock(x, y, z, w, h, d, m, c = '#ffffff') {

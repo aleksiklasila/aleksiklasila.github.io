@@ -39,6 +39,34 @@ export function cabin(b, x1, x2, y1, y2, w, d, c) {
   bar(-.05, y2 - .02, -w - .02, L * .9, y2 + .05, w + .02, 'paint', c)
   for (const s of [-1, .25]) b.beam(at(-.05), y1 + (y2 - y1) * .5, s * w * .3, at(-.05), y1 + (y2 - y1) * .72, s * w * .3 + w * .45, .025, DARK)
 }
+// A fir: n tiers of boughs, none alike. How it looks comes from where it stands
+// and not from the dice, so that nothing else moves when trees change.
+export function fir(b, x, z, h, n, { inks = ['#4a6448', '#546d4b', '#41604c', '#61744f'], bark = '#5f4e3c', low = .12 } = {}) {
+  let k = Math.abs(x * 12.9898 + z * 78.233) % 1
+  const more = () => k = (k * 97.31 + .137) % 1, of = (p, q) => p + (q - p) * more(), c = inks[more() * inks.length | 0], lx = of(-.02, .02) * h, lz = of(-.02, .02) * h, slim = of(.8, 1.15)
+  b.tube(x, 0, z, x, h * (low + .2), z, h * .022, 'planks', bark, { sides: 6, cap: false })
+  for (let i = 0; i < n; i++) { const a = low + (.86 - low) * (i / n) ** .9, e = Math.min(1, a + 1.11 / n + .05), w = (.205 * (1 - a) + .02) * slim * of(.88, 1.1); b.tube(x + lx * a, h * a, z + lz * a, x + lx * e, h * e, z + lz * e, h * w, 'cloth', c, { sides: n > 4 ? 16 : 10, r2: i === n - 1 ? .02 : h * w * .16, cap: false, jag: .16 }) }
+}
+// What makes a square post one that carries something: plates at both ends, ribs
+// that stiffen them, and a striped band to be seen by who drives. w: half its width.
+export function footed(b, x, z, w, y1, y2) {
+  b.look(x - w - .16, y1, z - w - .16, x + w + .16, y1 + .05, z + w + .16, 'steel', GRAY); b.look(x - w - .14, y2 - .07, z - w - .14, x + w + .14, y2 - .01, z + w + .14, 'steel', DARK)
+  b.look(x - w - .012, y1 + 1.05, z - w - .012, x + w + .012, y1 + 1.4, z + w + .012, 'hazard')
+  for (const s of [-1, 1]) { for (const [p, q, h] of [[y1 + .05, y1 + .4, 1], [y2 - .35, y2 - .07, 0]]) { b.look(x + s * w, p, z - .02, x + s * (w + .1), q, z + .02, 'steel', h ? GRAY : DARK); b.look(x - .02, p, z + s * w, x + .02, q, z + s * (w + .1), 'steel', h ? GRAY : DARK) } for (const t of [-1, 1]) b.look(x + s * (w + .1) - .03, y1 + .05, z + t * (w + .1) - .03, x + s * (w + .1) + .03, y1 + .09, z + t * (w + .1) + .03, 'steel', '#c9ced0') }
+}
+// A closed lifeboat along z.
+export function lifeboat(b, x, y, z, c) {
+  // Rings on one line, so that each fits the next: the hull, and the roof on it.
+  const rings = (h, l, sides) => { for (let i = 0; i < l.length - 1; i++) b.tube(x, y + h, z + l[i][0], x, y + h, z + l[i + 1][0], l[i][1], 'paint', c, { sides, r2: l[i + 1][1], cap: false }) }
+  rings(-.12, [[-2.75, .08], [-2.4, .55], [-1.6, .98], [-.4, 1.14], [.9, 1.12], [1.9, .92], [2.5, .55], [2.75, .1]], 16)
+  rings(.5, [[-2.1, .1], [-1.8, .55], [-1.2, .86], [1.2, .86], [1.8, .55], [2.1, .1]], 14)
+  b.look(x - .45, y + 1.2, z + .3, x + .45, y + 1.72, z + 1.15, 'paint', c); b.look(x - .47, y + 1.44, z + .4, x + .47, y + 1.64, z + 1.05, 'dark', '#1b2124'); b.look(x - .36, y + 1.44, z + .28, x + .36, y + 1.64, z + 1.17, 'dark', '#1b2124')
+  for (const s of [-1, 1]) {
+for (const [p, u, q, v] of [[-1.6, 1.02, -.4, 1.18], [-.4, 1.18, .9, 1.16], [.9, 1.16, 1.9, .96]]) b.beam(x + s * u, y - .1, z + p, x + s * v, y - .1, z + q, .07, WHITE)
+    for (const u of [-.8, -.2]) b.look(x + s * .74, y + .6, z + u, x + s * .87, y + .84, z + u + .36, 'dark', '#1b2124')
+  }
+  b.tube(x, y - .55, z + 2.2, x, y - .55, z + 2.75, .05, 'steel', GRAY, { sides: 6 }); b.look(x - .04, y - .6, z + 2.2, x + .04, y + .2, z + 2.5, 'steel', GRAY)
+}
 // A wheel that turns around z: a tyre with a round shoulder, and on the side that
 // is seen a rim with a hub. half: half as wide as it is.
 export function wheel(s, x, y, z, half, r, rim = '#a9aeac') {
@@ -72,7 +100,7 @@ export const PROPS = {
   car: [4.3, 1.9, 1.4, (b, q, x, y, z, t) => wreck(here(b, x, y, z, t), q)],
   cars: [4.3, 1.9, 2.7, (b, q, x, y, z, t) => { wreck(here(b, x, y, z, t), q); wreck(here(b, x, y + 1.25, z, t), q, true) }],
   cubes: [3.4, 1.7, 2.4, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), c = () => pick(q, ['#c08070', '#8fa6b4', '#c2ba96', '#a3b0a8', '#cf925e']); s.box(-1.6, 0, -.75, -.05, 1.2, .75, 'scrap', c()); s.box(.05, 0, -.7, 1.6, 1.15, .75, 'scrap', c()); s.box(-1.1, 1.2, -.7, .4, 2.35, .7, 'scrap', c()) }],
-  tyres: [2.2, 1.6, 1.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1, 0, -.6, 1, 1, .6); for (const [u, v, n] of [[-.62, -.1, 4], [.06, .16, 5], [.7, -.12, 3]]) for (let i = 0; i < n; i++) s.tube(u, i * .22, v, u + .03 * (i % 2), i * .22 + .2, v, .42, 'paint', i % 3 ? '#25282a' : '#2f3335', { sides: 12 }) }],
+  tyres: [2.2, 1.6, 1.1, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-1, 0, -.6, 1, 1, .6); for (const [u, v, n] of [[-.62, -.1, 4], [.06, .16, 5], [.7, -.12, 3]]) for (let i = 0; i < n; i++) { const w = u + .03 * (i % 2), y = i * .22, c = i % 3 ? '#3d4143' : '#4a4e50'; s.tube(w, y, v, w, y + .1, v, .37, 'paint', c, { sides: 14, r2: .43, cap: false }); s.tube(w, y + .1, v, w, y + .222, v, .43, 'paint', c, { sides: 14, r2: .38, cap: 'end' }); if (i === n - 1) { s.tube(w, y + .222, v, w, y + .226, v, .24, 'paint', '#1a1c1d', { sides: 12, cap: 'disc' }) } } }],
   heap: [4.2, 3, 1.9, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t), S = t ? [1.5, 2.1] : [2.1, 1.5]; b.rock(x, y, z, S[0] * 2, 1.9, S[1] * 2, 'scrap', '#9a7a62'); s.beam(-1.2, .5, .3, 1.1, 2.3, -.4, .12, RUST); s.beam(.4, .3, -.8, -.3, 2, .9, .1, GRAY); s.look(-.3, 1, -1.2, .9, 1.5, -.2, 'scrap', '#5a6f7c') }],
   culvert: [6.6, 2.9, 2.7, (b, q, x, y, z, t) => { const s = here(b, x, y, z, t); s.box(-3.3, 0, -1.4, 3.3, 2.7, -1.15, 'concrete', '#bdbdb4'); s.box(-3.3, 0, 1.15, 3.3, 2.7, 1.4, 'concrete', '#bdbdb4'); s.box(-3.3, 2.45, -1.4, 3.3, 2.7, 1.4, 'concrete', '#bdbdb4'); for (const u of [-3.2, 0, 3.2]) s.look(u - .12, 0, -1.48, u + .12, 2.78, 1.48, 'concrete', '#a9a99f') }],
   // ---- by the rails

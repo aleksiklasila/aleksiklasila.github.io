@@ -441,10 +441,16 @@ export class View {
         const m = new Mesh(g, peak); m.position.set(Math.sin(a) * d, h / 2 - 14, Math.cos(a) * d); away.add(m)
       }
       own(melt(away, peak))
-    } else if (map.site === 'missile') {
+    } else if (map.site === 'missile' || map.site === 'house') {
       // Hills, one behind the other.
       const r = dice(map.seed + 5)
       for (let i = 0; i < 26; i++) { const a = (i + r() * .7) / 26 * 6.283, d = 260 + r() * 220, h = 24 + r() * 50, w = 60 + r() * 60, m = new Mesh(new CylinderGeometry(w * .16, w * 1.3, h, 11, 3), gray), p = m.geometry.attributes.position; for (let v = 0; v < p.count; v++) p.setY(v, p.getY(v) + (Math.abs(p.getY(v)) < h * .49 ? h * .12 : 0)); m.scale.z = .5 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 3, Math.cos(a) * d); away.add(m) }
+      // Out in the country: the edge of a wood, another farm, and a line of poles.
+      if (map.site === 'house') {
+        for (let i = 0; i < 170; i++) { const a = r() * 6.283, d = 84 + r() * 60, h = 9 + r() * 9, m = new Mesh(new CylinderGeometry(.1, h * .26, h, 5, 1, true), gray); m.position.set(Math.sin(a) * d, h / 2, Math.cos(a) * d); away.add(m) }
+        const a = r() * 6.283; far(Math.sin(a) * 74, Math.cos(a) * 74, [[0, 3, 0, 15, 6, 9], [0, 7, 0, 15, 2.4, 5.5], [11, 5.5, 1, 4.4, 11, 4.4], [-13, 2, 3, 8, 4, 6]], 0)
+        for (let i = -5; i < 6; i++) far(Math.sin(a + 2) * 62 + Math.cos(a + 2) * i * 26, Math.cos(a + 2) * 62 - Math.sin(a + 2) * i * 26, [[0, 4.5, 0, .3, 9, .3], [0, 8.2, 0, 2.4, .2, .2]], 0)
+      }
     } else if (map.site === 'dune') {
       // Table mountains in the haze.
       const r = dice(map.seed + 5)

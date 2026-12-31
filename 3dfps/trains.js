@@ -1,7 +1,7 @@
 // What stands on the rails, and what may be in the middle of the bridge instead.
 import { GRAY, DARK, YELLOW } from './build.js'
 import { house } from './house.js'
-import { pick } from './props.js'
+import { pick, footed } from './props.js'
 
 export const TOP = 4, FLOOR = 1
 const WALLS = [['#7f5a48', '#b5a68c'], ['#5f7480', '#a7b0b0'], ['#8a8f78', '#b9b49c'], ['#93604a', '#8f8a7c']]
@@ -118,7 +118,7 @@ export const signal = {
   name: 'Signal house', m: 4.6,
   build(b, tracks = [0]) {
     const X = 4.4, Z = 6.6, Y = 4.8
-    for (const x of [-X + .3, X - .3]) for (const z of [-Z + .3, -2.3, 2.3, Z - .3]) { b.box(x - .22, 0, z - .22, x + .22, Y - .4, z + .22, 'steel', YELLOW); b.take(x - .25, z - .25, x + .25, z + .25, 0, 4, 'post') }
+    for (const x of [-X + .3, X - .3]) for (const z of [-Z + .3, -2.3, 2.3, Z - .3]) { b.box(x - .22, 0, z - .22, x + .22, Y - .4, z + .22, 'steel', YELLOW); footed(b, x, z, .22, 0, Y - .4); b.take(x - .25, z - .25, x + .25, z + .25, 0, 4, 'post') }
     const c = b.walls || pick(b.q, WALLS)
     b.take(-X, -Z, X, Z, Y, Y + 4, 'house')
     b.slab(-X - 1.5, -Z, X + 1.5, Z, Y, .4, 'plate', '#99a2a2')

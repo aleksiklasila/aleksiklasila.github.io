@@ -12,7 +12,7 @@
 import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
 import { open, ends } from './lots.js'
-import { cover, pick, between, weigh, wheel, cabin } from './props.js'
+import { cover, pick, between, weigh, wheel, cabin, fir } from './props.js'
 
 const TOP = 4, DEEP = -3.25, OLIVE = ['#98a27c', '#a3a585', '#889a7e'], PALE = '#d9dbd3', STONE = '#b4b6ac'
 export const SILOS = {
@@ -297,16 +297,10 @@ function round(b, F) {
   }
   // Two domes for the radar.
   for (const [x, z, R] of [[E + 17, -S - 5, 5.5], [E + 27, 5, 4.2], [-E - 20, 13, 5]]) { b.look(x - R * .8, 0, z - R * .8, x + R * .8, 3.4, z + R * .8, 'concrete', '#a4a79c'); for (let i = 0; i < 5; i++) { const a = -.5 + i / 5 * 2.07, e = -.5 + (i + 1) / 5 * 2.07; b.tube(x, 3.4 + R * .5 + Math.sin(a) * R, z, x, 3.4 + R * .5 + Math.sin(e) * R, z, Math.cos(a) * R, 'paint', '#e4e6e0', { sides: 16, r2: Math.max(.03, Math.cos(e) * R), cap: false }) } }
-  // Firs: tiers of boughs, more of them on those that are near, none alike.
-  const tree = (x, z, h, n) => {
-    const c = pick(q, ['#4a6448', '#546d4b', '#41604c', '#61744f']), lx = between(q, -.02, .02) * h, lz = between(q, -.02, .02) * h, slim = between(q, .8, 1.15)
-    b.tube(x, 0, z, x, h * .3, z, h * .022, 'planks', '#5f4e3c', { sides: 5, cap: false })
-    for (let i = 0; i < n; i++) { const a = .12 + .74 * (i / n) ** .9, e = Math.min(1, a + 1.5 / n * .74 + .05), w = (.205 * (1 - a) + .02) * slim * between(q, .88, 1.1); b.tube(x + lx * a, h * a, z + lz * a, x + lx * e, h * e, z + lz * e, h * w, 'cloth', c, { sides: n > 4 ? 16 : 10, r2: i === n - 1 ? .02 : h * w * .16, cap: false, jag: .16 }) }
-  }
   for (let i = 0; i < 190; i++) {
     const side = q() < .62, near = q() * q(), s = q() < .5 ? -1 : 1, x = side ? between(q, -E - 30, E + 30) : s * (E + 5 + near * 45), z = side ? s * (S + 5.5 + near * 40) : between(q, -S - 6, S + 6)
     if ([[E + 17, -S - 5], [E + 27, 5], [-E - 20, 13]].some(([a, e]) => Math.hypot(a - x, e - z) < 8.5)) continue
-    tree(x, z, 8 + q() * 8, near < .3 ? 7 : 4)
+    fir(b, x, z, 8 + q() * 8, near < .3 ? 7 : 4)
   }
   for (const s of [-1, 1]) b.sign({ x: s * (F.LONG - .04), y: 2, z: 0, face: s < 0 ? 'e' : 'w', w: 3.4, h: .75, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
 }
