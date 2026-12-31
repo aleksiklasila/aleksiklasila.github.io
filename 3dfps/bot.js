@@ -219,7 +219,11 @@ export class Brain {
       const like = w.melee ? 0 : w.pellets > 1 ? 2.5 : w.far[0] < 14 ? 13 : w.scope ? 40 : 17
       if ((this.dodgeFor -= STEP) <= 0) { this.dodgeFor = .35 + g.dice() * .9; this.dodge = g.dice() < s.side ? (g.dice() < .5 ? -1 : 1) : 0; this.duck = g.dice() < .16 * s.side && d > 10; this.hop = g.dice() < .08 * s.side }
       // Where one cannot stay, one goes, whoever is there.
-      if (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p)) { if (this.way === null && this.tick % 12 === this.id % 12) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
+      // One of the infected runs straight at whoever is right there, and looks for
+      // another way as they move.
+      const grabs = p.turned && d < 3.5 && Math.abs(foe.y - p.y) < 1.3
+      if (p.turned && !grabs && this.tick % 40 === this.id % 40) this.way = null
+      if (!grabs && (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p))) { if (this.way === null && (p.turned || this.tick % 12 === this.id % 12)) this.plan(g); if (this.way?.length) this.follow(g, want, false); if (d > 30 && !p.turned) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
       else {
         this.way = null
         want.z = d < like - 5 ? -.8 : w.melee || d > like ? 1 : 0

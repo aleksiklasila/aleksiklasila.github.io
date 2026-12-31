@@ -4,6 +4,7 @@
 //   Bomb: one side brings a bomb to one of two places, the other one keeps it away.
 //   Quarantine: one or two are infected, and whoever they get is one of them.
 import { Game, ranking } from './sim.js'
+import { SITES } from './maps.js'
 import { ZEDS } from './zeds.js'
 import { STEP } from './shared.js'
 
@@ -150,7 +151,7 @@ export class Quarantine extends Rounds {
   // by: who did it, nobody for the first ones.
   turn(p, by) {
     // The more there are against them, the more they stand.
-    const zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (.4 + .075 * this.soldiers.filter(q => !q.away).length))
+    const zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (SITES[this.map.site]?.stand || 1) * (.2 + .028 * this.soldiers.filter(q => !q.away).length))
     Object.assign(p, { team: 2, zed, turned: true, size: ZEDS[zed].size, hp, most: hp, still: 0, job: null })
     this.arm(p)
     p.row = 0
@@ -205,9 +206,9 @@ export class Quarantine extends Rounds {
   }
   post(p) {
     if (p.turned) {
-      if (p.hp < p.most * .35 && !(this.time - p.hurtAt < 1.5) && this.dice() < .5) return { x: p.x, y: p.y, z: p.z }
-      let best = null, near = Infinity
+            let best = null, near = Infinity
       for (const q of this.soldiers) if (q.alive && !q.turned) { const d = gap(p, q) * (.8 + this.dice() * .4); if (d < near) { near = d; best = q } }
+      if (p.hp < p.most * .35 && this.time - p.hurtAt > 1.5 && near > 12 && this.dice() < .5) return { x: p.x, y: p.y, z: p.z, rest: true }
       return best
     }
     // A place to hold, in small groups: high, and with a view.
@@ -219,7 +220,7 @@ export class Quarantine extends Rounds {
     return { x, y, z }
   }
   unsafe(p) { return p.turned }
-  stays(p) { return p.turned ? 4 : 5 + this.dice() * 8 }
+  stays(p, to) { return p.turned ? to.rest ? 4 : 0 : 5 + this.dice() * 8 }
 }
 export const HEALS = 3
 

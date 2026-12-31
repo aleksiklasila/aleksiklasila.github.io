@@ -288,9 +288,16 @@ export class Game extends Field {
     return best
   }
 
+  // Where one looks at first: toward the middle, but not at a wall.
+  ahead(x, y, z) {
+    const to = Math.atan2(x, z), see = a => Math.min(11, this.world.ray(x, y + 1.6, z, -Math.sin(a), 0, -Math.cos(a), 11))
+    let best = to, top = -1
+    for (const o of [0, .35, -.35, .7, -.7, 1.05, -1.05, 1.4, -1.4]) { const v = Math.min(see(to + o - .12), see(to + o + .12)) - Math.abs(o) * 2.5; if (v > top) { top = v; best = to + o } }
+    return best
+  }
   spawn(p) {
     const [x, y, z] = this.start(p)
-    this.place(p, x, y, z, Math.atan2(x, z))
+    this.place(p, x, y, z, this.ahead(x, y, z))
     p.life++
     p.goes = null
     p.brain?.reset()
