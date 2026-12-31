@@ -29,7 +29,7 @@ export class Hill extends Game {
 
   // Bots: into it, and some ahead to the next one when it is about to move.
   post(p) {
-    const o = this.moves < SOON && p.id % 2 ? this.then : this.hill, l = this.map.spots.filter(s => Math.hypot(s[0] - o.x, s[2] - o.z) < WIDE - .7 && Math.abs(s[1] - o.y) < 1), s = l[this.dice() * l.length | 0]
+    const o = this.moves < SOON && this.nth(p) % 2 ? this.then : this.hill, l = this.map.spots.filter(s => Math.hypot(s[0] - o.x, s[2] - o.z) < WIDE - .7 && Math.abs(s[1] - o.y) < 1), s = l[this.dice() * l.length | 0]
     return s ? { x: s[0], y: s[1], z: s[2] } : o
   }
   unsafe(p) { const d = far(p, this.hill); return d < 14 && d > WIDE - .8 }

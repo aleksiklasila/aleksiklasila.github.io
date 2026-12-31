@@ -137,6 +137,14 @@ export class Nav {
     } }
   }
 
+  // How far it is on foot from the nearest of some places to any other one.
+  howFar(places) {
+    const { first, to, cost, n } = this, far = new Float32Array(n).fill(Infinity), l = []
+    for (const p of places) { const v = this.closest(...p, 2, true); if (v >= 0) { far[v] = 0; l.push(v) } }
+    for (let i = 0; i < l.length; i++) for (let v = l[i], k = first[v]; k < first[v + 1]; k++) if (this.goes(k) && far[v] + cost[k] < far[to[k]] - .01) { far[to[k]] = far[v] + cost[k]; l.push(to[k]) }
+    return s => far[this.closest(s[0], s[1], s[2], 3, true)] ?? Infinity
+  }
+
   // Which points can be reached from the first one, and get back.
   join(home = this.home) {
     const { n, first, to } = this, back = Array.from({ length: n }, () => []), both = {}

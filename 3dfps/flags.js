@@ -63,14 +63,14 @@ export class Flags extends Game {
   post(p) {
     const own = this.flags[p.team - 1], other = this.flags[2 - p.team]
     if (other.by === p.id) return own.away && gap(p, own.home) < 5 ? own : own.home
-    if (own.away && (p.id % 3 || gap(p, own) < 20)) return own
-    if (other.by) return p.id % 2 ? this.find(other.by) : null
-    if (p.id % 4 === 0) { const l = this.map.spots.filter(s => Math.hypot(s[0] - own.x, s[2] - own.z) < 16), s = l[this.dice() * l.length | 0]; if (s) return { x: s[0], y: s[1], z: s[2] } }
+    if (own.away && (this.nth(p) % 3 || gap(p, own) < 20)) return own
+    if (other.by) return this.nth(p) % 2 ? this.find(other.by) : null
+    if (this.nth(p) % 4 === 3) { const l = this.map.spots.filter(s => Math.hypot(s[0] - own.x, s[2] - own.z) < 16), s = l[this.dice() * l.length | 0]; if (s) return { x: s[0], y: s[1], z: s[2] } }
     return other
   }
   // With it in the hands one does not stop to fight.
-  unsafe(p) { const other = this.flags[2 - p.team]; return other.by === p.id || !other.by && (gap(p, other) < 9 || p.id % 4 === 1) }
-  stays(p) { return p.id % 4 === 0 ? 3 + this.dice() * 4 : 0 }
+  unsafe(p) { const other = this.flags[2 - p.team]; return other.by === p.id || !other.by && (gap(p, other) < 9 || this.nth(p) % 4 === 1) }
+  stays(p) { return this.nth(p) % 4 === 3 ? 3 + this.dice() * 4 : 0 }
 }
 export const flags = {
   start(f) { f.flags = lay(f.map) },

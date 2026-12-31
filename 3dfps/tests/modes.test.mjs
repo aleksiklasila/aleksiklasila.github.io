@@ -90,6 +90,12 @@ test('one is infected, who they get is too, and only the living are paid', () =>
   assert.equal(sick.length, 1)
   assert.equal(sick[0].guns[0].key, 'claws')
   assert.equal(g.foes(sick[0], well[0]), true)
+  // They come to first: until then they neither reach anybody nor can be shot.
+  const hp = sick[0].hp
+  g.hurt(sick[0], 90, well[0], 'mako', false)
+  assert.deepEqual([sick[0].hp, sick[0].up > 2, sick[0].stuck > 2], [hp, true, true])
+  g.hurt(well[1], WEAPONS.claws.dmg, sick[0], 'claw', false)
+  assert.equal(well[1].turned, undefined, 'one blow is not enough')
   g.hurt(well[0], 500, sick[0], 'claw', false)
   assert.deepEqual([well[0].turned, well[0].alive, well[0].team], [true, true, 2])
   // The head is no weak spot, and standing still heals.
@@ -163,10 +169,10 @@ test('three places: one is cleared, then taken, nobody moves it while both are t
   assert.equal(o.team, b.team)
 })
 
-test('three places are apart from each other and as far for both, on all maps', () => {
+test('three places are apart from each other and as far for both on foot, on all maps', () => {
   for (const site of Object.keys(SITES).filter(s => !SITES[s].horde)) for (const seed of seeds(site).slice(0, 6)) {
     const m = prepare(site, seed); settle(m)
-    const g = open({ map: m, mode: 'point' }), d = (p, t) => Math.min(...m.starts[t].map(s => Math.hypot(s[0] - p.x, s[2] - p.z))), [a, b, c] = g.points
+    const g = open({ map: m, mode: 'point' }), walk = [1, 2].map(t => m.nav.howFar(m.starts[t])), d = (p, t) => walk[t - 1]([p.x, p.y, p.z]), [a, b, c] = g.points
     for (const [p, q] of [[a, b], [b, c], [a, c]]) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 7, `${site} ${seed}`)
     const u = d(a, 1), v = d(c, 2)
     assert.ok(Math.abs(u - v) < 12 && Math.abs(d(b, 1) - d(b, 2)) < 15, `${site} ${seed}: ${u.toFixed(0)} ${v.toFixed(0)}, ${d(b, 1).toFixed(0)} ${d(b, 2).toFixed(0)}`)

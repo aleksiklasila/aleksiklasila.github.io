@@ -60,6 +60,8 @@ export class Field {
     }
   }
 
+  // The how manieth of their team: what a bot does should be shared out within each.
+  nth(p) { let n = 0; for (const q of this.soldiers) { if (q === p) break; if (q.team === p.team) n++ } return n }
   gun(p) { return WEAPONS[p.guns[p.held]?.key] || WEAPONS.knife }
 
   arm(p) {

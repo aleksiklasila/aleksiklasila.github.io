@@ -67,6 +67,7 @@ test('a guest takes a gun off the ground, and the host knows what is left in the
   g.place(p, 0, 0, 0, 0); m.place(m.me, 0, 0, 0, 0)
   const own = m.me.guns[0].key
   lay(g, { x: .5, y: p.y, z: 0, gun: 'barb', mag: 1, spare: 9 })
+  assert.equal(JSON.parse(welcome(g, p.id)).packs.find(k => k.gun).gun, 'barb', 'who comes later knows too')
   pass(still, 40)
   assert.ok(m.packs.some(k => k.gun === 'barb') && m.me.guns[0].key === own)
   m.me.guns[0].mag = 7

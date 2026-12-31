@@ -118,7 +118,7 @@ export class Bomb extends Rounds {
     if (this.phase !== 'on') return null
     const raids = p.team === this.raids, round = (s, r) => { const l = this.map.spots.filter(q => { const d = Math.hypot(q[0] - s.x, (q[1] - s.y) * 2, q[2] - s.z); return d > 1 && d < r }), q = l[this.dice() * l.length | 0]; return q ? { x: q[0], y: q[1], z: q[2] } : s }
     if (this.bomb) return raids ? round(this.bomb, 14) : this.works && this.works.p !== p ? round(this.bomb, 9) : this.bomb
-    const s = this.sites[raids ? this.aims : p.id % 2]
+    const s = this.sites[raids ? this.aims : this.nth(p) % 2]
     if (!raids) return round(s, 12)
     const lead = this.soldiers.find(q => q.alive && q.bot && q.team === p.team)
     return lead === p || gap(p, s) > 16 ? s : round(s, 9)
@@ -155,6 +155,7 @@ export class Quarantine extends Rounds {
     const n = this.soldiers.filter(q => !q.away).length, zed = by ? 'sick' : 'host', hp = Math.round(ZEDS[zed].hp * (SITES[this.map.site]?.stand || 1) * (.64 - .022 * Math.min(n, 12)) * (by ? 1 : .4 + 8 / Math.max(4, n)))
     Object.assign(p, { team: 2, zed, turned: true, size: ZEDS[zed].size, hp, most: hp, still: 0, job: null })
     this.arm(p)
+    p.safe = p.stuck = p.up = WAKES(by)
     p.row = 0
     p.brain?.reset()
     if (by) { by.rank += 2; by.row++; p.deaths++ }
@@ -224,6 +225,8 @@ export class Quarantine extends Rounds {
   stays(p, to) { return p.turned ? to.rest ? 4 : 0 : 5 + this.dice() * 8 }
 }
 export const HEALS = 3
+// How long it takes one of them to come to: the first ones, and those they got.
+const WAKES = by => by ? 1.5 : 2.5
 
 // ---- for a guest
 const base = (f, h) => { f.phase = PHASES[h[0]]; f.round = h[1]; f.till = f.time + h[2] }
@@ -246,6 +249,6 @@ export const quarantine = {
     if (e.e === 'spawn') { const p = f.find(e.p); if (p) { well(p); f.arm(p) } }
     // All at once, as the host does it.
     if (e.e === 'phase' && e.to === 'wait') for (const p of f.soldiers) well(p)
-    if (e.e === 'turn') { const p = f.find(e.p); if (p) { Object.assign(p, { team: 2, zed: e.zed, turned: true, size: ZEDS[e.zed].size, hp: e.hp, most: e.hp }); f.arm(p) } f.count_(e.list) }
+    if (e.e === 'turn') { const p = f.find(e.p); if (p) { Object.assign(p, { team: 2, zed: e.zed, turned: true, size: ZEDS[e.zed].size, hp: e.hp, most: e.hp }); f.arm(p); p.stuck = p.up = WAKES(e.by) } f.count_(e.list) }
   }
 }

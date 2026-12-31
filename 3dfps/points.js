@@ -15,7 +15,9 @@ export function places(map) {
   const [a, b] = [1, 2].map(t => [0, 1, 2].map(i => map.starts[t].reduce((s, p) => s + p[i], 0) / map.starts[t].length)), dx = b[0] - a[0], dz = b[2] - a[2], l = dx * dx + dz * dz || 1, L = Math.sqrt(l)
   const at = s => ((s[0] - a[0]) * dx + (s[2] - a[2]) * dz) / l, off = s => ((s[2] - a[2]) * dx - (s[0] - a[0]) * dz) / L
   const room = ([x, y, z]) => { let n = 0; for (let i = 0; i < 8; i++) { const u = x + Math.sin(i * .785) * 2.6, v = z + Math.cos(i * .785) * 2.6; if (Math.abs(map.world.under(u, y + .4, v, .1) - y) < .25) n++ } return n }
-  const way = (s, t) => Math.min(...map.starts[t].map(p => flat(p, s[0], s[2])))
+  // As one walks, where the ways are known. The host tells its guests.
+  const walk = map.nav && [1, 2].map(t => map.nav.howFar(map.starts[t]))
+  const way = (s, t) => { const v = walk ? walk[t - 1](s) : Infinity; return v < 1e4 ? v : Math.min(...map.starts[t].map(p => flat(p, s[0], s[2]))) }
   const pool = map.spots.map(s => ({ s, t: at(s), o: off(s), n: room(s), d: [0, way(s, 1), way(s, 2)] }))
   // The outer two on opposite sides: which, that comes with the map. They are
   // chosen as a pair, as far for the one team as for the other.
@@ -62,7 +64,7 @@ export class Points extends Game {
   post(p) {
     const own = this.points.filter(o => o.team === p.team), other = this.points.filter(o => o.team !== p.team)
     let o = p.job
-    if (!o || o.team === p.team && (o.by === 0 && (p.id % 3 || own.length < 2) || this.dice() < .25)) {
+    if (!o || o.team === p.team && (o.by === 0 && (this.nth(p) % 3 || own.length < 2) || this.dice() < .25)) {
       const danger = own.filter(o => o.by), l = danger.length && this.dice() < .6 ? danger : other.length ? other : own
       o = p.job = l.map(o => [o, far(p, o) * (.5 + this.dice())]).sort((a, b) => a[1] - b[1])[0][0]
     }
