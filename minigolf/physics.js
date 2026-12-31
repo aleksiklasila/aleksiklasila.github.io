@@ -2,7 +2,7 @@
 // in small steps, so a stroke ends the same way whatever the screen does, and a
 // player who is a computer can try strokes out before.
 import { BALL, len, STEP, FAST, clamp } from './shared.js'
-import { parts, reach, period, on } from './field.js'
+import { parts, reach, period, on, blows } from './field.js'
 
 export const G = 9.81
 // How much each ground slows a ball down, in units per second, each second.
@@ -130,7 +130,8 @@ export class Ball {
         this.vx += ex * k; this.vz += ez * k
       }
       this.pushed = g === 'boost'
-      if (g === 'spring' && len(this.vx, this.vz) > .5) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); this.vx = Math.cos(a) * z.on; this.vz = Math.sin(a) * z.on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
+      // Some only throw it up now and then.
+      if (g === 'spring' && (z.pulse ? blows(z.pulse, t) : len(this.vx, this.vz) > .5)) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); this.vx = Math.cos(a) * z.on; this.vz = Math.sin(a) * z.on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
       const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
       if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
       // Nobody plays on from there: sooner or later it gets off.

@@ -133,7 +133,7 @@ function zones(heap, p, look) {
     const up = .004 + i * .0012
     // Wind has no ground of its own, and a turntable moves, see table().
     if (z.type === 'wind' || z.type === 'table' || z.whole) continue
-    const c = col(z.type === 'well' && z.v < 0 ? '#f2e6ff' : z.type === 'sand' ? look.sand || TYPES.sand : z.type === 'rough' && look.rough ? look.rough : TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
+    const c = col(z.pulse ? '#2a2226' : z.water ? look.stream || '#4fa9d6' : z.type === 'well' && z.v < 0 ? '#f2e6ff' : z.type === 'sand' ? look.sand || TYPES.sand : z.type === 'rough' && look.rough ? look.rough : TYPES[z.type]), n = z.box ? 10 : 28, put = (l, k, lift) => heap.up(...l.map(([s, t]) => spot(p, s, t, lift)), k, ...l.map(([s, t]) => normal(p, s, t)))
     if (z.box) { const m = 6; for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const s0 = z.s - z.rs + 2 * z.rs * i / n, s1 = s0 + 2 * z.rs / n, t0 = z.t - z.rt + 2 * z.rt * j / m, t1 = t0 + 2 * z.rt / m; put([[s0, t0], [s1, t0], [s1, t1]], c, up); put([[s0, t0], [s1, t1], [s0, t1]], c, up) } }
     else for (let r = 0; r < 5; r++) for (let i = 0; i < n; i++) {
       const at = (q, k) => { const a = k / n * TAU, l = q / 5; let s = z.s + Math.cos(a) * z.rs * l, t = z.t + Math.sin(a) * z.rt * l; if (p.kind !== 'disc') { s = clamp(s, 0, p.L); t = clamp(t, -p.w / 2, p.w / 2) } else { const d = Math.hypot(s, t); if (d > p.R) { s *= p.R / d; t *= p.R / d } } return [s, t] }
@@ -141,7 +141,7 @@ function zones(heap, p, look) {
       put([at(r, i), at(r + 1, i), at(r + 1, i + 1)], k, up); if (r) put([at(r, i), at(r + 1, i + 1), at(r, i + 1)], k, up)
     }
     // Rings on what throws it up.
-    if (z.type === 'spring') { const y = col('#ffe3ef'); for (const q of [.35, .75]) for (let i = 0; i < 24; i++) { const at = (r, k) => [z.s + Math.cos(k / 24 * TAU) * z.rs * r, z.t + Math.sin(k / 24 * TAU) * z.rt * r]; put([at(q, i), at(q + .16, i), at(q + .16, i + 1)], y, up + .003); put([at(q, i), at(q + .16, i + 1), at(q, i + 1)], y, up + .003) } }
+    if (z.type === 'spring' && !z.pulse) { const y = col('#ffe3ef'); for (const q of [.35, .75]) for (let i = 0; i < 24; i++) { const at = (r, k) => [z.s + Math.cos(k / 24 * TAU) * z.rs * r, z.t + Math.sin(k / 24 * TAU) * z.rt * r]; put([at(q, i), at(q + .16, i), at(q + .16, i + 1)], y, up + .003); put([at(q, i), at(q + .16, i + 1), at(q, i + 1)], y, up + .003) } }
     // Arrows on what pushes the ball.
     if (z.type === 'boost') for (let n = 0; n < 3; n++) { const s = z.s - z.rs * .75 + n * z.rs * .5, w = z.rt * .75, l = .13, h = .08, y = col('#ffe6a8'); for (const q of [-1, 1]) { put([[s, z.t + q * w], [s + h, z.t + q * w], [s + l + h, z.t]], y, up + .003); put([[s, z.t + q * w], [s + l + h, z.t], [s + l, z.t]], y, up + .003) } }
   }

@@ -91,6 +91,11 @@ export function adorn(hole, look, mat, group) {
       // On a post, that is what one can hit.
       const c = mat({ color: d.dark ? '#33303a' : '#f3ecdc' }); g.add(solid(cyl(.105, .112, .06, 16), c, 0, .03, 0), solid(cyl(.06, .1, .3, 14), c, 0, .19, 0))
       if (d.how === 0) g.add(solid(new SphereGeometry(.07, 14, 10), c, 0, .4, 0)); else if (d.how === 1) { g.add(solid(cyl(.095, .08, .1, 14), c, 0, .38, 0)); for (let i = 0; i < 4; i++) g.add(solid(new BoxGeometry(.045, .045, .045), c, Math.cos(i * TAU / 4) * .07, .45, Math.sin(i * TAU / 4) * .07)) } else g.add(solid(cone(.075, .17, 12), c, 0, .42, 0), solid(new SphereGeometry(.024, 8, 6), c, 0, .52, 0))
+    } else if (d.kind === 'trunk') {
+      // A small tree. The crown is up high enough to look below it.
+      const cold = look.trim === 'snow'; g.add(solid(cyl(.03, .06, d.h, 8), wood(), 0, d.h / 2, 0))
+      if (cold) for (const [r, y, c] of [[1, 0, '#2f6b54'], [.78, .16, '#3b7c62'], [.5, .32, '#f7fbff']]) g.add(solid(cone(d.r * r, .24, 9), mat({ color: c }), 0, d.h + y, 0))
+      else { g.add(solid(new SphereGeometry(d.r, 10, 8), mat({ color: '#4c9a3c' }), 0, d.h + d.r * .6, 0)); for (let i = 0; i < 6; i++) { const a = i * 2.4 + d.s, y = (i / 5 - .5) * 1.3, k = Math.sqrt(1 - y * y); g.add(solid(new SphereGeometry(.032, 6, 5), mat({ color: '#e2413a' }), Math.cos(a) * d.r * k, d.h + d.r * .6 + y * d.r, Math.sin(a) * d.r * k)) } }
     } else if (d.kind === 'board') {
       const h = new Heap(), k = col('#2a2630'), l = col('#e8dfca'); for (let i = 0; i < d.n; i++) for (let j = 0; j < d.n; j++) { const s = p.mid + (i - d.n / 2) * d.c, t = (j - d.n / 2) * d.c, at = (u, v) => { const [x, z] = p.world(s + u * d.c, t + v * d.c); return [x, p.h(s, t) + .003, z] }, c = (i + j) % 2 ? k : l; h.up(at(0, 0), at(1, 0), at(1, 1), c); h.up(at(0, 0), at(1, 1), at(0, 1), c) }
       const m = h.mesh(mat({ turf: true, sand: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })); m.castShadow = false; home.add(m)

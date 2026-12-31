@@ -147,6 +147,8 @@ export class View {
       // Lights at both sides, as at a crossing.
       o.light = new MeshBasicMaterial(); for (const q of [-1, 1]) { const [x, z] = p.world(-.05, q * (p.w / 2 + .1)), y = p.h(0, 0), l = new Mesh(new SphereGeometry(.055, 14, 10), o.light), s = new Mesh(new BoxGeometry(.03, .4, .03), new MeshLambertMaterial({ color: '#33312e' })); l.position.set(x, y + .4, z); s.position.set(x, y + .2, z); g.add(l, s) }
       return o })
+    // Vents: a cloud over each, that shoots up when it blows.
+    this.vents = hole.patches.flatMap(p => p.zones.filter(z => z.pulse).map(z => { const [x, w] = p.world(z.s, z.t), o = new Mesh(new CylinderGeometry(z.rs * .9, z.rs * .45, 1, 14, 1, true), new MeshBasicMaterial({ color: look.glow ? '#ffb05a' : '#e8f4fa', transparent: true, opacity: .5, side: DoubleSide, depthWrite: false })); o.position.set(x, p.h(z.s, z.t), w); o.y0 = o.position.y; o.pulse = z.pulse; g.add(o); return o }))
     this.moving(hole, g)
     this.at.path = []; this.flying = []
     // How far a place is from the hole.
@@ -391,6 +393,8 @@ export class View {
     now.at(clock)
     // A ball that lies on something that leans goes up and down with it.
     for (const g of this.rafts) { const p = g.patch, [x, y, z] = g.home; g.position.set(x + p.ox, y + p.oy, z + p.oz); if (p.tip || p.nod) g.quaternion.setFromAxisAngle(AXIS.set(Math.cos(p.a), 0, Math.sin(p.a)), -Math.atan(p.tip)) }
+    // Shortly before it blows it simmers, so that one can see it come.
+    for (const o of this.vents) { const { w, f } = o.pulse, v = Math.sin(w * clock + f), h = v > .55 ? .5 + .12 * Math.sin(clock * 30) : v > .1 && Math.cos(w * clock + f) > 0 ? .05 + .03 * Math.sin(clock * 40) : 0; o.visible = h > 0; o.scale.y = h || .01; o.position.y = o.y0 + h / 2 }
     for (const b of this.marks.bobs) { b.position.y = b.userData.y + Math.sin(t * .9 + b.position.x) * .05; b.rotation.z = Math.sin(t * .7 + b.position.z) * .05 }
     for (const s of this.marks.spins) s.rotation.x = t * .5
     for (const s of this.marks.turns) s.rotation.z = t * .1

@@ -1,7 +1,7 @@
 // A course is a place, a difficulty, how many holes, how long they are, and which
 // holes. Its code brings the same one back, for a rematch or for a friend.
 import { dice } from './shared.js'
-import { SPOTS, PLACES, LEVELS, LONGS, build, kindOf } from './holes.js'
+import { SPOTS, PLACES, PLAIN, LEVELS, LONGS, build, kindOf } from './holes.js'
 import { GOOD } from './good.js'
 import { idOf } from './records.js'
 
@@ -41,7 +41,9 @@ function deal(c, deck, rnd) {
     const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
     // The carousel is mostly luck, so it is not in a hurry.
     const calm = other.filter(h => h.kind !== 'carousel'), from = calm.length && rnd() < .85 ? calm : other.length ? other : l
-    out.push(from[rnd() * from.length | 0])
+    // As often a plain one as one with a trick.
+    const plain = rnd() < .5, half = from.filter(h => PLAIN.has(h.kind) === plain), some = half.length ? half : from
+    out.push(some[rnd() * some.length | 0])
   }
   return out
 }

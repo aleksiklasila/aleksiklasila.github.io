@@ -32,7 +32,7 @@ export const LOOKS = {
     ]
   },
   volcano: {
-    rough: '#2c2529', sand: '#9b8a86', turf: '#6d6068', edge: '#c98a5a', side: '#3c3236', block: '#8a7f90', ground: '#5a4d52', far: '#3f353b', sky: ['#33222f', '#d5673a'], sun: ['#ffdcc0', 2.7, [-6, 9, -5]], sky2: ['#ffd2bd', '#6a5560', 1.9],
+    rough: '#2c2529', stream: '#ff7a2a', sand: '#9b8a86', turf: '#6d6068', edge: '#c98a5a', side: '#3c3236', block: '#8a7f90', ground: '#5a4d52', far: '#3f353b', sky: ['#33222f', '#d5673a'], sun: ['#ffdcc0', 2.7, [-6, 9, -5]], sky2: ['#ffd2bd', '#6a5560', 1.9],
     floor: 6, wall: 4, trim: 'spikes', beast: 'lava', water: '#ff6a1c', glow: true, grow: ['column', 'column', 'rock', 'dead', 'vent'], marks: ['cone', 'geyser', 'cone', 'columns'],
     moods: [
       { falls: 'embers' },

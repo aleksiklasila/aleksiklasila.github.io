@@ -8,7 +8,7 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { SPOTS, PLACES, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
+import { SPOTS, PLACES, PLAIN, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
 import { judge } from '../bot.js'
 
 // Holes of each kind, for each way to make them. More rough ones, as even of
@@ -20,6 +20,7 @@ const MANY = [1, 1, 1, 1, 2, 2]
 const BANDS = [[0, 3.1], [3.4, 5.9], [6.4, 9.6], [10.2, 13.8], [14.6, 99]], WAY = [0, .5, 1.2, 2.5]
 // No more than so many holes for each place, level and length, and of each kind.
 // NARROW: the part of them that may be hard by being narrow, there are better ways.
+// A plain idea may be there SAME times, a showpiece twice: the third one is boring.
 const MOST = 64, SAME = 4, NARROW = .12
 
 if (isMainThread) {
@@ -36,7 +37,7 @@ if (isMainThread) {
   const GOOD = Object.fromEntries(SPOTS.map(p => [p, LEVELS.map((_, level) => LONGS.map((_, long) => {
     const [from, to] = BANDS[level], had = {}, fit = all[p + long].map(h => ({ ...h, hard: Math.max(0, h.hard - WAY[long]) })).filter(h => h.hard >= from && h.hard <= to).sort((a, b) => a.hard - b.hard || a.seed - b.seed)
     // Of each kind some from its whole range, and then as many as there is room for.
-    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]), sort = l => l.sort((a, b) => a.hard - b.hard || a.seed - b.seed), most = [...kinds.values()].flatMap(l => even(l, SAME)), wide = most.filter(h => h.style !== 'narrow'), some = sort([...even(sort(wide), MOST), ...even(sort(most.filter(h => h.style === 'narrow')), Math.round(Math.min(wide.length, MOST) * NARROW))])
+    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]), sort = l => l.sort((a, b) => a.hard - b.hard || a.seed - b.seed), most = [...kinds.values()].flatMap(l => even(l, PLAIN.has(l[0].kind) ? SAME : 2)), wide = most.filter(h => h.style !== 'narrow'), some = sort([...even(sort(wide), MOST), ...even(sort(most.filter(h => h.style === 'narrow')), Math.round(Math.min(wide.length, MOST) * NARROW))])
     console.log(p, LONGS[long].name, LEVELS[level].name, some.length, 'holes of', fit.length, new Set(some.map(h => h.kind)).size, 'kinds, hard', some[0]?.hard.toFixed(1), 'to', some.at(-1)?.hard.toFixed(1))
     return some.map(h => h.tier + Math.min(1295, Math.round(h.hard * 20)).toString(36).padStart(2, '0') + h.par + h.seed.toString(36)).join(' ')
   }))]))
