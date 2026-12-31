@@ -255,10 +255,12 @@ export class Brain {
       if ((this.dodgeFor -= STEP) <= 0) { this.dodgeFor = .35 + g.dice() * .9; this.dodge = g.dice() < s.side ? (g.dice() < .5 ? -1 : 1) : 0; this.duck = g.dice() < .16 * s.side && d > 10; this.hop = g.dice() < .08 * s.side }
       // Where one cannot stay, one goes, whoever is there.
       // One of the infected runs straight at whoever is right there, and looks for
-      // another way as they move.
+      // another way as they move. A ladder or a leap that has begun is finished
+      // first, or they would turn around on it for ever.
+      let led = false
       const grabs = p.turned && d < 3.5 && Math.abs(foe.y - p.y) < 1.3
-      if (p.turned && !grabs && this.tick % 40 === this.id % 40) this.way = null
-      if (!grabs && (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p))) { if (this.way === null && (p.turned || this.tick % 12 === this.id % 12)) this.plan(g); if (this.way && !this.follow(g, want, false) && (this.camp -= STEP) <= 0) this.way = null; if (d > 30 && !p.turned) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
+      if (p.turned && !grabs && !this.way?.[this.k]?.kind && this.tick % 40 === this.id % 40) this.way = null
+      if (!grabs && (d > like + (w.pellets > 1 ? 1.5 : 5) || g.unsafe?.(p))) { if (this.way === null && (p.turned || this.tick % 12 === this.id % 12)) this.plan(g); if (this.way && !(led = this.follow(g, want, false)) && (this.camp -= STEP) <= 0) this.way = null; if (d > 30 && !p.turned) want.z *= .6; if (w.pellets > 1) this.closes(g, want, d) }
       else {
         this.way = null
         want.z = d < like - 5 ? -.8 : w.melee || d > like ? 1 : 0
@@ -268,7 +270,8 @@ export class Brain {
       }
       if (w.scope && p.aim > .5) { want.x *= .3; want.z *= .2 }
       if (!w.melee && p.nades > 0 && d > 9 && d < 26 && this.seen > 1 && g.dice() < s.nade * STEP * .8 && p.pitch < .5) { want.throws = true }
-      this.edge(want)
+      // The way itself may well go down over an edge.
+      if (led) this.halt = false; else this.edge(want)
     } else {
       if (gun && !w.melee && (gun.mag < w.mag * .55 && gun.spare) && (!this.spot || this.spot.old > 1.2)) want.load = true
       if (this.nadeNow && this.spot && p.nades > 0) {

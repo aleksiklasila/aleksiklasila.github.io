@@ -222,9 +222,11 @@ export class Quarantine extends Rounds {
   }
   post(p) {
     if (p.turned) {
-            let best = null, near = Infinity
-      for (const q of this.soldiers) if (q.alive && !q.turned) { const d = gap(p, q) * (.8 + this.dice() * .4); if (d < near) { near = d; best = q } }
-      if (p.hp < p.most * .35 && this.time - p.hurtAt > 1.5 && near > 12 && this.dice() < .5) return { x: p.x, y: p.y, z: p.z, rest: true }
+      // After the same one as before, unless somebody is clearly nearer.
+      let best = null, near = Infinity
+      for (const q of this.soldiers) if (q.alive && !q.turned) { const d = gap(p, q) * (q.id === p.prey ? .65 : .8 + this.dice() * .4); if (d < near) { near = d; best = q } }
+      p.prey = best?.id
+      if (p.hp < p.most * .35 && this.time - p.hurtAt > 1.5 && best && gap(p, best) > 12 && this.dice() < .5) return { x: p.x, y: p.y, z: p.z, rest: true }
       return best
     }
     // A place to hold, high and with a view: near enough to the others to help, but
