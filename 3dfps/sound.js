@@ -1,141 +1,238 @@
-// Every sound is made on the spot, there are no files.
+// Plays what noises.js makes: where it is, how far, what is in between, and what
+// the place around it gives back.
 import { clamp } from './shared.js'
-let ctx = null, out = null, hiss = null, wind = null
+import { render, many, loads, GUNS, GROUND, NAMES, RATE } from './noises.js'
+let ctx = null, out = null, world = null, soft = null, dim = null, wind = null, air = null, hum = null
 export const sound = { on: true, level: .8 }
 // Where those who listen are. With a split screen the nearest one counts.
 let ears = [{ x: 0, y: 0, z: 0, yaw: 0 }]
+
+// ---- what is made already. Making one takes some milliseconds, so it is done
+// a little at a time before anybody needs it.
+const made = new Map(), turn = {}
+function get(kind, n) {
+  const key = kind + n
+  let b = made.get(key)
+  if (!b) {
+    const l = render(kind, n)
+    b = ctx.createBuffer(l.length, l[0].length, RATE)
+    l.forEach((d, i) => b.getChannelData(i).set(d))
+    made.set(key, b)
+  }
+  return b
+}
+// Never the same one twice in a row.
+function some(kind) {
+  const n = many(kind)
+  turn[kind] = n < 2 ? 0 : ((turn[kind] ?? Math.random() * n | 0) + 1 + (Math.random() * (n - 1) | 0)) % n
+  return get(kind, turn[kind])
+}
+function prepare() {
+  const l = []
+  for (let n = 0; n < 5; n++) for (const k of NAMES) if (n < many(k)) l.push([k, n])
+  const next = () => { const t = performance.now(); while (l.length && performance.now() - t < 4) get(...l.shift()); if (l.length) setTimeout(next, 30) }
+  setTimeout(next, 60)
+}
 
 export function unlock() {
   try {
     if (!ctx) {
       ctx = new (window.AudioContext || window.webkitAudioContext)()
-      const press = ctx.createDynamicsCompressor()
-      press.threshold.value = -18; press.ratio.value = 5
-      out = ctx.createGain()
-      out.connect(press).connect(ctx.destination)
-      hiss = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate)
-      const d = hiss.getChannelData(0)
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-      // The sea, always there.
-      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), slow = ctx.createOscillator(), much = ctx.createGain()
-      wind = ctx.createGain(); wind.gain.value = 0
-      s.buffer = hiss; s.loop = true; s.playbackRate.value = .5
-      f.type = 'lowpass'; f.frequency.value = 420
-      slow.frequency.value = .11; much.gain.value = 170
-      slow.connect(much).connect(f.frequency); slow.start()
-      s.connect(f).connect(wind).connect(out); s.start()
+      wire(ctx)
+      prepare()
     }
     if (ctx.state !== 'running') ctx.resume()
   } catch { }
 }
-export function mix(playing) {
+// out: all of it. world: what is heard out there, dim: how clearly. soft: what
+// makes room for one's own gun.
+function wire(c) {
+  const glue = c.createDynamicsCompressor(), top = c.createWaveShaper(), line = new Float32Array(1025)
+  // Slow enough to let the crack through, and quick to let go again.
+  glue.threshold.value = -16; glue.knee.value = 10; glue.ratio.value = 3.5; glue.attack.value = .006; glue.release.value = .14
+  for (let i = 0; i < 1025; i++) { const x = i / 512 - 1, a = Math.abs(x); line[i] = Math.sign(x) * (a < .6 ? a : .6 + .38 * Math.tanh((a - .6) / .38)) }
+  top.curve = line
+  out = c.createGain(); out.gain.value = sound.on ? sound.level : 0
+  out.connect(glue).connect(top).connect(c.destination)
+  dim = c.createBiquadFilter(); dim.type = 'lowpass'; dim.frequency.value = 20000; dim.Q.value = .4
+  world = c.createGain(); world.connect(dim).connect(out)
+  soft = c.createGain(); soft.connect(world)
+  // The air of a place, always there.
+  const hiss = c.createBuffer(2, c.sampleRate * 4, c.sampleRate)
+  for (let k = 0; k < 2; k++) {
+    // Pink, that is easier on the ear than white. The end runs into the start.
+    const d = hiss.getChannelData(k), n = d.length, lap = n >> 3
+    let a = 0, b = 0, e = 0
+    const l = Float32Array.from({ length: n + lap }, () => { const w = Math.random() * 2 - 1; a = .997 * a + .03 * w; b = .963 * b + .06 * w; e = .57 * e + .2 * w; return (a + b + e + w * .04) * .8 })
+    for (let i = 0; i < n; i++) d[i] = i < lap ? l[i] * Math.sqrt(i / lap) + l[n + i] * Math.sqrt(1 - i / lap) : l[i]
+  }
+  const s = c.createBufferSource(), slow = c.createOscillator(), slower = c.createOscillator(), much = c.createGain(), more = c.createGain()
+  air = c.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 420
+  wind = c.createGain(); wind.gain.value = 0
+  s.buffer = hiss; s.loop = true
+  slow.frequency.value = .11; slower.frequency.value = .047; much.gain.value = 130; more.gain.value = 90
+  slow.connect(much).connect(air.frequency); slower.connect(more).connect(air.frequency)
+  s.connect(air).connect(wind).connect(soft)
+  // Below ground and in ships something always runs.
+  const o = [c.createOscillator(), c.createOscillator()], low = c.createBiquadFilter()
+  hum = c.createGain(); hum.gain.value = 0; low.type = 'lowpass'; low.frequency.value = 210
+  o[0].type = o[1].type = 'triangle'; o[0].frequency.value = 55; o[1].frequency.value = 82.7
+  for (const x of [...o, s, slow, slower]) x.start()
+  o[0].connect(low); o[1].connect(low); low.connect(hum).connect(soft)
+}
+// The pitch of the wind, how much of it, and how much runs somewhere.
+const AIR = { yard: [380, .05, 0], rig: [430, .1, .006], bridge: [520, .1, 0], dune: [620, .06, 0], missile: [900, .045, 0], lock: [260, .03, .01], ice: [780, .1, 0], house: [340, .05, 0], street: [300, .045, 0], tunnel: [210, .04, .016], cube: [180, .03, .022], ferry: [240, .05, .02] }
+let place = null
+export function mix(playing, site) {
+  place = playing && site || null
   if (!ctx) return
   out.gain.setTargetAtTime(sound.on ? sound.level : 0, ctx.currentTime, .05)
-  wind.gain.setTargetAtTime(playing ? .05 : .03, ctx.currentTime, .5)
+  breeze()
+}
+// Under a roof the wind stays outside.
+function breeze() {
+  const [f, v, h] = AIR[place] || [420, .05, 0], t = ctx.currentTime
+  wind.gain.setTargetAtTime(v * (place ? 1 - inside * .6 : .6), t, .6)
+  air.frequency.setTargetAtTime(f * (1 - inside * .4), t, .6)
+  hum.gain.setTargetAtTime(h * (.5 + inside * .5), t, .6)
 }
 export const listen = l => { if (l.length) ears = l }
 
-let to = null
-function fade(v, time, late = 0) {
-  const g = ctx.createGain(), t = ctx.currentTime + late
-  g.gain.setValueAtTime(Math.max(.0009, v), t)
-  g.gain.exponentialRampToValueAtTime(.0008, t + time)
-  g.connect(to)
-  return g
+// ---- the place around the first one who listens
+let inside = 0, looked = 0, solid = null
+const hit = {}
+// How closed a place is: 0 in the open, 1 in a room.
+function closedness(w, x, y, z) {
+  let n = w.ray(x, y, z, 0, 1, 0, 14) < 14 ? .5 : 0
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + .2; if (w.ray(x, y, z, Math.cos(a), .12, Math.sin(a), 16) < 16) n += .0625 }
+  return clamp((n - .35) / .55, 0, 1)
 }
-function tone(type, from, end, time, v, late = 0) {
-  const o = ctx.createOscillator(), t = ctx.currentTime + late
-  o.type = type
-  o.frequency.setValueAtTime(from, t)
-  o.frequency.exponentialRampToValueAtTime(end, t + time)
-  o.connect(fade(v, time, late))
-  o.start(t); o.stop(t + time)
+// Has to be called now and then with the solid world.
+export function feel(w) {
+  solid = w
+  if (!ctx || performance.now() - looked < 220) return
+  looked = performance.now()
+  inside += (closedness(w, ears[0].x, ears[0].y, ears[0].z) - inside) * .45
+  breeze()
+  if (sound.on && ctx.state === 'running') live()
 }
-function noise(type, from, end, time, v, late = 0, q = 1) {
-  const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), t = ctx.currentTime + late
-  s.buffer = hiss
-  f.type = type
-  f.Q.value = q
-  f.frequency.setValueAtTime(from, t)
-  f.frequency.exponentialRampToValueAtTime(end, t + time)
-  s.connect(f).connect(fade(v, time, late))
-  s.start(t, Math.random() * 1.2); s.stop(t + time)
+const BARE = { yard: 'dirt', rig: 'metal', bridge: 'metal', dune: 'dirt', missile: 'dirt', ice: 'snow', house: 'wood', ferry: 'metal', cube: 'metal' }
+// What someone stands on, and what a bullet has met.
+export function ground(p) {
+  if (!solid) return 'stone'
+  hit.box = null
+  solid.ray(p.x, p.y + .3, p.z, 0, -1, 0, .9, hit)
+  return GROUND[hit.box?.m] || BARE[place] || 'stone'
 }
-// A shot: the snap, the body, the echo between steel walls.
-const shot = (snap, low, long, v) => { noise('highpass', snap, snap * .5, .05, v * .7); noise('lowpass', 2600, 240, long, v * 1.1); tone('triangle', low, low * .3, long * .6, v * .8); noise('bandpass', 900, 300, long * 2.6, v * .14, .06) }
+export function struck(x, y, z, d) {
+  if (!solid) return 'stone'
+  hit.box = null
+  solid.ray(x - d[0] * .3, y - d[1] * .3, z - d[2] * .3, ...d, .6, hit)
+  return GROUND[hit.box?.m] || BARE[place] || 'stone'
+}
 
-const kinds = {
-  mako: v => shot(2600, 170, .13, v * .8), ridge: v => shot(2000, 130, .17, v), wasp: v => shot(3000, 230, .09, v * .65), drum: v => shot(2200, 140, .15, v * .9),
-  breaker: v => { shot(1500, 100, .28, v * 1.2); noise('bandpass', 1900, 1200, .05, v * .35, .3, 3); noise('bandpass', 1500, 2100, .05, v * .35, .42, 3) },
-  longline: v => { shot(1800, 95, .4, v * 1.3); noise('bandpass', 2400, 1500, .05, v * .25, .55, 4); noise('bandpass', 1700, 2500, .05, v * .25, .75, 4) },
-  kestrel: v => shot(2450, 160, .14, v * .82), trident: v => shot(2550, 165, .11, v * .8), talon: v => shot(2850, 195, .1, v * .74), hornet: v => shot(3200, 255, .085, v * .6), tug: v => shot(2200, 150, .12, v * .72), barge: v => shot(1950, 125, .17, v * .98),
-  squall: v => { shot(1650, 110, .24, v * 1.1); noise('bandpass', 1900, 1400, .04, v * .25, .1, 3) }, harpoon: v => { shot(1700, 88, .36, v * 1.25); noise('bandpass', 2100, 1500, .05, v * .2, .12, 4) },
-  barb: v => { tone('triangle', 420, 90, .12, v * .8); noise('bandpass', 1800, 500, .1, v * .5, 0, 2) }, urchin: v => { tone('sine', 190, 52, .22, v * 1.3); noise('lowpass', 900, 160, .2, v * .9) },
-  salamander: v => noise('lowpass', 1100, 500, .17, v * .55),
-  sprat: v => shot(3300, 280, .075, v * .62), snub: v => shot(1400, 92, .3, v * 1.25),
-  marlin: v => shot(2100, 120, .2, v), stub: v => shot(3100, 250, .1, v * .7), anvil: v => shot(1700, 110, .24, v * 1.1),
-  stab: v => noise('bandpass', 700, 2600, .14, v * .6, 0, 1.4),
-  boom: v => { noise('lowpass', 1800, 50, .9, v * 1.8); tone('sine', 110, 26, .7, v * 1.3); noise('bandpass', 500, 120, 1.8, v * .3, .1) },
-  tink: v => tone('triangle', 1500, 900, .06, v * .25), near: v => noise('bandpass', 3200, 1100, .09, v * .3, 0, 2),
-  metal: v => { tone('square', 1700 + Math.random() * 900, 900, .04, v * .06); noise('bandpass', 3000, 1500, .05, v * .2) },
-  step: v => { noise('bandpass', 420 + Math.random() * 260, 180, .07, v * .5, 0, 2); tone('sine', 130, 70, .05, v * .2) },
-  land: v => { noise('lowpass', 700, 120, .13, v * .7); tone('sine', 110, 50, .1, v * .4) },
-  splash: v => noise('lowpass', 2200, 300, .7, v),
-  load: v => { noise('bandpass', 1700, 1100, .05, v * .4, 0, 4); noise('bandpass', 1100, 700, .06, v * .35, .22, 4) },
-  loaded: v => { noise('bandpass', 1300, 2100, .05, v * .5, 0, 4); noise('bandpass', 2500, 1500, .04, v * .4, .12, 4) },
-  dry: v => noise('bandpass', 2600, 1900, .03, v * .4, 0, 5), swap: v => noise('bandpass', 900, 1700, .08, v * .25, 0, 2),
-  hit: v => { tone('square', 1500, 1250, .03, v * .12) }, headhit: v => { tone('triangle', 2100, 1700, .09, v * .35); tone('triangle', 3150, 2500, .07, v * .2) },
-  kill: v => { tone('triangle', 880, 880, .08, v * .35); tone('triangle', 1320, 1320, .16, v * .35, .07) },
-  multi: v => { for (const [i, f] of [660, 880, 1320].entries()) tone('triangle', f, f, .14, v * .35, i * .08) },
-  hurt: v => { noise('lowpass', 900, 200, .12, v * .7); tone('sawtooth', 190, 90, .1, v * .2) },
-  die: v => { tone('sawtooth', 260, 45, .6, v * .3); noise('lowpass', 800, 120, .5, v * .6) },
-  take: v => { tone('sine', 620, 930, .1, v * .3); noise('bandpass', 1400, 2000, .05, v * .3, .06, 4) },
-  go: v => { tone('triangle', 520, 520, .1, v * .3); tone('triangle', 780, 780, .22, v * .3, .1) },
-  over: v => { for (const [i, f] of [523, 659, 784, 1046].entries()) tone('triangle', f, f, .3, v * .35, i * .13) },
-  beep: v => { tone('square', 1950, 1950, .07, v * .16); tone('sine', 1950, 1950, .09, v * .2) },
-  tap: v => tone('sine', 620, 760, .04, v * .15),
-  thud: v => { tone('sine', 92, 34, .35, v * .9); noise('lowpass', 420, 90, .3, v * .8) },
-  groan: v => { const f = 70 + Math.random() * 45, l = .5 + Math.random() * .6; tone('sawtooth', f, f * .7, l, v * .2); tone('sawtooth', f * 1.52, f * .9, l * .9, v * .1, .05); noise('bandpass', 420, 260, l, v * .35, 0, 3) },
-  squeak: v => { for (let i = 0; i < 3; i++) { const f = 1900 + Math.random() * 1500; tone('square', f, f * 1.3, .05, v * .04, i * .07 + Math.random() * .04) } noise('highpass', 3000, 5000, .25, v * .1) },
-  growl: v => { const f = 85 + Math.random() * 30; for (let i = 0; i < 7; i++) tone('sawtooth', f * (1 + i % 2 * .12), f * .8, .09, v * .2, i * .07); noise('bandpass', 700, 380, .5, v * .4, 0, 2) },
-  click: v => { const n = 5 + Math.random() * 6 | 0; for (let i = 0; i < n; i++) noise('bandpass', 2600 + Math.random() * 1800, 1800, .022, v * .7, i * .045, 5); noise('bandpass', 5200, 3800, .35, v * .14, .05, 3) },
-  hiss: v => { noise('bandpass', 3800, 6200, .6, v * .5, 0, 2); tone('sawtooth', 330, 210, .4, v * .06) },
-  shriek: v => { const f = 260 + Math.random() * 160; tone('sawtooth', f, f * 2.1, .22, v * .12); tone('sawtooth', f * 2, f * .8, .35, v * .1, .16); noise('bandpass', 1500, 700, .4, v * .3, 0, 3) },
-  claw: v => { noise('bandpass', 900, 2200, .12, v * .5, .25, 1.6); tone('sawtooth', 130, 80, .3, v * .14) },
-  roar: v => { tone('sawtooth', 95, 38, 1.1, v * .4); tone('square', 61, 34, 1.2, v * .16); noise('lowpass', 900, 160, 1.1, v * .8) },
-  spit: v => { noise('bandpass', 500, 1500, .2, v * .7, 0, 2); tone('sine', 190, 420, .18, v * .2) },
-  burst: v => { noise('lowpass', 1500, 140, .5, v * 1.1); tone('sine', 170, 40, .35, v * .6); noise('bandpass', 2400, 700, .4, v * .25, .05) },
-  fallen: v => { noise('lowpass', 600, 120, .22, v * .5); tone('sawtooth', 120, 50, .3, v * .14) },
-  gate: v => { for (let i = 0; i < 5; i++) noise('bandpass', 500 + Math.random() * 900, 200, .14, v * .7, i * .07 + Math.random() * .04, 1.5); noise('lowpass', 500, 60, 1.1, v); tone('sine', 80, 32, .8, v * .5) },
-  fire: v => noise('lowpass', 1300, 400, 1.1, v * .45),
-  lift: v => { tone('sine', 88, 132, 1.3, v * .3); tone('triangle', 880, 880, .3, v * .25, 1.1); noise('lowpass', 300, 200, 1.3, v * .4) },
-  round: v => { tone('sawtooth', 73, 71, 1.5, v * .22); tone('sawtooth', 110, 107, 1.5, v * .16); tone('sine', 146, 143, 1.7, v * .3, .08) }
-}
-const last = {}
+// ---- playing
+// How far things carry: at this many metres they are half as loud.
+const REACH = { boom: 24, near: 9, thud: 16, roar: 14, gate: 13, burst: 12 }
+const last = {}, going = new Set(), tails = {}
+let busy = 0
 
-// at: where it is, or nothing for what is in one's own head.
-export function play(kind, v = 1, at) {
-  if (!sound.on || !ctx || ctx.state !== 'running' || !kinds[kind]) return
-  let pan = 0, dull = 0
-  if (at) {
-    let ear = ears[0], d = Infinity
-    for (const e of ears) { const v = Math.hypot(at.x - e.x, at.y - e.y, at.z - e.z); if (v < d) { d = v; ear = e } }
-    const dx = at.x - ear.x, dz = at.z - ear.z
-    v *= 1 / (1 + (d / 9) ** 1.35)
-    if (d > .8) pan = clamp((dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d, -1, 1) * (ears.length > 1 ? .3 : .8)
-    dull = clamp(d / 70, 0, 1)
-  }
-  if (v < .015) return
+// Where it is for the ears: how loud, which side, how dull, how far.
+function spot(at, reach) {
+  let ear = ears[0], d = Infinity
+  for (const e of ears) { const l = Math.hypot(at.x - e.x, at.y - e.y, at.z - e.z); if (l < d) { d = l; ear = e } }
+  const dx = at.x - ear.x, dz = at.z - ear.z, side = d > .8 ? clamp((dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw)) / d, -1, 1) : 0
+  // What is behind is a little duller, so that front and back differ.
+  const back = d > .8 ? clamp((dx * Math.sin(ear.yaw) + dz * Math.cos(ear.yaw)) / d, 0, 1) : 0
+  return { d, back, v: 1 / (1 + (d / reach) ** 1.35), pan: side * (ears.length > 1 ? .3 : .85), wall: !!solid && d > 1.5 && d < 90 && !solid.sees(ear.x, ear.y, ear.z, at.x, at.y + (at.up ?? .4), at.z) }
+}
+function start(buffer, v, { to = out, late = 0, rate = 1, pan = 0, cut = 0, who } = {}) {
+  if (busy > 56 && v < .25 || v < .004) return
+  const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + late
+  s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = v
+  let end = s
+  if (cut && cut < 17000) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = .5; f.frequency.value = cut; end = end.connect(f) }
+  if (pan && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = pan; end = end.connect(p) }
+  end.connect(g).connect(to)
+  const o = { s, g, t, who }
+  s.onended = () => { busy--; going.delete(o); g.disconnect() }
+  busy++; going.add(o)
+  s.start(t)
+  return o
+}
+// One tail for each gun: the next shot takes the place of the last one, or
+// they would pile up.
+function tail(kind, v, who, o) {
+  const t = ctx.currentTime + (o.late || 0), was = tails[who]
+  for (const x of was || []) if (x) x.g.gain.setTargetAtTime(0, t, .05)
+  const put = (k, v) => v > .01 && start(some(k + '-' + kind), v, { ...o, rate: (o.rate || 1) * (.95 + Math.random() * .1) })
+  tails[who] = [put('open', v * (1 - inside)), put('closed', v * inside * 1.15)]
+}
+// Something loud makes the rest step back for a moment.
+function duck(v, time) {
+  const g = soft.gain, t = ctx.currentTime
+  g.cancelScheduledValues(t); g.setTargetAtTime(1 - v, t, .01); g.setTargetAtTime(1, t + time, .25)
+}
+// After a blast close by the world is dull for a while.
+function stun(v) {
+  const f = dim.frequency, t = ctx.currentTime
+  f.cancelScheduledValues(t); f.setValueAtTime(Math.min(f.value, 20000), t)
+  f.setTargetAtTime(20000 * (1 - v) ** 2 + 500, t + .06, .05); f.setTargetAtTime(20000, t + .35 + v * .7, .45)
+  start(some('ear'), v * v)
+}
+
+// at: where it is, or nothing for what is in one's own head. who: whose it is.
+// up: how much higher than usual.
+export function play(kind, v = 1, at, who, up = 1) {
+  if (!sound.on || !ctx || ctx.state !== 'running' || !many(kind)) return
+  const gun = GUNS[kind], key = at ? kind : kind + '!'
   // The same sound many times at once would only get louder.
-  if (ctx.currentTime - (last[kind] ?? -1) < .028) return
-  last[kind] = ctx.currentTime
-  to = out
-  if (at) {
-    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain(), f = ctx.createBiquadFilter()
-    if (p.pan) p.pan.value = pan
-    f.type = 'lowpass'; f.frequency.value = 14000 * (1 - dull) ** 2 + 700
-    f.connect(p).connect(out)
-    to = f
+  if (ctx.currentTime - (last[key] ?? -1) < .028) return
+  const rate = up * (.975 + Math.random() * .05)
+  if (!at) {
+    last[key] = ctx.currentTime
+    start(some(kind), v * (gun?.loud ?? 1), { rate })
+    if (gun) { tail(gun.big, v * gun.loud * .42, 'me', { to: world, rate: 1 }); duck(.45, .12) }
+    if (gun && !QUIET.has(kind)) casing(kind)
+    return
   }
-  kinds[kind](v)
+  const reach = REACH[kind] || (gun ? 13 : 9), p = spot(at, reach), wide = gun?.big || kind === 'boom' && 'blast'
+  v *= p.v * (gun?.loud ?? 1) * (p.wall ? wide ? .72 : .6 : 1)
+  if (v < .015) return
+  last[key] = ctx.currentTime
+  const dull = clamp(p.d / 95, 0, 1), cut = (17000 * (1 - dull) ** 2 + 900) * (p.wall ? .22 : 1) * (1 - p.back * .35)
+  // Sound needs its time, which tells how far a shot was.
+  const o = { to: wide || kind.startsWith('step') ? world : soft, pan: p.pan, late: wide ? Math.min(.35, p.d / 343) : 0, rate, cut }
+  if (!wide) { start(some(kind), v, o); return }
+  // Close by it is the gun, far away it is the place.
+  const away = clamp((p.d - 14) / 38, 0, 1)
+  start(some(kind), v * Math.cos(away * Math.PI / 2), o)
+  if (away > 0) start(some('far-' + wide), v * 1.5 * Math.sin(away * Math.PI / 2), { ...o, cut: p.wall ? 1500 : 0, pan: p.pan * .8 })
+  tail(wide, v * (.4 + away * .3), who ?? kind, { ...o, pan: p.pan * .5, cut: p.wall ? 2600 : 0 })
+  if (kind === 'boom') { duck(.6 * Math.min(1, v), .3); if (p.d < 9) stun((1 - p.d / 9) * (p.wall ? .5 : .9)) }
 }
+// The empty case lands a moment after the shot, on whatever is there.
+const QUIET = new Set(['anvil', 'snub', 'longline']), HARD = { metal: 1, stone: .8, wood: .55, dirt: .12, snow: .06 }
+function casing(kind) {
+  const e = ears[0], g = GUNS[kind], v = HARD[ground({ x: e.x, y: e.y - 1.5, z: e.z })] * .085
+  start(some(g.big === 'high' ? 'hull' : 'case'), v, { to: soft, late: .36 + Math.random() * .16, rate: (g.big === 'low' ? 1.18 : 1) * (.9 + Math.random() * .2), pan: .25 + Math.random() * .4 })
+}
+// Now and then the place itself is heard, from somewhere far.
+const LIFE = { yard: ['creak', 'gust'], rig: ['creak', 'gull', 'gust'], bridge: ['creak', 'gust'], dune: ['gust'], missile: ['bird', 'gust', 'bird'], lock: ['creak'], ice: ['gust'], house: ['creak', 'gust'], street: ['gust'], tunnel: ['drip', 'drip', 'creak'], cube: ['creak', 'drip'], ferry: ['creak', 'creak', 'drip'] }
+let lively = 0
+function live() {
+  const t = ctx.currentTime, l = LIFE[place]
+  if (!l || t < lively) return
+  if (lively) start(some(l[Math.random() * l.length | 0]), .1 + Math.random() * .12, { to: soft, pan: Math.random() * 1.6 - .8, rate: .85 + Math.random() * .3, cut: 3800 })
+  lively = t + 7 + Math.random() * 13
+}
+// Puts in a new magazine, or whatever this gun wants, in the time that it takes.
+export function reload(w, v, at, who) {
+  if (!sound.on || !ctx || ctx.state !== 'running') return
+  hush(who)
+  const p = at && spot(at, 9), o = p ? { to: soft, pan: p.pan, cut: p.wall ? 2200 : 14000 } : { to: out }
+  if (p) v *= p.v * (p.wall ? .6 : 1)
+  if (v > .015) for (const [k, share] of loads(w.key)) start(some(k), v, { ...o, late: share * w.reload, rate: .96 + Math.random() * .08, who })
+}
+// Whoever stops loading does not finish the rest of it.
+export function hush(who) { for (const o of going) if (o.who === who && o.who !== undefined && o.t > ctx.currentTime + .02) o.s.stop() }

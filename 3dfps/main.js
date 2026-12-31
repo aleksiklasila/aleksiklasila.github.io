@@ -19,7 +19,7 @@ import { near } from './rack.js'
 import { WEAPONS, PRIMARY, SIDE, RACE, ARMS, given } from './weapons.js'
 import { MODES, sided, TEAMS, LEVELS, HEALING, HEALS_AS, STEP, clamp, ahead } from './shared.js'
 import { eye } from './physics.js'
-import { sound, unlock, play, listen, mix } from './sound.js'
+import { sound, unlock, play, listen, mix, feel, ground, struck, reload, hush } from './sound.js'
 import { qr, qrPath } from './qr.js'
 
 const $ = id => document.getElementById(id)
@@ -387,15 +387,18 @@ function happen(e) {
   if (g.rules.horde && called(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (briefed(g, e, { all, play, own: q => here().some(s => s.me === q) })) return
   if (e.e === 'shot') {
-    play(e.w, own ? .75 : 1, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2] })
+    play(e.w, own ? .8 : 1, own ? null : { x: e.o[0], y: e.o[1], z: e.o[2], up: 0 }, e.p)
+    // One hears that the magazine is almost empty.
+    if (own) { const w = WEAPONS[e.w], left = p.guns?.[p.held]?.mag; if (w && w.mag > 9 && left <= w.mag * .25) play('low', 1.3 - left / w.mag * 3) }
     const [x, y, z, kind] = e.h[0], d = [x - e.o[0], y - e.o[1], z - e.o[2]], l = Math.hypot(...d) || 1
-    if (!own && kind === 1) play('metal', .8, { x, y, z })
+    if (kind === 1 && l > 1.5) play('hit-' + struck(x, y, z, d.map(v => v / l)), own ? .6 : .9, { x: x - d[0] / l * .2, y: y - d[1] / l * .2, z: z - d[2] / l * .2, up: 0 })
     all((s, me) => {
       if (me === p || !me.alive || !g.foes(me, p || me)) return
       const a = [me.x - e.o[0], me.y + 1.5 - e.o[1], me.z - e.o[2]], t = clamp((a[0] * d[0] + a[1] * d[1] + a[2] * d[2]) / l, 0, l)
-      if (t > 3 && Math.hypot(e.o[0] + d[0] / l * t - me.x, e.o[1] + d[1] / l * t - me.y - 1.5, e.o[2] + d[2] / l * t - me.z) < 1.6) play('near', 1)
+      if (t > 3 && Math.hypot(e.o[0] + d[0] / l * t - me.x, e.o[1] + d[1] / l * t - me.y - 1.5, e.o[2] + d[2] / l * t - me.z) < 1.8) play('near', 1, { x: e.o[0] + d[0] / l * t, y: e.o[1] + d[1] / l * t, z: e.o[2] + d[2] / l * t, up: 0 })
     })
-  } else if (e.e === 'stab') play('stab', 1, own ? null : p)
+  } else if (e.e === 'nade' && p) play('pin', own ? .8 : 1, own ? null : p)
+  else if (e.e === 'stab') play('stab', 1, own ? null : p)
   else if (e.e === 'boom') play('boom', 1.4, e)
   else if (e.e === 'tink') play('tink', 1, e)
   else if (e.e === 'splash') play('splash', 1, { x: e.x, y: -10, z: e.z })
@@ -409,7 +412,7 @@ function happen(e) {
       s.hud.fell(g, e)
       if (me === p) { me.killer = e.by; me.drowned = e.w === 'sea'; play('die'); s.input.rumble(1, 260); fallen(s, e) }
       else if (e.by === me.id) {
-        play(e.multi > 1 || ROWS[e.row] ? 'multi' : 'kill')
+        play(e.multi > 1 || ROWS[e.row] ? 'multi' : 'kill', 1, null, 0, e.multi > 1 ? 2 ** (Math.min(e.multi - 2, 4) / 6) : 1)
         if (set.shakes && input.touch) navigator.vibrate?.([20, 40, 30])
         s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : ''))
       }
@@ -420,7 +423,8 @@ function happen(e) {
     i.yaw = e.yaw; i.pitch = 0; me.pitch = 0; i.aims = i.lows = false; i.show(); s.hud.at.dead.hidden = true; play('swap')
   })
   else if (e.e === 'took') all((s, me) => { if (me === p) play('take') })
-  else if (['load', 'loaded', 'dry', 'swap'].includes(e.e)) play(e.e, own ? 1 : .7, own ? null : p)
+  else if (e.e === 'load') reload(WEAPONS[e.w], own ? .7 : .8, own ? null : p, e.p)
+  else if (e.e === 'dry' || e.e === 'swap') play(e.e, own ? 1 : .7, own ? null : p)
   else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) play('tap') }
   else if (e.e === 'over') finish()
 }
@@ -505,14 +509,21 @@ function frame(now) {
 }
 view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on) play('fire', 1, at) }
 // Steps of everyone, by how far they went.
+let beat = 0
 function sounds(g) {
+  feel(g.world)
+  // Little health: the heart, faster the less there is.
+  const low = Math.min(...here().map(s => s.me.alive ? s.me.hp : 100))
+  if (low < 35 && !g.over && (g.time > beat || beat - g.time > 2)) { play('heart', .35 + (35 - low) / 70); beat = g.time + .62 + low / 80 }
   ticks(g, play)
   if (g.rules.horde || g.rules.single) moans(g, here().map(s => s.me), play)
   for (const p of g.soldiers) {
+    // Whatever stops the loading stops the sound of it.
+    if (p.load > 0 && p.alive) p.heard = true; else if (p.heard) { p.heard = false; hush(p.id) }
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step', p.here ? .22 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step-' + ground(p), p.here ? .22 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 
@@ -840,7 +851,7 @@ const help = l => el('dl', { className: 'help' }, ...l.map(([a, b]) => el('div',
 
 function tune() {
   sound.on = set.sound; sound.level = set.loud * .9
-  mix(!!game)
+  mix(!!game, game?.map.site)
   view.measures = set.speed
   Hud.names = set.names
   budget()
