@@ -12,7 +12,7 @@
 // the houses is, how one gets onto the roofs, and which of them have planks.
 import { Build, DARK } from './build.js'
 import { house } from './house.js'
-import { open, ends } from './lots.js'
+import { open, ends, parcels, back } from './lots.js'
 import { cover, pick, between, weigh } from './props.js'
 
 const TOP = 4, BED = -2.25, WOOD = '#a07c54'
@@ -31,19 +31,20 @@ export function dune(r, q, plan) {
   b.wash = 'plaster'; b.steps = ['planks', '#b08d62']; b.bar = WOOD
   const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F, m = K.make(b, F) ?? 7
   // Where the lane in the middle runs, and how deep the houses are.
-  const shift = between(r, -1.8, 1.8), lane = between(r, 2.7, 3.5), inks = [0, 1, 2].map(() => pick(q, CLAY)), edge = between(r, 4, 5)
+  const shift = between(r, -3, 3), lane = between(r, 2.4, 4.2), inks = [0, 1, 2].map(() => pick(q, CLAY)), edge = between(r, 3.3, 5.3)
   F.half(s => {
-    const W = F.LONG - 9.6 - m, cut = between(b.r, .46, .56) * W, alley = between(b.r, 2.9, 3.7)
+    const W = F.LONG - 9.6 - m, alley = between(b.r, 2.8, 4.4)
     for (const v of [-1, 1]) {
-      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, a = [m, m + cut - alley / 2], e = [m + cut + alley / 2, m + W], step = between(b.r, -1.1, 1.1)
-      a[1] += step; e[0] += step
-      const p = lot(b, F, a[0], z1, a[1], z2, { v, first: true, ink: pick(b.q, inks) }), t = lot(b, F, e[0], z1, e[1], z2, { v, ink: pick(b.q, inks), roof: !p })
-      const mx = (a[1] + e[0]) / 2
-      b.take(mx - 1.1, z1, mx + 1.1, z2, 0, 3, 'way'); b.spot(mx, 0, (z1 + z2) / 2)
-      // From roof to roof, over the alley.
-      if (p && t) { const z = p.over; b.slab(a[1] - .3, z - .7, e[0] + .3, z + .7, TOP + .06, .12, 'planks', '#a88a62') }
-      else over(b, a[1], e[0], z1, z2)
-      if (b.q() < .7) line(b, a[1], e[0], v < 0 ? z2 - 1.2 : z1 + 1.2)
+      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, alley), roofs = []
+      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, { v, first: !i, ink: pick(b.q, inks), roof: i === 1 && !roofs[0] })) })
+      for (let i = 1; i < row.length; i++) {
+        const x1 = row[i - 1][1], x2 = row[i][0], mx = (x1 + x2) / 2
+        b.take(mx - 1.1, z1, mx + 1.1, z2, 0, 3, 'way'); b.spot(mx, 0, (z1 + z2) / 2)
+        // From roof to roof, over the alley.
+        if (i === 1 && roofs[0] && roofs[1]) { const z = roofs[0].over; b.slab(x1 - .3, z - .7, x2 + .3, z + .7, TOP + .06, .12, 'planks', '#a88a62') }
+        else over(b, x1, x2, z1, z2)
+        if (b.q() < .7) line(b, x1, x2, v < 0 ? z2 - 1.2 : z1 + 1.2)
+      }
     }
     // Along the lanes: always a way, never a straight view from end to end.
     b.take(m, shift - .8, F.LONG - 9, shift + .8, 0, 2, 'way')
@@ -57,7 +58,7 @@ export function dune(r, q, plan) {
     const l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
     cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
-    cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['car', 3], ['jars', 3], ['cart', 2], ['crates', 2]], per: 40, gap: 1.5, most: 4 })
+    cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['car', 3], ['jars', 3], ['cart', 2], ['crates', 2]], per: 40, gap: 1.5, most: 4, sure: true })
   })
   round(b, F, inks)
   return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, starts: F.starts, indoors: .44, levels: plan === 'wadi' ? [BED, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }

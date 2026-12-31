@@ -142,7 +142,7 @@ function room(b, F, I, T, L, W, H, col, passes, { how, zs, sides, drain }) {
   }
   ends(b, f => f(b.fx > 0 ? 1 : -1), { LONG: L, SIDE: W, starts: F.starts, high: (x, z, along) => { const [w, d] = along === 'x' ? [2.6, .7] : [.7, 2.6]; if (!b.free(x - w, z - d, x + w, z + d, 0, 3, .8)) return; b.box(x - w, 0, z - d, x + w, 2.7, z + d, ...I.low); b.look(x - w - .05, 2.7, z - d - .05, x + w + .05, 2.86, z + d + .05, 'steel', col); b.look(x - w - .02, 0, z - d - .02, x + w + .02, .3, z + d + .02, 'hazard') } })
   cover(b, X0, -W + .1, X1, W - .1, { l: [['crates', 3], ['barrels', 3], ['crate', 3], ['machine', 1], ['pallets', 2], ['block', 2]], per: 17, gap: 1.35, most: 7 })
-  cover(b, L - 6.4, -W + .2, L - 4.4, W - .2, { l: [['crate', 2], ['barrels', 2]], per: 30, gap: 1.5, most: 2 })
+  cover(b, L - 6.4, -W + .2, L - 4.4, W - .2, { l: [['crate', 2], ['barrels', 2]], per: 30, gap: 1.5, most: 2, sure: true })
   for (const z of [-W + 2.4, 0, W - 3.4]) { b.spot(X0 + 1, 0, z); b.spot(X1, 0, z) }
   // Along the walls: pipes, cables, boxes with switches.
   for (const v of [-1, 1]) {

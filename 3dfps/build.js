@@ -15,6 +15,10 @@ export class Build {
     this.r = r
     this.q = q
     this.paints = SCHEMES[q() * SCHEMES.length | 0]
+    // How much lies about here, and how much of the ground is left open: no two
+    // layouts the same. See lies().
+    const u = q()
+    this.full = .55 + q() * .95; this.gaps = .08 + u * u * .5; this.salt = q() * 1e6 | 0
     this.fx = this.fz = 1
     this.ox = this.oz = 0
     this.sw = false
@@ -83,6 +87,15 @@ export class Build {
   area(x1, z1, x2, z2) {
     const [a, b] = this.at(x1, z1), [c, d] = this.at(x2, z2)
     return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)]
+  }
+  // How much there may be around a place: 0 where it is open, more than 1 where
+  // things stand close. In patches, and the same ones for both sides. Now and then
+  // all of a height above or below the ground is open: quick, and seen by everyone.
+  lies(x, z, y = 0) {
+    const roll = (a, b, c) => { const n = Math.imul(a * 73856093 ^ b * 19349663 ^ c * 83492791 ^ this.salt, 2654435761), h = Math.imul(n ^ n >>> 15, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296 }
+    const level = Math.round(y / 2), v = roll(Math.floor(x / 10 + .37), Math.floor(z / 10 + .21), level)
+    if (v < this.gaps || level && roll(977, 131, level) < .35) return 0
+    return (v - this.gaps) / (1 - this.gaps) < .6 ? this.full : this.full * 1.7
   }
   // Where something may stand. y1 to y2 is how high up it counts.
   take(x1, z1, x2, z2, y1 = 0, y2 = y1 + 3, kind = 'thing') {

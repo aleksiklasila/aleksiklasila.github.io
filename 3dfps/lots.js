@@ -177,7 +177,7 @@ export function rest(b, F, m, small, home, per) {
   const { LONG, SIDE } = F
   F.half(() => {
     cover(b, m, -SIDE + .2, LONG - 10, SIDE - .2, { l: small, per, gap: 1.6, most: 7, edge: false })
-    cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: home, per: 45, gap: 1.6, most: 3 })
+    cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: home, per: 45, gap: 1.6, most: 3, sure: true })
     for (const [x, z] of [[8, -4], [8, 4.2], [14, 0], [LONG - 11, -7], [LONG - 11, 7], [5, SIDE - 2], [12, -SIDE + 2], [3, -8]]) b.spot(x, 0, z)
   })
 }
@@ -319,3 +319,14 @@ export function site(b) {
   b.beam(X + 9, H, Z, X - 26, H, Z, .7, YELLOW); b.look(X + 6, H - 1.6, Z - .8, X + 9, H, Z + .8, 'concrete', '#a9a59a'); b.beam(X, H + 4, Z, X - 20, H + .3, Z, .1, DARK); b.beam(X, H + 4, Z, X + 8, H + .3, Z, .1, DARK); b.beam(X, H, Z, X, H + 4, Z, .3, YELLOW); b.beam(X - 17, H, Z, X - 17, H - 9, Z, .05, DARK)
   return done(F, { name }, { levels: [DITCH, 0, UP], indoors: .3 })
 }
+
+// How a row between two lanes is split into lots: one long one, two that need not
+// be alike, or three small ones with an alley after each. All from m on, W long.
+export function parcels(r, m, W, gap) {
+  const n = r() < .22 ? 1 : W > 21 && r() < .32 ? 3 : 2, free = W - (n - 1) * gap, least = 6.2, w = Array.from({ length: n }, () => .5 + r()), sum = w.reduce((a, v) => a + v, 0), l = []
+  let x = m
+  for (const v of w) { const e = x + least + (free - least * n) * v / sum; l.push([x, e]); x = e + gap }
+  return l
+}
+// Not every front is in one line with the next: how far a lot stands back on both sides.
+export const back = (r, d) => [0, 1].map(() => r() < .45 && d > 8.5 ? r() * Math.min(2.4, d - 7.5) * .5 + .3 : 0)

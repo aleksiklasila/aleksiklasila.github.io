@@ -91,7 +91,7 @@ export function settle(map) {
   if (!map.nests.length) map.nests = map.spots.slice(0, 4)
   map.starts[0] = apart(nav, map, world)
   // A crate in the middle, and one more on another way across.
-  const all = [...Array(nav.n).keys()].filter(v => nav.main[v] && Math.abs(nav.x[v]) < 9), at = v => [nav.x[v], nav.y[v], nav.z[v]], best = (l, f) => l.reduce((p, v) => p === undefined || f(v) < f(p) ? v : p, undefined)
+  const all = [...Array(nav.n).keys()].filter(v => nav.main[v] && Math.abs(nav.x[v]) < 9 && world.free(nav.x[v], nav.y[v] + .02, nav.z[v])), at = v => [nav.x[v], nav.y[v], nav.z[v]], best = (l, f) => l.reduce((p, v) => p === undefined || f(v) < f(p) ? v : p, undefined)
   const m = best(all, v => Math.abs(nav.x[v]) + Math.abs(nav.z[v]) + Math.abs(nav.y[v]) * 3), up = map.levels[map.levels.indexOf(0) + 1] - .7, low = best(all.filter(v => nav.y[v] < -1), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1), high = best(all.filter(v => nav.y[v] > up && nav.y[v] < 6), v => Math.abs(nav.x[v]) * 2 + Math.abs(nav.z[v]) * .1)
   // Where nothing is above or below the middle: at the side of it.
   const side = best(all, v => Math.abs(nav.x[v]) * 2 - Math.abs(nav.z[v]))
@@ -168,7 +168,7 @@ function fits(world, l) {
 function apart(nav, map, world) {
   const l = [], roomy = v => { let n = 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) if (nav.closest(nav.x[v] + dx, nav.y[v], nav.z[v] + dz, .8) >= 0) n++; return n }
   const far = new Float32Array(nav.n).fill(1e9), pool = []
-  for (let v = 0; v < nav.n; v += 3) if (nav.main[v] && nav.y[v] < 5 && roomy(v) >= 7) pool.push(v)
+  for (let v = 0; v < nav.n; v += 3) if (nav.main[v] && nav.y[v] < 5 && roomy(v) >= 7 && world.free(nav.x[v], nav.y[v] + .02, nav.z[v])) pool.push(v)
   let v = pool[0]
   while (v !== undefined && l.length < 26) {
     l.push([nav.x[v], nav.y[v], nav.z[v]])

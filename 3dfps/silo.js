@@ -11,7 +11,7 @@
 // is where, how one gets onto it, and what is stored between them.
 import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
-import { open, ends } from './lots.js'
+import { open, ends, parcels, back } from './lots.js'
 import { cover, pick, between, weigh, wheel, cabin, fir } from './props.js'
 
 const TOP = 4, DEEP = -3.25, OLIVE = ['#98a27c', '#a3a585', '#889a7e'], PALE = '#d9dbd3', STONE = '#b4b6ac'
@@ -27,16 +27,19 @@ export function silo(r, q, plan) {
   b.paints = [olive, '#8a8468', '#5d6a70']
   b.wash = 'concrete'
   const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F
-  Object.assign(F, { shift: between(r, -1.6, 1.6), lane: between(r, 2.8, 3.6), edge: between(r, 4, 4.9), olive })
+  Object.assign(F, { shift: between(r, -2.8, 2.8), lane: between(r, 2.5, 4.2), edge: between(r, 3.3, 5.2), olive })
   const m = K.make(b, F), { shift, lane, edge } = F
   F.half(() => {
-    const W = F.LONG - 9.6 - m, cut = between(b.r, .45, .57) * W, gap = between(b.r, 2.9, 3.6)
+    const W = F.LONG - 9.6 - m, gap = between(b.r, 2.8, 4.4)
     for (const v of [-1, 1]) {
-      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, step = between(b.r, -1, 1), a = m + cut - gap / 2 + step, e = a + gap
-      const p = lot(b, F, m, z1, a, z2, v, true), t = lot(b, F, e, z1, m + W, z2, v, false, !p)
-      b.take((a + e) / 2 - 1.1, z1, (a + e) / 2 + 1.1, z2, 0, 3, 'way'); b.spot((a + e) / 2, 0, (z1 + z2) / 2)
-      if (p && t) { const z = p.over; b.slab(a - .3, z - .75, e + .3, z + .75, TOP + .06, .12, 'grate', '#c9ced0'); for (const s of [-1, 1]) b.rail(a, z + s * .75, e, z + s * .75, TOP + .06) }
-      else if (b.q() < .6) for (const y of [2.9, 3.25]) b.tube(a - .2, y, (z1 + z2) / 2, e + .2, y, (z1 + z2) / 2, .13, 'paint', y > 3 ? '#8c5a44' : '#b9b7a6', { sides: 8 })
+      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, gap), roofs = []
+      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, v, !i, i === 1 && !roofs[0])) })
+      for (let i = 1; i < row.length; i++) {
+        const a = row[i - 1][1], e = row[i][0], mid = (z1 + z2) / 2
+        b.take((a + e) / 2 - 1.1, z1, (a + e) / 2 + 1.1, z2, 0, 3, 'way'); b.spot((a + e) / 2, 0, mid)
+        if (i === 1 && roofs[0] && roofs[1]) { const z = roofs[0].over; b.slab(a - .3, z - .75, e + .3, z + .75, TOP + .06, .12, 'grate', '#c9ced0'); for (const s of [-1, 1]) b.rail(a, z + s * .75, e, z + s * .75, TOP + .06) }
+        else if (b.q() < .6 && roofs[i - 1] && roofs[i]) for (const y of [2.9, 3.25]) b.tube(a - .2, y, mid, e + .2, y, mid, .13, 'paint', y > 3 ? '#8c5a44' : '#b9b7a6', { sides: 8 })
+      }
     }
     b.take(m, shift - .8, F.LONG - 9, shift + .8, 0, 2, 'way')
     for (const v of [-1, 1]) b.take(m, v * (SIDE - edge / 2) - .7, F.LONG - 9, v * (SIDE - edge / 2) + .7, 0, 2, 'way')
@@ -51,7 +54,7 @@ export function silo(r, q, plan) {
     const l = [['bags', 4], ['barrier', 4], ['crates', 2], ['barrels', 2], ['crate', 2], ['block', 2], ['reel', 1]]
     cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
-    cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['fork', 2], ['crates', 3], ['bags', 3], ['barrels', 1]], per: 40, gap: 1.5, most: 4 })
+    cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['fork', 2], ['crates', 3], ['bags', 3], ['barrels', 1]], per: 40, gap: 1.5, most: 4, sure: true })
   })
   round(b, F)
   return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, starts: F.starts, indoors: .46, levels: plan === 'silo' ? [DEEP, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }

@@ -183,11 +183,16 @@ function wreck(s, q, up) {
 }
 
 // Puts things on a piece of ground, with room to walk between them. l: names and
-// how often. per: square meters for each. gap: how wide the ways stay.
-export function cover(b, x1, z1, x2, z2, { y = 0, l, per = 24, gap = 1.45, most = 12, edge = true } = {}) {
-  const { q } = b, n = Math.min(most, Math.round((x2 - x1) * (z2 - z1) / per))
+// how often. per: square meters for each. gap: how wide the ways stay. sure: where
+// people come in, which is never left bare.
+export function cover(b, x1, z1, x2, z2, { y = 0, l, per = 24, gap = 1.45, most = 12, edge = true, sure = false } = {}) {
+  // Some of it stays open and some is full, see Build.lies.
+  const { q } = b, w = x2 - x1, d = z2 - z1, I = Math.ceil(w / 4), K = Math.ceil(d / 4)
+  let sum = 0
+  for (let i = 0; i < I; i++) for (let k = 0; k < K; k++) sum += sure ? 1 : b.lies(x1 + (i + .5) * w / I, z1 + (k + .5) * d / K, y)
+  const n = Math.round(Math.min(most * 1.3, w * d / per) * sum / (I * K) + q() * .6 - .3)
   let put = 0
-  for (let i = 0; i < n * 9 && put < n; i++) {
+  for (let i = 0; i < n * 14 && put < n; i++) {
     const [w, d, h, draw] = PROPS[weigh(q, l)], t = q() < .5, a = t ? d : w, c = t ? w : d
     if (a > x2 - x1 || c > z2 - z1) continue
     let x = between(q, x1 + a / 2, x2 - a / 2), z = between(q, z1 + c / 2, z2 - c / 2)
@@ -197,6 +202,7 @@ export function cover(b, x1, z1, x2, z2, { y = 0, l, per = 24, gap = 1.45, most 
       if (z - c / 2 - z1 < gap) z = z1 + c / 2 + .06; else if (z2 - z - c / 2 < gap) z = z2 - c / 2 - .06
     }
     x = Math.round(x * 20) / 20; z = Math.round(z * 20) / 20
+    if (!sure && q() * b.full * 1.7 >= b.lies(x, z, y)) continue
     if (!b.free(x - a / 2, z - c / 2, x + a / 2, z + c / 2, y + .1, y + h, gap)) continue
     draw(b, q, x, y, z, t)
     b.take(x - a / 2, z - c / 2, x + a / 2, z + c / 2, y, y + h)

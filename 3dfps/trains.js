@@ -110,6 +110,22 @@ export const WAGONS = {
     b.box(m, TOP - .2, -1.55, x2, TOP, 1.55, 'plate', '#8f9698'); b.lamp(m + 1.8, TOP - .2, 0, .7); b.spot(m + 1.8, FLOOR, 0)
   }
 }
+// Something to hide behind on top of each kind, at one edge and then at the other.
+// busy: where people come up or cross, nothing stands there.
+const TOPS = {
+  tank: ['plate', '#8f9698', .78, 1.36, TOP - 1], hopper: ['plate', '#7d8f98', .73, 1.36, 3.3], loco: ['vent', GRAY, .42, 1.12, TOP],
+  flat: ['crate', '#a88255', .12, 1.2, FLOOR + 2.6], box: ['crate', '#a88255', .4, 1.45, TOP], coach: ['vent', GRAY, .4, 1.45, TOP]
+}
+export function tops(b, w, busy) {
+  const [m, c, v1, v2, low] = TOPS[w.kind], x2 = w.kind === 'loco' ? w.x2 - 3.6 : w.x2, l = x2 - w.x1, high = (w.kind === 'flat' ? low : TOP) + 1.15
+  let k = b.q() < .5 ? -1 : 1
+  for (const t of l > 7 ? [.27, .73] : [.5]) for (const u of [0, 1.3, -1.3, 2.4, -2.4].map(d => w.x1 + l * t + d)) {
+    if (!b.lies(u, w.z, TOP) || u < w.x1 + .9 || u > x2 - .9 || busy.some(o => Math.abs(o - u) < 1.75)) continue
+    const z1 = Math.min(k * v1, k * v2) + w.z, z2 = Math.max(k * v1, k * v2) + w.z
+    b.box(u - .55, low, z1, u + .55, high, z2, m, c); b.take(u - .55, z1, u + .55, z2, TOP, TOP + 1.2); k = -k
+    break
+  }
+}
 function steps(b, x, s) { b.stairs(x, s * 2.94, s > 0 ? 'n' : 's', 0, FLOOR, 1.7) }
 function ends(b, x1, x2, c, m) { for (const s of [-1, 1]) b.wall('z', s < 0 ? x1 + .08 : x2 - .08, -1.34, 1.34, FLOOR, TOP - .2, m, c, [[-.65, .65, 0, 2.2]], .16) }
 

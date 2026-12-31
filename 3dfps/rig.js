@@ -124,7 +124,7 @@ function platform(b, p, i, { c, d, gate, starts }) {
   const list = []
   for (let z = -SIDE + 2; z <= SIDE - 2; z += 2.6) list.push([LONG - 1.6, z])
   starts[i ? 2 : 1].push(...list.map(([x, z]) => { b.take(x - .8, z - .8, x + .8, z + .8, 0, 2, 'way'); const a = b.area(x, z, x, z); return [a[0], 0, a[1]] }))
-  cover(b, 41.6, -SIDE + .3, LONG - 2.6, SIDE - .3, { l: T.small, per: 34, gap: 1.4, most: 4 })
+  cover(b, 41.6, -SIDE + .3, LONG - 2.6, SIDE - .3, { l: T.small, per: 34, gap: 1.4, most: 4, sure: true })
   b.sign({ x: 38.3, y: 2, z: -1.4 + o, face: 'w', w: 2.8, h: .8, text: name, bg: i ? '#98352a' : '#1f5c95' })
   b.spot(GAP + 3, 0, 0); b.spot(GAP + 3, 0, -6); b.spot(20, 0, SIDE - 3); b.spot(20, 0, p.far ? 4 : -SIDE + 3); b.spot(37, 0, 14); b.spot(37, 0, -14); b.nest(GAP + 2, 0, 2)
 }

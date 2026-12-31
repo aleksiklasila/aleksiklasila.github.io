@@ -71,7 +71,7 @@ export function hollow(r, q, plan) {
   F.half(() => {
     const l = [['drift', 4], ['boulder', 3], ['logs', 3], ['sled', 2], ['crates', 2], ['bags', 2]]
     cover(b, R + 2, -W + .4, E, W - .4, { l, per: 62, gap: 1.6, most: 9, edge: false })
-    cover(b, L - 9.2, -W + .3, L - 4.6, W - .3, { l: [['sled', 4], ['crates', 3], ['logs', 2], ['drift', 2]], per: 40, gap: 1.5, most: 5 })
+    cover(b, L - 9.2, -W + .3, L - 4.6, W - .3, { l: [['sled', 4], ['crates', 3], ['logs', 2], ['drift', 2]], per: 40, gap: 1.5, most: 5, sure: true })
   })
   round(b, F)
   return { b, sea: -30, dry: true, draw: .3, drowned: -20, hub: R, plan: { turn: true, middle: { name: K.middle, m: R } }, starts: F.starts, indoors: .3, levels: [DEEP, 0, STEP, STEP * 2], long: L, wide: W + .5, middle: { name: K.middle, x: 7, z: 8 } }

@@ -117,7 +117,7 @@ function scrap(b) {
     cover(b, m + .4, -7, LONG - 9.6, zd - wd - .6, { l: OPEN, per: 23, gap: 1.6, most: 8, edge: false })
     cover(b, 1, zd + wd + .5, LONG - 9, SIDE - .1, { l: LOW, per: 24, gap: 1.5, most: 3 })
     cover(b, 1, -SIDE + .1, LONG - 9, zr - 1.4, { l: LOW, per: 24, gap: 1.5, most: 3 })
-    cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: HOME, per: 45, gap: 1.6, most: 3 })
+    cover(b, LONG - 9.5, -SIDE + .2, LONG - 5, SIDE - .2, { l: HOME, per: 45, gap: 1.6, most: 3, sure: true })
     for (const [x, z] of [[8, -4], [8, 4.2], [14, 0], [18, 0], [13.5, -6], [13.5, 6], [5, SIDE - 2], [12, -SIDE + 2]]) b.spot(x, 0, z)
   })
 
