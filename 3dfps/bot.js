@@ -196,8 +196,8 @@ export class Brain {
       if (p.held === 0 && !gun.mag && !gun.spare) want.swap = 1
       else if (foe && p.held === 0 && !gun.mag && p.guns[1]?.mag && p.guns[1].key !== 'knife' && Math.hypot(foe.x - p.x, foe.z - p.z) < 18) want.swap = 1
       // A shotgun is for close by: the pistol until then.
-      else if (foe && p.held === 0 && w.pellets > 1 && p.guns[1]?.mag && WEAPONS[p.guns[1].key].pellets < 2 && !WEAPONS[p.guns[1].key].melee && Math.hypot(foe.x - p.x, foe.z - p.z) > 17) want.swap = 1
-      else if (foe && p.held === 1 && p.guns[0].mag && WEAPONS[p.guns[0].key].pellets > 1 && Math.hypot(foe.x - p.x, foe.z - p.z) < 10) want.swap = 0
+      else if (foe && p.held === 0 && w.pellets > 1 && p.guns[1]?.mag && WEAPONS[p.guns[1].key].pellets < 2 && !WEAPONS[p.guns[1].key].melee && Math.hypot(foe.x - p.x, foe.z - p.z) > 18) want.swap = 1
+      else if (foe && p.held === 1 && p.guns[0].mag && WEAPONS[p.guns[0].key].pellets > 1 && Math.hypot(foe.x - p.x, foe.z - p.z) < 13) want.swap = 0
       else if (p.held !== 0 && !foe && (p.guns[0].mag || p.guns[0].spare)) want.swap = 0
       else if (p.held === 1 && !gun.mag && !gun.spare && p.guns[2]) want.swap = 2
     }
