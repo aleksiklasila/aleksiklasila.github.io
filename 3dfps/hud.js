@@ -85,7 +85,7 @@ export class Hud {
       g.fill(); g.stroke()
     }
     for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, !m.small, m.text === 'Hold' || m.text === 'Next' ? '' : m.text)
-    for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || k.what && '#7ad0ff' || (k.big ? '#ffb84d' : '#b8e06a'))
+    for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || k.gun && '#7ad0ff' || (k.big ? '#ffb84d' : '#b8e06a'))
     // Where one has to go, when one has to go.
     const to = f.stage && (f.stage.peril(p) || f.stage.leaves(p)) && f.stage.newest().at
     if (to) dot({ x: to[0], y: to[1], z: to[2] }, '#ffe14a', true)
@@ -117,7 +117,7 @@ export class Hud {
     put('gap', Math.round(clamp(spread, 3, 90)), v => this.at.cross.style.setProperty('--g', v + 'px'))
     put('cross', a > .5 || w.scope || p.running ? '0' : '1', v => { this.at.cross.style.opacity = v })
     put('foe', !!input.onTarget, v => this.at.cross.classList.toggle('foe', v))
-    put('who', input.onTarget ? input.onTarget.name + (ZEDS[input.onTarget.zed]?.tell ? ` · ${ZEDS[input.onTarget.zed].tell}` : '') : '', v => { this.at.who.textContent = v })
+    put('who', input.onTarget ? input.onTarget.name : '', v => { this.at.who.textContent = v })
     put('scope', w.scope && a > .93 && p.alive, v => { this.at.scope.hidden = !v })
     put('down', !p.alive, v => this.box.classList.toggle('down', v))
     // From where it hurts.
@@ -131,9 +131,9 @@ export class Hud {
     const p = this.me, left = f.limit ? Math.max(0, Math.ceil(f.limit - f.time)) : 0, clock = `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`
     let key, make
     if (f.rules.horde) {
-      const boss = f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), left = f.rests > 0 ? `next in ${Math.ceil(f.rests)}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : 0
-      key = `${f.round}|${left}|${hp}|${p.frags}`
-      make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`)]
+      const boss = f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), lost = f.stage.leaves(p), out = f.stage.peril(p), left = f.rests > 0 ? `0:${String(Math.ceil(f.rests)).padStart(2, '0')}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : 0
+      key = `${f.round}|${left}|${hp}|${p.frags}|${lost}|${out}`
+      make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`), ...lost || out ? [el('b', 'lost', out ? '!' : `0:${String(lost).padStart(2, '0')}`)] : []]
     } else if (f.phase || f.mode === 'one') { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
     else if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
     else {
@@ -155,13 +155,16 @@ export class Hud {
     if (!h) { h = { id: q.id, e: el('i') }; this.at.harm.append(h.e); this.harms.push(h) }
     h.x = q.x; h.z = q.z; h.t = 0
   }
-  call(text, small) {
+  call(text) {
+    if (!text) return
     const c = this.at.call
     c.className = 'call'
-    c.replaceChildren(text, ...small ? [el('small', '', small)] : [])
+    c.textContent = text
     void c.offsetWidth
     c.className = 'call on'
   }
+  // How far along something is: a bar.
+  does(v) { this.put('does', v < 0 ? -1 : Math.round(v * 50), v => { this.at.does.hidden = v < 0; this.at.does.firstElementChild.style.scale = `${Math.max(0, v) / 50} 1` }) }
   // Stays until it is not so any more.
   need(text) { this.put('need', text || '', v => { this.at.need.textContent = v; this.at.need.hidden = !v }) }
   news(text, time = 2600) {

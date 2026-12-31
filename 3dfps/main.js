@@ -1,9 +1,8 @@
 import { MOST, ranking } from './sim.js'
 import { open as openMatch } from './modes.js'
-import { intro, briefed, hint, ticks } from './brief.js'
+import { briefed, doing, ticks } from './brief.js'
 import { SITES, sitesFor, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
 import { Brain, NAMES, botKit } from './bot.js'
-import { advice } from './horde.js'
 import { Buddy } from './buddy.js'
 import { called, moans, how, ended as endOf } from './calls.js'
 import { View } from './view.js'
@@ -14,6 +13,7 @@ import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyN
 import { Hud, table } from './hud.js'
 import { Room, LETTERS, tidy, valid } from './net.js'
 import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
+import { near } from './rack.js'
 import { WEAPONS, PRIMARY, SIDE, RACE, ARMS, given } from './weapons.js'
 import { MODES, sided, TEAMS, LEVELS, STEP, clamp, ahead } from './shared.js'
 import { eye } from './physics.js'
@@ -28,7 +28,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 const FIRST = {
   mode: 'tdm', site: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
-  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', told: 0, toldPad: 0, plays: '', full: true,
+  gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
   split: 1, wide: false, others: [2, 3, 4].map(n => ({ name: `Player ${n}`, kit: ['mako', 'stub'], look: Math.random() * 8 | 0, side: 'same', sens: 1, invert: false, buttons: 'usual' }))
 }
@@ -148,13 +148,12 @@ function begin(g) {
   view.pace.reset()
   awake()
   play('go')
-  const rules = g.rules
-  for (const s of here()) s.hud.call(rules.name, rules.horde ? `${g.goal} rounds. Stay together, and move when a part is lost` : intro(g, s.me))
-  if (input.touch && set.told < 2) { set.told++; save(); setTimeout(() => hud.news(set.hand === 'left' ? 'Right thumb walks, left thumb looks around. Push far ahead to run.' : 'Left thumb walks, right thumb looks around. Push far ahead to run.', 5200), 2200); setTimeout(() => hud.news('Hold the red button to shoot, and move the same thumb to aim.', 5200), 7800) }
 }
 // B on a gamepad is also "back" in the browser of an Xbox: not out of a match.
 function guard() { if (xbox && !history.state?.rig) history.pushState({ rig: 1 }, '') }
 addEventListener('popstate', () => { if (xbox && game) guard() })
+// The button that takes the gun at one's feet: the one that loads.
+function lies(g, s) { return s.me.alive && near(g, s.me) && (s.input.pad.used ? buttonName(s.input.map.load[0], s.input.pad.id) : input.touch ? '⟳' : keyName(keyMap(set.keys).load[0])) }
 // What is missing before someone can play.
 function needs(s) {
   const p = s.input.pad
@@ -369,7 +368,7 @@ function happen(e) {
       else if (e.by === me.id) {
         play(e.multi > 1 || ROWS[e.row] ? 'multi' : 'kill')
         if (set.shakes && input.touch) navigator.vibrate?.([20, 40, 30])
-        s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : `${p?.name} down`), e.up ? `Next: ${WEAPONS[RACE[e.up]].name}` : e.multi > 1 || ROWS[e.row] ? `${p?.name}${e.head ? ', in the head' : ''}` : e.w === 'knife' ? 'Knife' : e.w === 'nade' ? 'Grenade' : '')
+        s.hud.call(ROWS[e.row] || CALLS[Math.min(4, e.multi)] || (e.head ? 'Headshot' : ''))
       }
     })
   } else if (e.e === 'spawn') all((s, me) => {
@@ -377,10 +376,9 @@ function happen(e) {
     const i = s.input
     i.yaw = e.yaw; i.pitch = 0; me.pitch = 0; i.aims = i.lows = false; i.show(); s.hud.at.dead.hidden = true; play('swap')
   })
-  else if (e.e === 'took') all((s, me) => { if (me === p) { play('take'); s.hud.news(e.big ? 'Supply crate: 150 health, all bullets' : 'Bullets, a grenade and health', 1200) } })
+  else if (e.e === 'took') all((s, me) => { if (me === p) play('take') })
   else if (['load', 'loaded', 'dry', 'swap'].includes(e.e)) play(e.e, own ? 1 : .7, own ? null : p)
-  else if (e.e === 'join') { if (e.info && !e.info.bot && !own) hud.news(`${p?.name} joined`) }
-  else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) { all((s, me) => s.hud.news(e.t === me.team ? 'Your team holds the middle' : `${TEAMS[e.t].name} holds the middle`, 1400)); play('tap') } }
+  else if (e.e === 'hold') { if (e.t === 1 || e.t === 2) play('tap') }
   else if (e.e === 'over') finish()
 }
 
@@ -455,10 +453,9 @@ function frame(now) {
   }
   const l = here()
   view.frame(g, l.length ? l.map(s => s.input) : [input], g && !guest() || runs ? lag / STEP : 1, dt)
-  if (g && !paused && set.toldPad < 1 && input.pad.used && !input.touch) { set.toldPad++; save(); const m = input.map, n = k => buttonName(m[k][0], input.pad.id); hud.news(`${n('aim')} sights, ${n('fire')} shoots, push ${n('run')} in to run, ${n('low')} crouches or slides, ${n('nade')} grenade, ${n('stab')} knife`, 7000) }
   if (g) {
     listen(view.cams.map((c, i) => ({ x: c.camera.position.x, y: c.camera.position.y, z: c.camera.position.z, yaw: l[i]?.input.yaw || 0 })))
-    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s) || (g.rules.horde ? advice(g, s.me) : hint(g, s.me))) })
+    if (!paused) l.forEach((s, i) => { s.hud.fov = view.cams[i].camera.fov * Math.PI / 180; s.hud.frame(g, s.input, dt); s.hud.need(g.over ? '' : needs(s) || lies(g, s)); s.hud.does(doing(g, s.me)) })
   }
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
   if (set.speed) speed(ms, performance.now() - began)
@@ -497,7 +494,7 @@ function host() {
   room = new Room(null, {
     ready: () => invite(), state: t => invite(t), ended: t => { room = null; note(t); lobby(); invite() }, join() { },
     leave(l) {
-      if (l.soldiers && game) { const n = l.soldiers.map(p => p.name).join(', '); for (const p of l.soldiers) game.remove(p); fill(game); hud.news(`${n} left`) }
+      if (l.soldiers && game) { for (const p of l.soldiers) game.remove(p); fill(game) }
       lobby()
     },
     message(l, m) {

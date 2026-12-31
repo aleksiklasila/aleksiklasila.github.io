@@ -8,7 +8,7 @@ import { cover, furnish } from './props.js'
 const OPEN = [0, 5, 9, 13, 17], Y = [-3 * H, -2 * H, -H, 0, H], Z = 6.2
 export const SHIPS = {
   ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: ['engine', 'cars', 'cabins'], deck: 'planks', boss: ['Old Pincer', 'The Bilge King'] },
-  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'] },
+  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'], find: ['urchin', o => o.from === 9, 'among the cargo'] },
   liner: { name: 'Old liner', hull: '#2c343a', ink: '#a03a2c', decks: ['engine', 'cabins', 'saloon'], deck: 'planks', boss: ['The Bilge King', 'The Ballroom King'] }
 }
 const INSIDE = {

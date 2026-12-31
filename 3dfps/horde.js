@@ -4,9 +4,10 @@
 import { roll } from './giants.js'
 import { Game } from './sim.js'
 import { settle } from './maps.js'
-import { Stage, move, has } from './stage.js'
+import { Stage, GRACE, move, has } from './stage.js'
 import { ZEDS, summon, giant } from './zeds.js'
 import { WEAPONS, NADE } from './weapons.js'
+import { corner, lay, leave } from './rack.js'
 import { STEP } from './shared.js'
 
 // REST: between two rounds.
@@ -79,7 +80,7 @@ export class Horde extends Game {
     if (stage.peril(p) || stage.leaves(p)) return at(r.at)
     const g = p.guns[0], w = WEAPONS[g.key], dry = (g.mag + g.spare) / (w.mag + w.spare)
     let best = null, near = dry < .4 || p.hp < 50 ? 30 : 9
-    for (const k of this.packs) { const d = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (d < near && !stage.peril(k)) { near = d; best = k } }
+    for (const k of this.packs) if (!k.gun) { const d = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (d < near && !stage.peril(k)) { near = d; best = k } }
     if (best) return best
     const lead = this.soldiers.find(q => q.alive && !q.zed && !q.bot) || this.soldiers.find(q => q.alive && !q.zed)
     if (lead !== p && Math.hypot(lead.x - p.x, lead.y - p.y, lead.z - p.z) > 9) return lead
@@ -176,6 +177,16 @@ export class Horde extends Game {
     this.enter(p, at)
   }
 
+  // The gun of this layout, once its part is open. What lies in a part that is
+  // lost is lost with it.
+  racks() {
+    const { find } = this.map, part = this.stage.newest()
+    for (const k of this.packs) if (k.gun && this.stage.leaves(k)) k.until = this.time + GRACE
+    if (!find || this.arms !== 'all' || this.laid || !find[1](part)) return
+    const at = corner(this.map, part), w = WEAPONS[find[0]]
+    this.laid = true
+    if (at) lay(this, { x: at[0], y: at[1], z: at[2], gun: w.key, mag: w.mag, spare: w.spare, rack: 1 })
+  }
   clear() {
     if (this.round >= this.goal) { this.score = [0, this.round, 0]; this.finish(); return }
     this.score = [0, this.round, 0]
@@ -183,6 +194,7 @@ export class Horde extends Game {
     this.rests = REST
     this.stage.go(this.round)
     this.lock()
+    this.racks()
     // Whoever fell is back, and everyone has all bullets again.
     for (const p of this.people) {
       if (!p.alive) { if (!p.away) p.back = Math.min(p.back, 1); continue }
@@ -211,7 +223,7 @@ export class Horde extends Game {
       this.drops(p, by)
       const small = ZEDS[p.zed].litter
       if (small) this.litter = [...this.litter || [], ...Array(p.burst ? 2 : 4).fill([small, p.x, p.y, p.z])]
-    } else { p.deaths++; p.back = Infinity }
+    } else { p.deaths++; p.back = Infinity; const y = this.world.under(p.x, p.y, p.z, .4); if (y > this.map.drowned + 1) leave(this, p, y) }
     this.say({ e: 'kill', p: p.id, by: by.id, w, head, row: by.row, multi: by.multi, list: this.tally(), score: this.score.slice(), up: 0 })
     if (p.zed || this.people.some(q => q.alive || q.away)) return
     this.score = [0, this.round - 1, 1]
@@ -223,10 +235,7 @@ export class Horde extends Game {
     // Whoever has little left finds a little more.
     const l = this.soldiers.filter(q => q.alive && !q.zed), dry = l.reduce((m, q) => { const g = q.guns[0], w = WEAPONS[g?.key]; return w ? Math.min(m, (g.mag + g.spare) / (w.mag + w.spare)) : m }, 1), hurt = l.some(q => q.hp < 45)
     const few = .075 + (dry < .35 ? .09 : 0), all = big ? .3 : .014 + (dry < .15 ? .03 : 0), heal = .05 + (hurt ? .05 : 0), v = this.dice()
-    // The first heavy one of every few rounds surely has a gun, unless only some are allowed.
-    const gun = big && !ZEDS[p.zed].boss && this.arms === 'all' && (this.gunAt !== (this.round / 4 | 0) || this.dice() < FIND)
-    if (gun) this.gunAt = this.round / 4 | 0
-    const what = gun ? FINDS[this.dice() * FINDS.length | 0] : ZEDS[p.zed].boss ? 'all' : v < all ? 'all' : v < all + few ? 'few' : v < all + few + heal ? 'heal' : ''
+    const what = ZEDS[p.zed].boss ? 'all' : v < all ? 'all' : v < all + few ? 'few' : v < all + few + heal ? 'heal' : ''
     if (!what) return
     const k = { id: ++this.packId, x: p.x, y, z: p.z, what, from: this.time + .3, until: this.time + 28 }
     this.packs.push(k)
@@ -246,22 +255,9 @@ export class Horde extends Game {
 // What a pack does for the hands of someone. Guests do it for themselves.
 export function gives(p, what) {
   if (what === 'heal') return
-  if (WEAPONS[what]) { found(p, what); return }
   for (const [i, g] of p.guns.entries()) { const w = WEAPONS[g.key]; if (!w.melee && (what === 'all' || i === (w.melee ? 0 : p.held) || WEAPONS[p.guns[p.held]?.key]?.melee && !i)) g.spare = what === 'all' ? w.spare : Math.min(w.spare, g.spare + w.mag * 2) }
   if (what === 'all') p.nades = NADE.count
 }
-
-// A gun off the ground is one more, behind the knife, until it is empty.
-function found(p, key) {
-  const w = WEAPONS[key], old = p.guns.findIndex(g => g.key === key)
-  if (old >= 0) { p.guns[old].spare = w.spare; return }
-  p.guns = [...p.guns.filter(g => !g.found), { key, mag: w.mag, spare: Math.round(w.spare * .75), found: true }]
-  if (p.held >= p.guns.length || p.held !== p.guns.length - 1) p.last = p.held = Math.min(p.held, 1)
-  p.held = p.guns.length - 1
-  p.load = p.wait = p.aim = 0; p.up = w.draw
-}
-// The heavy ones carry them: which ones, and how often.
-const FINDS = ['barb', 'urchin', 'salamander'], FIND = .4
 
 // ---- what a guest needs of it, on top of its own soldiers
 export const horde = {
@@ -273,17 +269,4 @@ export const horde = {
   },
   happened(f, e) { if (e.e === 'lift') for (const p of f.mine) if (e.ids.includes(p.id)) move(p, e.d) },
   step(f) { f.stage?.set() }
-}
-// What someone who plays has to know now: one line, or nothing.
-export function advice(f, p) {
-  const s = f.stage
-  if (!s || f.over) return ''
-  if (!p.alive) return ''
-  const w = s.peril(p)
-  if (w === 'water') return 'Under water: get up!'
-  if (w === 'out') return f.map.warn || 'You cannot stay here: get back!'
-  const l = s.leaves(p)
-  if (l) return `This part is lost in ${l}`
-  if (s.lift(p) >= 0) return 'The lift goes: stay in'
-  return ''
 }

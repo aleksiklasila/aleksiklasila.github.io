@@ -6,10 +6,11 @@ import { HANG } from './wild.js'
 import { WEB, webs } from './giants.js'
 import { World, walk, fly, eye, tall } from './physics.js'
 import { WEAPONS, NADE, RACE, ARMS, given, damage } from './weapons.js'
+import { near, grab } from './rack.js'
 import { MODES, STEP, MOST, RAD, clamp, ahead, dice } from './shared.js'
 import { prepare } from './maps.js'
 
-const RESPAWN = 3, SAFE = 1.6, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
+const RESPAWN = 3, SAFE = 2, CALM = 15, HEAL_AFTER = 5, HEAL = 14, KEPT = 48
 const BACK = 60
 // Falls hurt from this speed on, which is a little more than one storey.
 const HARD = 13.6, CRATE = 28
@@ -103,9 +104,7 @@ export class Field {
     p.kx *= calm; p.ky *= calm
 
     if (want.swap !== undefined) this.swap(p, want.swap)
-    // A found gun that is empty is left behind.
-    const old = p.guns[p.held]
-    if (old?.found && !old.mag && !old.spare && p.wait <= 0) { p.guns = p.guns.filter(q => q !== old); p.held = 0; p.last = 1; p.load = p.aim = 0; p.up = this.gun(p).draw }
+    if (want.load && !p.bot) { const k = near(this, p); if (k) { this.grab(p, k); return } }
     w = this.gun(p)
     const g = p.guns[p.held]
     const sights = want.aim && !w.melee && p.load <= 0 && p.up <= 0 && !p.running && !p.climbs
@@ -301,21 +300,31 @@ export class Game extends Field {
 
   // The place that is the farthest from trouble.
   start(p) {
-    const list = this.map.starts[this.rules.teams && !this.rules.single ? p.team : 0], foes = this.soldiers.filter(q => q.alive && this.foes(p, q))
-    let best = list[0], top = -Infinity
-    for (const s of list) {
-      let v = this.dice() * 14
-      for (const q of this.soldiers) if (q.alive && q !== p && Math.hypot(q.x - s[0], q.z - s[2]) < 1.2) v -= 200
-      let near = 60
-      for (const q of foes) {
-        const d = Math.hypot(q.x - s[0], (q.y - s[1]) * 2, q.z - s[2])
-        near = Math.min(near, d)
-        if (d < 50 && this.world.sees(q.x, q.y + 1.6, q.z, s[0], s[1] + 1.4, s[2])) v -= 45
+    const team = this.rules.teams && !this.rules.single ? p.team : 0, foes = this.soldiers.filter(q => q.alive && this.foes(p, q))
+    let best, top = -Infinity, calm = false
+    const look = (list, less) => {
+      for (const s of list) {
+        let v = this.dice() * 14 - less, near = 60, seen = false
+        for (const q of this.soldiers) if (q.alive && q !== p && Math.hypot(q.x - s[0], q.z - s[2]) < 1.2) v -= 200
+        for (const q of foes) {
+          const d = Math.hypot(q.x - s[0], (q.y - s[1]) * 2, q.z - s[2])
+          near = Math.min(near, d)
+          if (d < 50 && this.world.sees(q.x, q.y + 1.6, q.z, s[0], s[1] + 1.4, s[2])) { v -= 45; seen = true }
+        }
+        v += near
+        if (v > top) { top = v; best = s; calm = !seen && near > CALM }
       }
-      v += near
-      if (v > top) { top = v; best = s }
     }
+    look(this.map.starts[team], 0)
+    // With foes in the own base, elsewhere on the own side.
+    if (team && !calm) look(this.sides()[team], 8)
     return best
+  }
+  // The places of everybody, by whose base is clearly nearer.
+  sides() {
+    if (this.sides_) return this.sides_
+    const mid = [1, 2].map(t => { const l = this.map.starts[t]; return [0, 2].map(i => l.reduce((n, s) => n + s[i], 0) / l.length) }), off = (s, m) => Math.hypot(s[0] - m[0], s[2] - m[1])
+    return this.sides_ = [[], [0, 1], [1, 0]].map(o => o.length ? this.map.starts[0].filter(s => off(s, mid[o[0]]) < off(s, mid[o[1]]) * .7) : o)
   }
 
   // Where one looks at first: toward the middle, but not at a wall.
@@ -349,7 +358,7 @@ export class Game extends Field {
     }
     this.nades = this.nades.filter(n => n.left > 0 && n.y > this.map.sea || (n.left <= 0 && this.boom(n), false))
     for (const k of this.packs) {
-      for (const p of this.soldiers) if (p.alive && !p.zed && !k.away && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
+      for (const p of this.soldiers) if (p.alive && !p.zed && !k.away && !k.gun && Math.hypot(p.x - k.x, p.z - k.z) < 1.1 && Math.abs(p.y - k.y) < 1.4 && this.time > k.from) {
         this.take(p, k)
         this.say({ e: 'took', id: k.id, p: p.id, big: k.big || 0, ...k.what && { what: k.what } })
         if (k.big) { k.from = this.time + CRATE; k.away = true } else k.gone = true
@@ -366,6 +375,7 @@ export class Game extends Field {
   // Whether someone may come in now.
   lets() { return true }
 
+  grab(p, k) { grab(this, p, k) }
   // A pack that a fallen one left: bullets, a grenade, some health.
   take(p, k) {
     p.hp = k.big ? 150 : Math.max(p.hp, Math.min(100, p.hp + 30))

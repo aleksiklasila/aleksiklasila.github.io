@@ -9,6 +9,7 @@ import { Field, sheet, refill, RESPAWN } from './sim.js'
 import { WEAPONS, NADE, PRIMARY, SIDE, RACE, given } from './weapons.js'
 import { MODES, STEP, clamp, turn, ahead } from './shared.js'
 import { fly } from './physics.js'
+import { near, grab, swaps } from './rack.js'
 import { gives } from './horde.js'
 import { GUEST } from './modes.js'
 
@@ -71,11 +72,11 @@ export function heard(g, p, m) {
     if (i >= 0) p.held = i
     return
   }
-  const near = o => three(o) && Math.hypot(o[0] - p.x, o[1] - p.y - 1.5, o[2] - p.z) < 4, at = num(m.k) ? clamp(m.k, g.time - .6, g.time) : g.time
+  const by = o => three(o) && Math.hypot(o[0] - p.x, o[1] - p.y - 1.5, o[2] - p.z) < 4, at = num(m.k) ? clamp(m.k, g.time - .6, g.time) : g.time
   if (m.t === 'l') { if (num(m.v)) g.lands(p, clamp(m.v, 0, 21)); return }
   if (m.t === 'f') {
     const w = WEAPONS[m.w]
-    if (!w || w.melee || !p.guns.some(q => q.key === m.w) || !near(m.o) || !Array.isArray(m.d) || m.d.length !== w.pellets || !m.d.every(three)) return
+    if (!w || w.melee || !p.guns.some(q => q.key === m.w) || !by(m.o) || !Array.isArray(m.d) || m.d.length !== w.pellets || !m.d.every(three)) return
     // Not faster than the gun can, but shots may arrive in a bunch.
     p.credit = Math.min(8, (p.credit ?? 8) + (g.time - (p.creditAt ?? 0)) * w.rpm / 60 * 1.15)
     p.creditAt = g.time
@@ -83,8 +84,14 @@ export function heard(g, p, m) {
     p.credit--
     p.shots++; p.shotAt = g.time
     g.shoot(p, w, m.o, m.d.map(d => { const l = Math.hypot(...d) || 1; return d.map(v => v / l) }), at)
+  } else if (m.t === 'g') {
+    const k = near(g, p), q = p.guns[p.held], w = WEAPONS[q.key]
+    if (!k || k.id !== m.id) return
+    // Only the guest knows what is left in it.
+    if (!w.melee && num(m.a) && num(m.b)) { q.mag = clamp(m.a | 0, 0, w.mag); q.spare = clamp(m.b | 0, 0, w.spare) }
+    grab(g, p, k)
   } else if (m.t === 'n') {
-    if (!near(m.o) || !three(m.v) || Math.hypot(...m.v) > NADE.speed + 12 || p.nades <= 0 || g.rules.bare) return
+    if (!by(m.o) || !three(m.v) || Math.hypot(...m.v) > NADE.speed + 12 || p.nades <= 0 || g.rules.bare) return
     p.nades--
     g.toss(p, m.o, m.v)
   } else if (m.t === 'm') {
@@ -173,9 +180,9 @@ export class Mirror extends Field {
       this.count_(e.list)
       this.score = e.score
       if (e.up && by?.here && by.alive) this.arm(by)
-    } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big, what: e.what })
+    } else if (e.e === 'pack') this.packs.push({ id: e.id, x: e.x, y: e.y, z: e.z, big: e.big, what: e.what, gun: e.gun, mag: e.mag, spare: e.spare, rack: e.rack })
     else if (e.e === 'hold') this.holds = e.t
-    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big, this.arms) }
+    else if (e.e === 'took') { this.packs = this.packs.filter(k => k.id !== e.id); if (p?.here && e.gun) swaps(p, e); else if (p?.here) e.what ? gives(p, e.what) : refill(p, this.mode, e.big, this.arms) }
     else if (e.e === 'nade') { const n = { id: e.id, by: e.p, x: e.o[0], y: e.o[1], z: e.o[2], vx: e.v[0], vy: e.v[1], vz: e.v[2], left: e.left, acid: e.acid, snap: e.snap }; for (let t = 0; t < LATE; t += STEP) fly(this.world, n, STEP); this.nades.push(n) }
     else if (e.e === 'boom') { this.nades = this.nades.filter(n => n.id !== e.id); if (e.acid === 2) webs(this.mine, e) }
     else if (e.e === 'over') { this.over = { team: e.team, p: e.p }; this.score = e.score; this.count_(e.list) }
@@ -238,5 +245,6 @@ export class Mirror extends Field {
   stab(p) { this.tell(p, { t: 'm', life: p.life, k: r3(this.seen) }); this.say({ e: 'stab', p: p.id, hit: 0 }) }
   toss(p, o, v) { this.tell(p, { t: 'n', life: p.life, o: o.map(r3), v: v.map(r3) }) }
   drown() { }
+  grab(p, k) { const q = p.guns[p.held]; if (this.time > (p.asked_ || 0)) { p.asked_ = this.time + .5; this.tell(p, { t: 'g', life: p.life, id: k.id, a: q.mag, b: q.spare }) } }
   lands(p, v) { this.tell(p, { t: 'l', life: p.life, v: r2(v) }) }
 }

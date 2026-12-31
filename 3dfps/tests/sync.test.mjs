@@ -5,6 +5,7 @@ import { Game } from '../sim.js'
 import { STEP } from '../shared.js'
 import { Mirror, welcome, state, told, heard, carry, infoOf, partyOf } from '../sync.js'
 import { arena } from './arena.mjs'
+import { lay } from '../rack.js'
 import { WEAPONS } from '../weapons.js'
 
 const still = { x: 0, z: 0, yaw: 0, pitch: 0 }
@@ -59,6 +60,19 @@ test('a guest hits the host, the host falls, and both know the count', () => {
   assert.equal(m.me.frags, 1)
   assert.equal(m.find(g.me.id).deaths, 1)
   assert.ok(g.over && m.over)
+})
+
+test('a guest takes a gun off the ground, and the host knows what is left in the other', () => {
+  const { g, p, m, pass } = pair()
+  g.place(p, 0, 0, 0, 0); m.place(m.me, 0, 0, 0, 0)
+  const own = m.me.guns[0].key
+  lay(g, { x: .5, y: p.y, z: 0, gun: 'barb', mag: 1, spare: 9 })
+  pass(still, 40)
+  assert.ok(m.packs.some(k => k.gun === 'barb') && m.me.guns[0].key === own)
+  m.me.guns[0].mag = 7
+  pass({ ...still, load: true }, 1); pass(still, 60)
+  for (const o of [m.me, p]) assert.deepEqual([o.guns[0].key, o.guns[0].spare, o.held], ['barb', 9, 0])
+  for (const f of [g, m]) assert.deepEqual(f.packs.map(k => [k.gun, k.mag]), [[own, 7]])
 })
 
 test('what makes no sense is left aside', () => {

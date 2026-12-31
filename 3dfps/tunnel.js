@@ -15,9 +15,9 @@ const LOOKS = {
 }
 export const TUNNELS = {
   mine: { name: 'Metro and old mine', from: 'metro', to: 'mine', boss: ['The Weaver', 'Shaft Mother'] },
-  bunker: { name: 'Metro and bunker', from: 'metro', to: 'bunker', boss: ['The Weaver', 'Mother of Eight'] },
-  sewer: { name: 'Sewers and bunker', from: 'sewer', to: 'bunker', boss: ['Drain Mother', 'The Weaver'] },
-  deep: { name: 'Mine and sewers', from: 'mine', to: 'sewer', boss: ['Shaft Mother', 'The Pale Weaver'] }
+  bunker: { name: 'Metro and bunker', from: 'metro', to: 'bunker', boss: ['The Weaver', 'Mother of Eight'], find: ['urchin', o => o.from === 13, 'in the bunker'] },
+  sewer: { name: 'Sewers and bunker', from: 'sewer', to: 'bunker', boss: ['Drain Mother', 'The Weaver'], find: ['salamander', o => o.from === 8, 'where they burned out the nests'] },
+  deep: { name: 'Mine and sewers', from: 'mine', to: 'sewer', boss: ['Shaft Mother', 'The Pale Weaver'], find: ['salamander', o => o.from === 13, 'where they burned out the nests'] }
 }
 
 export function tunnel(r, q, kind) {

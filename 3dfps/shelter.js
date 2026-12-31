@@ -5,11 +5,12 @@ import { Build } from './build.js'
 import { Keep, between, pick, shuffle, TALL as H } from './keep.js'
 import { furnish, cover, fir } from './props.js'
 
-// floors: what is above and below, and when it opens.
+// floors: what is above and below, and when it opens. find: a gun that somebody
+// left there, see rack.js: which, in what part, and how it is told.
 export const HOUSES = {
-  cottage: { name: 'Farmhouse', make: house, floors: r => r() < .6 ? [[-1, 10], [1, 15]] : [[1, 10], [-1, 15]] },
+  cottage: { name: 'Farmhouse', make: house, floors: r => r() < .6 ? [[-1, 10], [1, 15]] : [[1, 10], [-1, 15]], find: ['barb', o => o.at[1] > 1, 'in the attic, left by a hunter'] },
   cellars: { name: 'House with two cellars', make: house, floors: () => [[-1, 10], [-2, 15]] },
-  manor: { name: 'Old manor', make: house, floors: () => [[1, 10], [2, 15]] },
+  manor: { name: 'Old manor', make: house, floors: () => [[1, 10], [2, 15]], find: ['urchin', o => o.from === 15, 'in the attic'] },
   church: { name: 'Church', make: church }
 }
 const WALLS = [['planks', '#8f7f6a', '#6b5b48'], ['brick', '#a8806a', '#5b4a40'], ['planks', '#7f8a86', '#4f5a58'], ['concrete', '#b3aa98', '#6a5a4a']]

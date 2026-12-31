@@ -54,7 +54,7 @@ export function bridge(r, q, plan) {
   // Where the train stands, and what goes with it.
   const how = pick(r, ['whole', 'whole', 'ends', 'off', ...S.one ? [] : ['twin', 'twin', 'side', 'side']]), twin = how === 'twin', aside = how === 'side', far = between(r, 4.6, 5.1)
   const turn = !aside && r() < .5, tracks = twin ? [-far, far] : aside ? [4.2] : [0]
-  const CLIFF = Math.round(between(r, 32, 38)), LONG = CLIFF + 26, DEEP = -10 - Math.round(r() * 12) / 4, DECK = (twin ? far + 5.4 : 8.6) + between(r, 0, .5), river = between(r, 4.4, 6.5), STOP = CLIFF + 14
+  const CLIFF = Math.round(between(r, 32, 38)), LONG = CLIFF + 26, DEEP = -10 - Math.round(r() * 12) / 4, DECK = (twin ? far + 5.4 : 8.6) + between(r, 0, .5), river = Math.floor(between(r, 4.4, 6.5)) + .5, STOP = CLIFF + 14
   // A train is of two colors, the walls of all houses of the same two.
   b.walls = paint
   const colors = [pick(q, COLORS), pick(q, COLORS)], flip = f => { const seed = r() * 1e9 | 0; b.r = dice(seed); f(1); b.r = dice(seed); b.turned(-1, turn ? -1 : 1, () => f(-1)); b.r = r }

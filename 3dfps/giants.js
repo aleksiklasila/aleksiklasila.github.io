@@ -3,7 +3,6 @@
 // from the tail, out of the web.
 import { STEP } from './shared.js'
 
-export const TELL = { boss: 'jump over its wave', rex: 'jump over its wave, mind the tail', queen: 'look up, and keep out of the webs', king: 'aim for the eyes, jump over its wave' }
 const WAVE = { speed: 10.5, far: 9, dmg: 40 }
 export const WEB = { radius: 3, time: 2.2, slow: .4 }
 

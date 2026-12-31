@@ -16,15 +16,15 @@ export function places(map) {
   const at = s => ((s[0] - a[0]) * dx + (s[2] - a[2]) * dz) / l, off = s => ((s[2] - a[2]) * dx - (s[0] - a[0]) * dz) / L
   const room = ([x, y, z]) => { let n = 0; for (let i = 0; i < 8; i++) { const u = x + Math.sin(i * .785) * 2.6, v = z + Math.cos(i * .785) * 2.6; if (Math.abs(map.world.under(u, y + .4, v, .1) - y) < .25) n++ } return n }
   const way = (s, t) => Math.min(...map.starts[t].map(p => flat(p, s[0], s[2])))
-  const pool = map.spots.map(s => ({ s, t: at(s), o: off(s), n: room(s), d: [0, way(s, 1), way(s, 2)] })), used = []
-  // fair: how much further it is for one team than for the other.
-  const best = (want, side, fair) => {
-    const far = pool.filter(p => used.every(u => flat(p.s, u.s[0], u.s[2]) > L * .17)), v = p => Math.abs(p.t - want) * 70 - Math.min(8, side * p.o) * .5 - p.n * 3.5 + Math.abs(p.s[1]) * .8 + Math.max(0, Math.abs(fair(p)) - 6) * 3, o = (far.length ? far : pool).reduce((p, q) => v(p) <= v(q) ? p : q)
-    used.push(o)
-    return o
-  }
-  // The outer two on opposite sides: which, that comes with the map.
-  const k = map.seed & 1 ? 1 : -1, a1 = best(.27, k, () => 0), b1 = best(.5, 0, p => p.d[1] - p.d[2]), c1 = best(.73, -k, p => p.d[2] - a1.d[1]), l3 = [a1, b1, c1]
+  const pool = map.spots.map(s => ({ s, t: at(s), o: off(s), n: room(s), d: [0, way(s, 1), way(s, 2)] }))
+  // The outer two on opposite sides: which, that comes with the map. They are
+  // chosen as a pair, as far for the one team as for the other.
+  const k = map.seed & 1 ? 1 : -1, apart = (p, q) => Math.max(0, L * .17 - flat(p.s, q.s[0], q.s[2])) * 9, uneven = v => Math.max(0, Math.abs(v) - 4) * 3
+  const cost = (p, want, side) => Math.abs(p.t - want) * 70 - Math.min(8, side * p.o) * .5 - p.n * 3.5 + Math.abs(p.s[1]) * .8
+  const near = pool.map(p => [p, cost(p, .27, k)]), far = pool.map(p => [p, cost(p, .73, -k)]), least = (l, f) => l.reduce((m, p) => { const v = f(p); return v < m[0] ? [v, p] : m }, [Infinity])[1]
+  let a1, c1, low = Infinity
+  for (const [p, u] of near) for (const [q, w] of far) { const v = p === q ? Infinity : u + w + apart(p, q) + uneven(p.d[1] - q.d[2]); if (v < low) { low = v; a1 = p; c1 = q } }
+  const b1 = least(pool.filter(p => p !== a1 && p !== c1), p => cost(p, .5, 0) + apart(p, a1) + apart(p, c1) + uneven(p.d[1] - p.d[2])), l3 = [a1, b1, c1]
   return map.places_ = l3.map(({ s: [x, y, z] }, i) => ({ name: 'ABC'[i], x, y, z }))
 }
 const lay = map => places(map).map(p => ({ ...p, team: 0, by: 0, k: 0 }))

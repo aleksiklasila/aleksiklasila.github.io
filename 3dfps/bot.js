@@ -97,7 +97,7 @@ export class Brain {
     if (!to && this.spot && this.spot.old < 9) to = this.spot
     if (!g.post && (!to && p.hp < 55 || g.dice() < .3)) {
       let d = 22
-      for (const k of g.packs) { const v = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (v < d) { d = v; to = k } }
+      for (const k of g.packs) if (!k.gun) { const v = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (v < d) { d = v; to = k } }
     }
     const w = g.gun(p)
     if (!to && w.scope && g.dice() < .75) to = pick(g, g.map.nests, p)
@@ -122,6 +122,8 @@ export class Brain {
     const bad = this.bad?.till > this.tick ? this.bad : null, round = u => bad && Math.abs(nav.x[u] - bad.x) < .8 && Math.abs(nav.z[u] - bad.z) < .8 && Math.abs(nav.y[u] - bad.y) < 1 ? 25 : 0
     this.way = a === b ? [] : nav.path(a, b, far ? u => Math.min(1.6, Math.abs(nav.z[u] - z) * .06) + (Math.abs(nav.y[u] - y) > 1.6 ? .95 : 0) + round(u) : bad ? round : undefined)
     this.k = 0
+    // On something that leads nowhere: first off it, to where the ways are.
+    if (!this.way) { const c = nav.closest(p.x, p.y, p.z, 4.5, true); if (c >= 0 && c !== a) this.way = nav.path(c, b) }
     if (!this.way) { this.way = null; this.spot = null; return }
     this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : (w.scope || hill) && !this.spot ? 4 + g.dice() * 6 : 0
   }

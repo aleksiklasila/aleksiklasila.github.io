@@ -591,13 +591,17 @@ export class View {
         b.position.y = c.position.y = .1
         m.add(a, b, c)
         if (k.big) { m.scale.setScalar(1.75); a.material = this.bigLook }
-        const gun = WEAPONS[k.what]
-        // A gun lies there as it is, larger, on a ring that shines.
-        if (gun) { m.clear(); const o = gunMesh(k.what, this.ink.hands()); o.scale.setScalar(1.7); o.position.z = .3; m.add(o, new Mesh(new CylinderGeometry(.52, .52, .05, 26, 1, true).translate(0, -.3, 0), this.ring ??= new MeshBasicMaterial({ color: '#7ad0ff', toneMapped: false, side: 2 }))) }
+        // A gun lies on its side, the one of the map in an open case.
+        if (k.gun) {
+          m.clear()
+          const o = gunMesh(k.gun, this.ink.hands()); o.scale.setScalar(1.5); o.rotation.z = Math.PI / 2; o.position.set(0, k.rack ? .24 : .07, .25); m.add(o)
+          if (k.rack) { this.caseLook ??= ['#5d6b4a', '#8f959a'].map(color => new MeshLambertMaterial({ color })); const put = (w, h, d, x, y, z, i, r = 0) => { const q = new Mesh(new BoxGeometry(w, h, d), this.caseLook[i]); q.position.set(x, y, z); q.rotation.z = r; m.add(q) }; put(.72, .16, 1.5, 0, .08, 0, 0); put(.62, .02, 1.4, 0, .165, 0, 1); put(.72, .07, 1.5, .5, .42, 0, 0, 1.25); for (const z of [-.45, .45]) put(.06, .1, .1, -.37, .1, z, 1) }
+        }
         else if (k.what) { a.material = (this.packInks ??= Object.fromEntries(Object.entries(PACK).map(([w, [c, e]]) => [w, new MeshLambertMaterial({ color: c, emissive: e, emissiveIntensity: .45 })])))[k.what]; if (k.what === 'all') m.scale.setScalar(1.3) }
         this.packs.set(k.id, m)
         this.scene.add(m)
       }
+      if (k.gun) { m.position.set(k.x, k.y, k.z); m.rotation.y = k.id * 2.1; continue }
       m.position.set(k.x, k.y + .35 + Math.sin(this.time * 2.6 + k.id) * .07, k.z)
       m.rotation.y = this.time * 1.4
     }

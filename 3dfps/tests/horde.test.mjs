@@ -2,13 +2,13 @@
 import { GREAT, webs } from '../giants.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Horde, advice, gives } from '../horde.js'
+import { Horde, gives } from '../horde.js'
 import { Buddy } from '../buddy.js'
 import { ZEDS, ballsOf, giant, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
 import { Mirror, welcome, state, told } from '../sync.js'
 import { WEAPONS } from '../weapons.js'
-import { prepare, seeds, sitesFor } from '../maps.js'
+import { prepare, seeds, sitesFor, planOf } from '../maps.js'
 import { STEP } from '../shared.js'
 
 const STILL = { x: 0, z: 0, yaw: 0, pitch: 0 }
@@ -164,7 +164,7 @@ test('a part that is lost can be left for a while, then it hurts to be there', (
   g.rests = 99
   g.round = 3; g.clear(); g.rests = 99
   Object.assign(p, { x, y, z })
-  assert.match(advice(g, p), /lost in \d+/)
+  assert.ok(g.stage.leaves(p) > 0)
   run(g, 4)
   assert.equal(p.hp, 100)
   p.safe = 0
@@ -205,15 +205,23 @@ test('packs give what they say', () => {
   assert.equal(p.guns[1].spare, WEAPONS[p.guns[1].key].spare)
 })
 
-test('a found gun is one more, and is left behind when it is empty', () => {
-  const g = game('cube'), p = g.people[0], own = p.guns.map(q => q.key)
-  gives(p, 'urchin')
-  assert.deepEqual([p.guns.length, p.guns[3].key, p.held], [4, 'urchin', 3])
-  gives(p, 'barb')
-  assert.deepEqual([p.guns.length, p.guns[3].key, p.held], [4, 'barb', 3], 'only one of them')
-  p.guns[3].mag = p.guns[3].spare = p.wait = 0
-  g.act(p, STILL)
-  assert.deepEqual([p.guns.map(q => q.key), p.held], [own, 0])
+test('the gun of a layout lies where its part opens, and is taken instead of the one in the hands', () => {
+  for (const [site, kind] of [['house', 'manor'], ['house', 'cottage'], ['tunnel', 'sewer'], ['ferry', 'freighter'], ['house', 'church']]) for (const s of seeds(site).filter(s => planOf(site, s) === kind).slice(0, 3)) {
+    const map = prepare(site, s), g = new Horde({ map, mode: 'horde', goal: 20, level: 1 }), p = g.add({ name: 'P', kit: ['mako', 'stub'], team: 1 }), q = g.add({ name: 'Q', kit: ['wasp', 'stub'], team: 1 })
+    p.back = q.back = 0; run(g, .1)
+    for (let n = 2; n <= 20; n++) { g.round = n; g.stage.go(n); g.lock(); g.racks(); if (g.laid) break; assert.ok(!map.find || n < 15, 'laid at all') }
+    if (kind === 'church') { assert.ok(!g.laid); continue }
+    const k = g.packs.find(k => k.rack), part = g.stage.newest()
+    assert.ok(map.find[1](part) && !g.stage.peril(k), 'in its part')
+    assert.ok(map.nav.path(map.nav.closest(...part.at, 3, true), map.nav.closest(k.x, k.y, k.z, 1, true)), `${site} ${s}: a way to it`)
+    Object.assign(p, { x: k.x + .5, y: k.y, z: k.z, held: 2, alive: true })
+    g.act(p, STILL); assert.equal(p.guns[0].key, 'mako', 'not by walking over it')
+    g.act(p, { ...STILL, load: true })
+    assert.deepEqual([p.guns.map(o => o.key), p.held], [[map.find[0], 'stub', 'knife'], 0])
+    assert.deepEqual(g.packs.filter(k => k.gun).map(k => k.gun), ['mako'])
+    g.fall(p, q, 'nade', false)
+    assert.ok(g.packs.some(k => k.gun === map.find[0]), 'stays where one falls')
+  }
 })
 
 test('a guest has the same round, the same gates and the same dead', () => {
