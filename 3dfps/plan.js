@@ -63,6 +63,12 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
           }
           b.take(0, z - .6, end + len, z + .6, y, y + 2.4, 'way')
           for (let x = 2; x < end; x += tunnel ? 6 : 9) if (!rooms.some(a => x > a.x1 - .5 && x < a.x2 + .5)) b.lamp(x, ceil, z + (tunnel ? 0 : .9), tunnel ? 1 : .8)
+          // A narrow one has boxes at its edges, now on one side and now on the other.
+          if (w < 2) for (let x = 5, k = z > 0 ? 1 : -1; x < end - 2; x += 6.5, k = -k) {
+            if (rooms.some(a => x > a.x1 - 1.6 && x < a.x2 + 1.6) || hx !== null && Math.abs(x - hx) < 1.8 || this.pier && Math.abs(x - this.pier) < 1.9) continue
+            const v = z + k * (w - .5), tall = b.q() < .5
+            b.box(x - .55, y, v - .38, x + .55, y + (tall ? 1.7 : 1.15), v + .38, tall ? 'plate' : 'crate', tall ? '#7d8f98' : '#a88255'); b.take(x - .55, v - .38, x + .55, v + .38, y, y + 1.8)
+          }
           if (w > 1.5) cover(b, 1.5, z - w + .1, end - 1, z + w - .1, { y, l: T.below, per: o.low.per || 26, gap: 1.05, most: o.low.most || 5 })
           if (!tunnel) for (let x = 5; x < end; x += 8) for (const v of [z - w, z + w]) b.beam(x, y, v, x, -.5, v, .12, DARK)
           b.spot(end * .3, y, z); b.spot(end * .75, y, z)
