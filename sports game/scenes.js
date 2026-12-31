@@ -1,12 +1,12 @@
 // The places of the sports that need another look than the stadium from the side.
-import { SIGHTS, SIGHT, DRIFT, BED, hill, ramp, steep } from './more.js'
+import { SIGHTS, SIGHT, hill, ramp, steep } from './more.js'
 import { man, mix, POSE, INK } from './man.js'
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, TAU = Math.PI * 2, GOLD = '#ffd23f'
 
 const disc = (c, x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, Math.max(0, r), 0, 7); c.fill() }
 const line = (c, pts, w, col, edge = 0) => { c.lineCap = c.lineJoin = 'round'; for (const [ww, cc] of edge ? [[w + edge, INK], [w, col]] : [[w, col]]) { c.lineWidth = ww; c.strokeStyle = cc; c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke() } }
 // Hills and trees far away.
-function land(v, shift, colors, base = .56, snow = false) {
+export function land(v, shift, colors, base = .56, snow = false) {
   const { c, w, h } = v
   colors.forEach((col, k) => {
     c.fillStyle = col; c.beginPath(); c.moveTo(0, h)
@@ -60,34 +60,6 @@ function skeet(v, a, turn, cam, who) {
   c.fillStyle = INK; c.beginPath(); c.ellipse(bx, by + s * .1, s * .62, s * .82, 0, 0, 7); c.fill(); c.fillStyle = who.look.shirt; c.beginPath(); c.ellipse(bx, by + s * .1, s * .57, s * .77, 0, 0, 7); c.fill()
   c.fillStyle = '#ffffffc0'; c.fillRect(bx - s * .17, by - s * .42, s * .34, s * .26); v.text(who.i + 1, bx, by - s * .2, s * .24, INK, 'center', 0)
   disc(c, bx, by - s * .86, s * .3, INK); disc(c, bx, by - s * .86, s * .26, who.look.hair); disc(c, bx - s * .27, by - s * .84, s * .08, '#e2574c'); disc(c, bx + s * .27, by - s * .84, s * .08, '#e2574c')
-}
-
-const RINGS = ['#f4f4f0', '#f4f4f0', '#22262e', '#22262e', '#3f9fdc', '#3f9fdc', '#e2473d', '#e2473d', '#ffd23f', '#ffd23f']
-function archery(v, a, turn, cam, who) {
-  const { c, w, h, u } = v, R = Math.min(h * .29, w * .2), k = R / 10, cx = w * .56, cy = h * .46, s = v.s = h * .3
-  air(v, '#57a7e4', '#dff2fb'); land(v, 0, ['#a7c6d4', '#7fae92', '#5a9460'], .52)
-  c.fillStyle = '#66b04c'; c.fillRect(0, h * .56, w, h)
-  c.fillStyle = '#5ba443'; for (let i = 0; i < 6; i++) { c.beginPath(); c.moveTo(cx - w * .02 * i, h * .56); c.lineTo(cx - w * .16 * i - w * .1, h); c.lineTo(cx - w * .16 * i, h); c.lineTo(cx - w * .02 * i + w * .01, h * .56); c.fill() }
-  for (const d of [-1, 1]) line(c, [[cx + d * R * .3, cy + R * .4], [cx + d * R * .95, cy + R * 1.65]], 9 * u, '#a5783f', 4 * u)
-  disc(c, cx, cy, R * 1.12, INK); disc(c, cx, cy, R * 1.08, '#d9b26a')
-  RINGS.forEach((col, i) => { disc(c, cx, cy, R * (1 - i / 10), col); c.lineWidth = 1; c.strokeStyle = i === 3 || i === 2 ? '#fff6' : '#0005'; c.stroke() })
-  const arrow = (x, y, z = 1) => { const px = cx + x * k, py = cy - y * k; line(c, [[px, py], [px - 26 * u * z, py + 15 * u * z]], 3.5 * u * z, '#e9d9a6', 2 * u); line(c, [[px - 19 * u * z, py + 11 * u * z], [px - 27 * u * z, py + 15.5 * u * z]], 7 * u * z, who.color) }
-  for (const q of a.shots) if (q.p) arrow(q.x, q.y)
-  if (a.phase === 'fly' && !a.stuck) { const t = clamp(a.wait / .45, 0, 1), [x, y] = a.mark; arrow(lerp(x - a.wind * DRIFT, x, t * t) - (1 - t) * 14, y - (1 - t) * 6 + Math.sin(t * Math.PI) * 3, 1 + (1 - t) * .9) }
-  if (!a.done && a.phase !== 'fly') {
-    const [x, y] = a.sight, px = cx + x * k, py = cy - y * k, r = 20 * u, col = a.phase === 'hold' ? '#fff' : '#ffffffb0'
-    for (const [lw, cc] of [[6, INK], [3, col]]) { c.lineWidth = lw * u; c.strokeStyle = cc; c.beginPath(); c.arc(px, py, r, 0, 7); c.stroke(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.beginPath(); c.moveTo(px + dx * r * .45, py + dy * r * .45); c.lineTo(px + dx * r * 1.5, py + dy * r * 1.5); c.stroke() } }
-    disc(c, px, py, 3 * u, '#ff5a4f')
-  }
-  windy(v, a.wind, cx + R * 1.12 + 75 * u > w ? w - 70 * u : cx + R * 1.12 + 75 * u, cy)
-  const pull = a.phase === 'hold' ? clamp(a.drawn / .4, 0, 1) : a.phase === 'fly' ? .1 : 0, x = Math.max(w * .15, s * .6), y = h * .97
-  const g = man(c, x, y, s, { lean: -.03, ll: [.24, .05], rl: [-.24, .05], la: [1.62, .02], ra: [lerp(1.2, -1.75, pull), lerp(.4, 3.05, pull)] }, who.look)
-  const [hx, hy] = g.la, b = s * .52
-  for (const [lw, cc] of [[.075, INK], [.045, '#c4793a']]) { c.lineWidth = lw * s; c.strokeStyle = cc; c.beginPath(); c.moveTo(hx - s * .16, hy - b); c.quadraticCurveTo(hx + s * .16, hy, hx - s * .16, hy + b); c.stroke() }
-  const back = pull > .2 ? g.ra : [hx - s * .16, hy]
-  line(c, [[hx - s * .16, hy - b], back, [hx - s * .16, hy + b]], 1.5 * u, '#fff')
-  if (a.phase !== 'fly') line(c, [back, [hx + s * .12, hy]], 3 * u, '#e9d9a6', 2 * u)
-  a.shots.forEach((q, i) => { const px = w / 2 + (i - 2.5) * 34 * u, py = h - 24 * u; disc(c, px, py, 15 * u, INK); disc(c, px, py, 13 * u, q.p ? RINGS[q.p - 1] : '#7a8494'); v.text(q.p, px, py + 6 * u, 16 * u, '#fff') })
 }
 
 function lift(v, a, turn, cam, who) {
@@ -175,38 +147,12 @@ function ski(v, a, turn, cam, who) {
   man(c, flies || a.done ? fx : 0, -s * .04 + (a.fell ? 0 : fy), s, { ...p, rot: r }, { ...who.look, cap: true })
   c.restore()
   v.bits(cam, X, () => Y(a.y), s)
-  if (flies) { level(v, w / 2, h * .8, 220 * u, a.tilt); if (v.opt.hints && !a.ready && a.high < 3.4 && a.x > 45) v.text(`${who.signs[2]} Land!`, w / 2, h * .34, 26 * u, GOLD) }
-  if (v.opt.hints && a.phase === 'run' && a.x > -28) v.text(a.pushed ? '' : `${who.signs[2]} at the edge!`, w / 2, h * .36, 26 * u, GOLD)
+  if (flies) { level(v, w / 2, h * .8, 220 * u, a.tilt); if (who.learn && !a.ready && a.high < 3.4 && a.x > 45) v.text(`${who.signs[2]} Land!`, w / 2, h * .34, 26 * u, GOLD) }
+  if (who.learn && a.phase === 'run' && a.x > -28) v.text(a.pushed ? '' : `${who.signs[2]} at the edge!`, w / 2, h * .36, 26 * u, GOLD)
   if (!a.done) windy(v, a.wind, w - 78 * u, h * .34)
 }
 
-function tramp(v, a, turn, cam, who) {
-  const { c, w, h, u } = v, s = v.s = Math.min(w / 8, h / 8.4), gy = h * .9, up = 1.15, X = x => w / 2 + x * s
-  v.sky(0); v.grass(0)
-  const dip = a.bed >= 0 ? Math.sin(clamp(a.bed / BED, 0, 1) * Math.PI) * .75 * clamp((a.hard || 5) / 9, .4, 1) : a.done ? .1 : 0, by = gy - up * s, l = 2.3
-  c.fillStyle = '#0004'; c.beginPath(); c.ellipse(X(0), gy, s * 2.9, s * .25, 0, 0, 7); c.fill()
-  // Marks for the height.
-  for (let m = 1; m < 5; m++) { c.fillStyle = '#ffffff50'; c.fillRect(X(-3.1), by - m * s, s * .3, 2 * u); v.text(`${m} m`, X(-3.35), by - m * s + 5 * u, 13 * u, '#fff') }
-  for (const x of [-l, l]) line(c, [[X(x), gy], [X(x), by]], s * .1, '#5d6f86', s * .04)
-  c.lineCap = 'round'; for (const [lw, col] of [[.12, INK], [.06, '#58c4f0']]) { c.lineWidth = lw * s; c.strokeStyle = col; c.beginPath(); c.moveTo(X(-l), by); c.quadraticCurveTo(X(-.7), by, X(0), by + dip * s); c.quadraticCurveTo(X(.7), by, X(l), by); c.stroke() }
-  for (const x of [-1, 1]) line(c, [[X(x * l - .35 * x), by], [X(x * l + .1 * x), by]], s * .16, '#e2473d', s * .04)
-  const fast = Math.abs(a.spin), tuck = { lean: .7, ll: [2.1, 2.2], rl: [2.0, 2.2], la: [1.5, .9], ra: [1.4, .9] }, long = { lean: 0, ll: [.03, .03], rl: [-.03, .03], la: [2.9, .05], ra: [3.0, .05] }
-  let p = a.bed >= 0 ? mix(POSE.stand, { lean: .2, ll: [.6, 1.1], rl: [.5, 1.1], la: [.9, .3], ra: [-.6, .3] }, dip) : mix(long, tuck, a.open ? 0 : clamp(fast / 5, 0, 1)), rot = a.rot
-  if (a.down > 0) { p = POSE.sit; rot = -1.45 } else if (a.done) { p = a.result ? POSE.won : POSE.sad; rot = 0 }
-  man(c, X(0), by - (a.y - dip) * s, s, { ...p, rot }, who.look)
-  v.bits(cam, X, () => by, s)
-  if (a.done) return
-  const n = Math.abs(a.rot) / TAU
-  if (a.bed < 0 && n > .4) v.text(`${Math.round(n)}×`, X(0) + s * 1.5, by - a.y * s - s, 34 * u, GOLD)
-  if (v.opt.hints && a.bed >= 0 && !a.pressed) v.text(who.signs[2], X(0), by + s * .95, 30 * u, Math.abs(a.bed - BED / 2) < .07 ? '#5bea7e' : '#fff')
-  // Where the feet point: they should be in the green when one comes down.
-  const x = w - 70 * u, y = h * .42, r = 38 * u
-  disc(c, x, y, r * 1.25, '#0d1420c0'); c.fillStyle = '#f0a732'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI / 2 - 1.08, Math.PI / 2 + 1.08); c.fill(); c.fillStyle = '#4bd06a'; c.beginPath(); c.moveTo(x, y); c.arc(x, y, r, Math.PI / 2 - .42, Math.PI / 2 + .42); c.fill()
-  line(c, [[x, y], [x + Math.cos(Math.PI / 2 + a.rot) * r, y + Math.sin(Math.PI / 2 + a.rot) * r]], 4 * u, '#fff', 3 * u)
-  v.text(`${Math.max(0, 10 - a.count)} left`, x, y + r * 1.25 + 18 * u, 14 * u)
-}
-
-export const SCENES = { skeet, archery, lift, ski, tramp }
+export const SCENES = { skeet, lift, ski }
 
 // One in a kayak. swing: which blade is in the water, from -1 to 1.
 export function kayak(c, x, y, s, swing, look, move) {

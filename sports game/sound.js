@@ -76,6 +76,9 @@ const ALL = {
   draw: () => noise('bandpass', 300, 700, .35, .15),
   perfect: () => [880, 1175, 1568].forEach((f, i) => tone('sine', f, f, .16, .2, i * .05)),
   clap: () => { for (const t of [0, .012, .023]) noise('bandpass', 1500, 1100, .05, .16, t) },
+  tick: () => tone('triangle', 900, 700, .05, .16),
+  graze: () => tone('triangle', 1500, 1250, .3, .2),
+  rod: () => { tone('triangle', 1100, 900, .18, .22); noise('highpass', 3000, 2000, .06, .15) },
   tap: () => tone('triangle', 660, 660, .05, .15)
 }
 export function play(k) {
