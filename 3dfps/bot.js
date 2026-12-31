@@ -27,6 +27,8 @@ export function botKit(dice) {
 
 let turnOf = 0
 
+// How often one of them sets out for a place above or below the others.
+const ASIDE = .3
 export class Brain {
   constructor(p, nav, level) {
     this.p = p
@@ -91,11 +93,27 @@ export class Brain {
   }
 
   // Finds something to do and the way there.
+  aside(g) {
+    const { p } = this, o = this.trip
+    if (o && o.life === p.life && g.time < o.till) {
+      if (Math.hypot(o.x - p.x, (o.y - p.y) * 2, o.z - p.z) > 2) return o
+      this.trip = null
+    }
+    if (g.time < (this.rests ?? 0) || g.dice() > ASIDE) return null
+    const l = g.map.off_ ??= [...new Set([...g.map.nests, ...g.map.spots])].filter(s => Math.abs(s[1]) > 1.6)
+    if (!l.length) return null
+    this.rests = g.time + 20
+    return this.trip = { ...pick(g, l, p), life: p.life, till: g.time + 25 }
+  }
   plan(g) {
     const { p, nav } = this
     let to = g.post?.(p) || null
+    // Another height than most of them: over the roofs, through the tunnel. Who set
+    // out for that goes on after a fight, or nobody would ever get there.
+    const own = !to && this.aside(g)
+    if (own) to = own
     if (!to && this.spot && this.spot.old < 9) to = this.spot
-    if (!g.post && (!to && p.hp < 55 || g.dice() < .3)) {
+    if (!g.post && !own && (!to && p.hp < 55 || g.dice() < .3)) {
       let d = 22
       for (const k of g.packs) if (!k.gun) { const v = Math.hypot(k.x - p.x, k.y - p.y, k.z - p.z); if (v < d) { d = v; to = k } }
     }
@@ -111,7 +129,7 @@ export class Brain {
       if (foes.length && g.dice() < .6) { const f = foes[g.dice() * foes.length | 0]; l = l.toSorted((a, b) => Math.hypot(a[0] - f.x, a[2] - f.z) - Math.hypot(b[0] - f.x, b[2] - f.z)).slice(0, 7) }
       to = pick(g, l, p)
     }
-    if (g.mode === 'hold' && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > (m.low ?? -1)); if (l.length) to = pick(g, l, p) }
+    if (g.mode === 'hold' && !own && !(this.spot && this.spot.old < 2) && (!g.inside(p) || g.dice() < .4) && g.dice() < .8) { const m = g.map.middle, l = g.map.spots.filter(s => Math.abs(s[0]) < m.x && Math.abs(s[2]) < m.z && s[1] > (m.low ?? -1)); if (l.length) to = pick(g, l, p) }
     const a = nav.closest(p.x, p.y, p.z, 3)
     let b = nav.closest(to.x, to.y, to.z, 3, true)
     // Right next to somebody and still not in sight: there is a wall. Around it.
@@ -125,7 +143,7 @@ export class Brain {
     // On something that leads nowhere: first off it, to where the ways are.
     if (!this.way) { const c = nav.closest(p.x, p.y, p.z, 4.5, true); if (c >= 0 && c !== a) this.way = nav.path(c, b) }
     if (!this.way) { this.way = null; this.spot = null; return }
-    this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : (w.scope || hill) && !this.spot ? 4 + g.dice() * 6 : 0
+    this.camp = g.stays ? g.stays(p, to) : g.mode === 'hold' && !this.spot ? 2 + g.dice() * 4 : own || (w.scope || hill) && !this.spot ? 4 + g.dice() * 6 : 0
   }
 
   // Which way to go along the path. False at the end of it.
