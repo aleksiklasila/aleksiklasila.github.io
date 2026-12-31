@@ -1,7 +1,7 @@
 // The other yards: a car yard, a container depot, a building site. Unlike the
 // scrapyard they have no plan that is drawn here. A half is cut into lanes, along
 // the yard or across it, and these are filled with large pieces that each bring
-// their own way up. The other half is the same one, mirrored or turned.
+// their own way up. The other half has a plan of its own.
 import { RUST, GRAY, DARK, YELLOW, ORANGE, RED } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { house } from './house.js'
@@ -14,9 +14,9 @@ const PRESSED = ['#c08070', '#8fa6b4', '#c2ba96', '#a3b0a8', '#cf925e']
 // The ends: something tall, so that nobody shoots from home to home, and the
 // starts behind it. high: draws another tall thing than containers.
 export function ends(b, half, { LONG, SIDE, starts, high }) {
-  const { r, q } = b
-  const walls = r() * 3 | 0, shift = between(r, -1.5, 1.5)
+  const { q } = b
   half(s => {
+    const walls = b.r() * 3 | 0, shift = between(b.r, -2, 2)
     const tall = (x, z, along) => {
       const [w, d] = along === 'x' ? [3.1, 1.25] : [1.25, 3.1]
       if (!b.free(x - w, z - d, x + w, z + d, 0, 5, .9)) return
@@ -24,8 +24,10 @@ export function ends(b, half, { LONG, SIDE, starts, high }) {
       high ? high(x, z, along) : (b.container(x, 0, z, along, c()), two < 2 && b.container(x + (along === 'z' ? 0 : .3), TOP, z + (along === 'z' ? .4 : 0), along, c()))
       b.take(x - w, z - d, x + w, z + d, 0, 5)
     }
-    const X = LONG - 7.6
-    tall(X, shift, 'z'); tall(X + (walls === 1 ? 1 : -1), shift - 6.8 - (walls === 2 ? .8 : 0), 'z'); tall(X + (walls === 1 ? -1 : 1), shift + 7, 'z'); tall(X - .6, SIDE - 1.4, 'x'); tall(X - .6, -SIDE + 1.4, 'x')
+    // Three in a line that is never straight, and what closes the corners.
+    const X = LONG - 7.6, j = v => between(b.r, -v, v), gap = between(b.r, 6.6, 7.6)
+    tall(X + j(.6), shift, b.r() < .85 ? 'z' : 'x'); tall(X + j(1.3), shift - gap, 'z'); tall(X + j(1.3), shift + gap, 'z')
+    for (const e of [-1, 1]) { const how = b.r(); if (how < .45) tall(X - .6 + j(1.6), e * (SIDE - 1.4), 'x'); else if (how < .8) tall(X + j(1.5), e * (SIDE - 3.3), 'z') }
     const list = []
     for (let z = -SIDE + 1.8; z <= SIDE - 1.8; z += 2.3) for (const x of [LONG - 1.6, LONG - 4]) if (b.free(x - .7, z - .7, x + .7, z + .7, 0, 2)) { list.push([x, z]); b.take(x - .8, z - .8, x + .8, z + .8, 0, 2, 'way') }
     starts[s > 0 ? 2 : 1].push(...list.map(([x, z]) => { const a = b.area(x, z, x, z); return [a[0], 0, a[1]] }))
@@ -33,11 +35,16 @@ export function ends(b, half, { LONG, SIDE, starts, high }) {
 }
 
 // ---- what the three have in common
-export function open(b, long, wide) {
-  const { r } = b, LONG = between(r, ...long), SIDE = between(r, ...wide), turn = r() < .5, k = r() < .5 ? 1 : -1, starts = [[], [], []]
-  // The same dice for both halves, so that neither has a better one.
-  const half = f => { const seed = r() * 1e9 | 0; for (const s of [1, -1]) { b.r = dice(seed); b.turned(s, s < 0 && turn ? -k : k, () => f(s)) } b.r = r }
-  return { LONG, SIDE, turn, k, half, starts, holes: [] }
+// Draws both halves, f(1) and f(-1), each with dice of its own: what is good and
+// bad about a side is for its team to find out.
+export const halves = (b, k, turn) => f => {
+  const r = b.r, seed = r() * 1e9 | 0
+  for (const s of [1, -1]) { b.r = dice(seed + s * 7919); b.turned(s, s < 0 && turn ? -k : k, () => f(s)) }
+  b.r = r
+}
+export function open(b, long, wide, always) {
+  const { r } = b, LONG = between(r, ...long), SIDE = between(r, ...wide), turn = always || r() < .5, k = r() < .5 ? 1 : -1, starts = [[], [], []]
+  return { LONG, SIDE, turn, k, half: halves(b, k, turn), starts, holes: [] }
 }
 export function ground(b, F, m = 'dirt', c = '#ffffff') { b.slab(-F.LONG, -F.SIDE - .4, F.LONG, F.SIDE + .4, 0, .5, m, c, F.holes) }
 

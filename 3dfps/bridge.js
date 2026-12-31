@@ -12,7 +12,7 @@
 //   and what lies down in the valley
 import { Build, DARK } from './build.js'
 import { lowPlan } from './plan.js'
-import { dice } from './shared.js'
+import { halves } from './lots.js'
 import { house } from './house.js'
 import { SPANS, DOWN } from './spans.js'
 import { TOP, FLOOR, WAGONS, COLORS, signal, gap, tops } from './trains.js'
@@ -57,45 +57,51 @@ export function bridge(r, q, plan) {
   const CLIFF = Math.round(between(r, 32, 38)), LONG = CLIFF + 26, DEEP = -10 - Math.round(r() * 12) / 4, DECK = (twin ? far + 5.4 : 8.6) + between(r, 0, .5), river = Math.floor(between(r, 4.4, 6.5)) + .5, STOP = CLIFF + 14
   // A train is of two colors, the walls of all houses of the same two.
   b.walls = paint
-  const colors = [pick(q, COLORS), pick(q, COLORS)], flip = f => { const seed = r() * 1e9 | 0; b.r = dice(seed); f(1); b.r = dice(seed); b.turned(-1, turn ? -1 : 1, () => f(-1)); b.r = r }
+  const colors = [pick(q, COLORS), pick(q, COLORS)], flip = halves(b, 1, turn)
   const F = { CLIFF, LONG, DECK, DEEP, river, rail: T.rail, post: T.post, core: twin ? tracks : [0], thick: twin ? .7 : 1.4 }
 
   // ---- the train, from the middle to the station
-  const middle = how === 'ends' || how === 'off' ? null : pick(r, [signal, signal, gap, null, null]), wagons = [], mid = middle?.m || 3
+  const middle = how === 'ends' || how === 'off' ? null : pick(r, [signal, signal, gap, null, null]), shared = [], mid = middle?.m || 3
   let x = middle ? middle.m + (middle === signal ? 1.7 : 1) : 0, across = false
   if (how === 'ends') x = between(r, 13, 19)
   else if (how === 'off') { across = true; x = 1.6 }
   else if (!middle) x = between(r, 4.4, 6)
   // In the middle a wagon that belongs to both halves.
-  if (how !== 'ends' && !middle) for (const z of tracks) wagons.push({ x1: -x, x2: x, kind: pick(r, across ? ['box', 'coach', 'box'] : ['box', 'coach', 'box', 'flat']), mid: true, c: r(), z })
-  for (const z of tracks) wagons.push(...train(r, x, STOP, !middle && how !== 'ends', z, 0))
-  // Off the rails: the first ones stand beside them.
-  if (how === 'off') { let s = r() < .5 ? 1 : -1; for (const w of wagons.filter(w => !w.mid && w.x2 < CLIFF).slice(0, 2)) { w.z = s * between(r, .9, 1.9); s = r() < .5 ? s : -s } }
-  const own = wagons.filter(w => !w.mid), last = Math.min(...tracks.map(z => Math.max(...own.filter(w => w.z === z || !twin).map(w => w.x2))))
-
-  // ---- the ways down
-  const s0 = r() < .5 ? 1 : -1, kinds = [['zig', 3], ['long', 3], ['tower', 4], ...S.cut === false ? [] : [['cut', 3]]], one = weigh(r, kinds), two = r() < .5 ? weigh(r, kinds.filter(([k]) => k !== one)) : null
-  const down = [{ s: s0, k: one }, ...two ? [{ s: -s0, k: two }] : []], post = S.posts(CLIFF)
-  for (const d of down) if (d.k === 'tower') {
-    // Where nothing of the bridge is in the way.
-    const l = []; for (let u = river + 4.6; u < CLIFF - 9.4; u += .5) if (!post.some(p => p > u - 2.5 && p < u + .4) && !(S.block || []).some(([p, v]) => p < u + 7 && v > u - 2.6)) l.push(u)
-    if (l.length) d.x = pick(r, l); else d.k = 'zig'
+  if (how !== 'ends' && !middle) for (const z of tracks) shared.push({ x1: -x, x2: x, kind: pick(r, across ? ['box', 'coach', 'box'] : ['box', 'coach', 'box', 'flat']), mid: true, c: r(), z })
+  const post = S.posts(CLIFF)
+  // What a side has of its own: wagons, ways down, sheds.
+  const roll = () => {
+    const own = tracks.flatMap(z => train(r, x, STOP, !middle && how !== 'ends', z, 0))
+    // Off the rails: the first ones stand beside them.
+    if (how === 'off') { let s = r() < .5 ? 1 : -1; for (const w of own.filter(w => w.x2 < CLIFF).slice(0, 2)) { w.z = s * between(r, .9, 1.9); s = r() < .5 ? s : -s } }
+    const s0 = r() < .5 ? 1 : -1, kinds = [['zig', 3], ['long', 3], ['tower', 4], ...S.cut === false ? [] : [['cut', 3]]], one = weigh(r, kinds), two = r() < .5 ? weigh(r, kinds.filter(([k]) => k !== one)) : null
+    const down = [{ s: s0, k: one }, ...two ? [{ s: -s0, k: two }] : []]
+    for (const d of down) if (d.k === 'tower') {
+      // Where nothing of the bridge is in the way.
+      const l = []; for (let u = river + 4.6; u < CLIFF - 9.4; u += .5) if (!post.some(p => p > u - 2.5 && p < u + .4) && !(S.block || []).some(([p, v]) => p < u + 7 && v > u - 2.6)) l.push(u)
+      if (l.length) d.x = pick(r, l); else d.k = 'zig'
+    }
+    // Sheds on the deck, where there is room for them.
+    const sheds = []
+    for (const s of twin ? [] : aside ? [-1] : [-1, 1]) if (r() < (aside ? 1 : .75)) { const w = between(r, 5.5, 8), at = between(r, 9, CLIFF - 5 - w); sheds.push({ s, x1: at, x2: at + w, plank: r() < .6 }) }
+    return { own, down, sheds, last: Math.min(...tracks.map(z => Math.max(...own.filter(w => w.z === z || !twin).map(w => w.x2)))) }
   }
+  const has = { 1: roll(), [-1]: roll() }, down = has[1].down
 
-  // ---- the stations, with a footbridge over the train. in: where they begin.
-  const E1 = CLIFF + 6, E2 = E1 + between(r, 9, 10.5), foot = between(r, E1 + 1.6, Math.min(E2, last) - 3.4), sort = pick(r, [['house', 'house'], ['house', 'house'], ['roof', 'house'], ['house', 'roof'], ['roof', 'roof']])
-  const high = r() < .6 ? aside ? -1 : pick(r, [-1, 1]) : 0, zo = s => s < 0 ? -tracks[0] : tracks.at(-1)
-  const near = s => { const z = Math.max(3.6, zo(s) + 4.3); return high === s ? Math.min(z, DECK - 1.8) : z }, out = s => Math.min(18.2, near(s) + between(r, 8.8, 10.2)), at = { [-1]: [near(-1), out(-1)], 1: [near(1), out(1)] }
-  // ---- sheds on the deck, where there is room for them
-  const sheds = []
-  for (const s of twin ? [] : aside ? [-1] : [-1, 1]) if (r() < (aside ? 1 : .75)) { const w = between(r, 5.5, 8), at = between(r, 9, CLIFF - 5 - w); sheds.push({ s, x1: at, x2: at + w, plank: r() < .6 }) }
-
+  // ---- the stations, each its own, with a footbridge over the train. E1, E2: from
+  // where to where. high: on which side a walk goes on along the edge of the bridge.
+  const zo = s => s < 0 ? -tracks[0] : tracks.at(-1)
+  for (const o of [has[1], has[-1]]) {
+    const E1 = CLIFF + between(r, 5.4, 7.2), E2 = E1 + between(r, 8.6, 10.6), foot = between(r, E1 + 1.6, Math.min(E2, o.last) - 3.4), high = r() < .6 ? aside ? -1 : pick(r, [-1, 1]) : 0
+    const near = s => { const z = Math.max(3.6, zo(s) + 4.3 + r() * .8); return high === s ? Math.min(z, DECK - 1.8) : z }, ends = s => { const n = near(s); return [n, Math.min(18.2, n + between(r, 7.6, 10.2))] }
+    Object.assign(o, { E1, E2, foot, high, sort: pick(r, [['house', 'house'], ['house', 'house'], ['roof', 'house'], ['house', 'roof'], ['roof', 'roof']]), at: { [-1]: ends(-1), 1: ends(1) } })
+  }
   // ---- under the deck, made like on the rig. Two tracks: one way in the middle
   // between them, or its steps would come up under a train.
   const low = lowPlan(r, { field: CLIFF - 6.6, side: DECK, low: { y: -4, ...S.low, ...twin ? { at: 0, lines: [0], wide: 1.6 } : aside ? { at: 5, lines: [-5.4] } : {} } }, { turn, segs: [{ x1: mid + 2, x2: 15 }, { x1: 18, x2: CLIFF - 8 }], home: { x1: CLIFF - 8, x2: 40 }, core: { x2: mid }, middle, first: mid })
   // A ladder down a pier, through the rail of the catwalk.
   const W = S.low.wide, pier = S.rung || S.px[0]
-  low.pier = !twin && pier && S.low.style === 'catwalk' && r() < .7 && pier < low.end - 1.5 && !low.rooms.some(a => a.x1 < pier + 1.2 && a.x2 > pier - 1.2) ? pier : 0
+  for (const l of [low.sides[1], low.sides[-1]]) l.pier = !twin && pier && S.low.style === 'catwalk' && r() < .7 && pier < l.end - 1.5 && !l.rooms.some(a => a.x1 < pier + 1.2 && a.x2 > pier - 1.2) ? pier : 0
 
   // ================ the ground that stays
   const holes = [...low.holes(), ...middle?.hole ? [middle.hole] : []]
@@ -135,7 +141,7 @@ export function bridge(r, q, plan) {
   const from = how === 'ends' ? x : how === 'off' ? CLIFF - 8 : -LONG
   for (const t of tracks) both(s => { const v = t + s * 2.65; if (from < 0) b.take(from, v - .75, LONG, v + .75, 0, 2.4, 'way'); else both(e => b.take(e * from, v - .75, e * LONG, v + .75, 0, 2.4, 'way')) })
   middle?.build(b, tracks)
-  const wagon = w => b.moved(0, w.z, () => {
+  const wagon = (w, own) => b.moved(0, w.z, () => {
     const c = colors[w.c * colors.length | 0]
     if (w.mid && across) { b.across(() => WAGONS[w.kind](b, -5.3, 5.3, c)); b.take(-1.6, -5.4, 1.6, 5.4, 0, 4, 'house'); return }
     WAGONS[w.kind](b, w.x1, w.x2, c)
@@ -143,19 +149,22 @@ export function bridge(r, q, plan) {
     if (!w.link) return
     // From wagon to wagon: below only where they stand in line, and over the
     // roofs as wide as it takes.
-    const by = wagons.find(o => o.x2 === w.from && (o.mid || o.z === w.z || !twin)), d = (by?.z ?? w.z) - w.z
+    const by = [...own, ...shared].find(o => o.x2 === w.from && (o.mid || o.z === w.z || !twin)), d = (by?.z ?? w.z) - w.z
     if (b.r() < .4 && !d && !across) b.box(w.from, FLOOR - .12, -.6, w.x1, FLOOR, .6, 'grate', '#c9ced0')
     b.box(w.from - .3, TOP - .1, Math.min(0, d) - .5, w.x1 + .3, TOP + .02, Math.max(0, d) + .5, 'planks', '#b99a6c')
   })
-  for (const w of wagons) if (w.mid) wagon(w)
-  if (!across) for (const w of wagons) if (w.mid) tops(b, w, [])
-  // The first ways up onto the train.
-  const upAt = own.filter(w => (w.from > 5 && w.link || !w.link && how === 'ends') && Math.abs(w.x1 - .5 - foot) > 2.2), up = [pick(r, upAt), pick(r, upAt), ...r() < .5 ? [pick(r, upAt)] : []].filter((w, i, l) => w && l.indexOf(w) === i).slice(twin ? 0 : r() < .5 ? 1 : 0)
-  // Two trains: planks from roof to roof.
-  const over = []
-  if (twin) for (let i = 0; i < 9 && over.length < 2; i++) { const u = between(r, mid + 4, CLIFF - 2), on = z => own.some(w => w.z === z && w.x1 < u - 1 && w.x2 > u + 1 && !['tank', 'flat', 'hopper'].includes(w.kind)); if (tracks.every(on) && !over.some(v => Math.abs(u - v) < 7)) over.push(u) }
+  shared.forEach(w => wagon(w, []))
+  if (!across) for (const w of shared) tops(b, w, [])
+  // The first ways up onto the train, and with two of them planks from roof to roof.
+  for (const o of [has[1], has[-1]]) {
+    const { own, foot } = o, upAt = own.filter(w => (w.from > 5 && w.link || !w.link && how === 'ends') && Math.abs(w.x1 - .5 - foot) > 2.2)
+    o.up = [pick(r, upAt), pick(r, upAt), ...r() < .5 ? [pick(r, upAt)] : []].filter((w, i, l) => w && l.indexOf(w) === i).slice(twin ? 0 : r() < .5 ? 1 : 0)
+    o.over = []
+    if (twin) for (let i = 0; i < 9 && o.over.length < 2; i++) { const u = between(r, mid + 4, CLIFF - 2), on = z => own.some(w => w.z === z && w.x1 < u - 1 && w.x2 > u + 1 && !['tank', 'flat', 'hopper'].includes(w.kind)); if (tracks.every(on) && !o.over.some(v => Math.abs(u - v) < 7)) o.over.push(u) }
+  }
   const lanes = r() < .5 ? ['long', 'close'] : ['close', 'long']
   flip(side => {
+    const { own, down, sheds, up, over, E1, E2, foot, high, sort, at } = has[side]
     // The ways down come first, all else keeps out of them.
     for (const d of down) DOWN[d.k].build(b, F, d.s, d.x)
     both(s => {
@@ -166,7 +175,7 @@ export function bridge(r, q, plan) {
       let v = DECK
       for (const [a, e] of [...down.filter(d => d.s === s && DOWN[d.k].cliff).map(d => DOWN[d.k].cliff), [SIDE, SIDE]]) { if (a - v > .05) b.rail(CLIFF + .1, Math.min(s * v, s * a), CLIFF + .1, Math.max(s * v, s * a), 0, T.rail); v = e }
     })
-    own.forEach(wagon)
+    own.forEach(w => wagon(w, own))
     up.forEach((w, i) => b.ladder(w.x1 - .5, w.z + (i % 2 ? 1.05 : -1.05), 'e', 0, w.kind === 'flat' ? TOP - .4 : TOP))
     // Where one comes onto the roofs of the train: nothing stands there.
     const onto = [foot, ...over, ...up.map(w => w.x1 + .4)]
@@ -217,7 +226,8 @@ export function bridge(r, q, plan) {
     b.spot(foot, TOP, tracks[0])
 
     // From the catwalk down the pier.
-    if (low.pier) low.lines.forEach(z => { const s = Math.sign(z), v = z + s * (W + .55); b.ladder(low.pier, v, s > 0 ? 'n' : 's', DEEP, -4); b.box(low.pier - .8, -4.25, Math.min(v - s * .65, v + s * .35), low.pier - .4, -4, Math.max(v - s * .65, v + s * .35), 'grate', '#c9ced0') })
+    const rung = low.sides[side].pier
+    if (rung) low.lines.forEach(z => { const s = Math.sign(z), v = z + s * (W + .55); b.ladder(rung, v, s > 0 ? 'n' : 's', DEEP, -4); b.box(rung - .8, -4.25, Math.min(v - s * .65, v + s * .35), rung - .4, -4, Math.max(v - s * .65, v + s * .35), 'grate', '#c9ced0') })
 
     // ---- down in the valley
     const zv = b.r() < .5 ? -1 : 1, hx = between(b.r, river + 3, 14), hz = zv * between(b.r, 9.5, 14)
@@ -254,12 +264,12 @@ export function bridge(r, q, plan) {
   })
   low.build(b, flip, S.low.l ? { ...T, below: S.low.l } : T)
   for (const s of [-1, 1]) {
-    const v = [at[-1][0] + 4, at[1][0] + 4], z = s < 0 && turn ? -v[1] : v[1], h = sort[1] === 'roof' ? 4.6 : 3.05
+    const { E1, E2, at, sort } = has[s], v = at[1][0] + 4, z = s < 0 && turn ? -v : v, h = sort[1] === 'roof' ? 4.6 : 3.05
     b.sign({ x: s * (E1 - .02), y: h, z, face: s < 0 ? 'e' : 'w', w: 3.8, h: .7, text: s < 0 ? 'WEST STATION' : 'EAST STATION', bg: s < 0 ? '#1d3b52' : '#5a2620' })
     b.sign({ x: s * (E2 + .02), y: h, z, face: s < 0 ? 'w' : 'e', w: 2.8, h: .65, text: s < 0 ? 'BLUE' : 'RED', bg: s < 0 ? '#1f5c95' : '#98352a' })
   }
   const name = middle?.name ?? { ends: 'Open deck', off: 'Wreck' }[how] ?? 'Middle wagon'
-  return { b, plan: { turn, middle, low, lanes, how, down: down.map(d => d.k), note: `${how} ${down.map(d => d.k)} ${sort}` }, sea: DEEP - .22, drowned: -20, starts, levels: [DEEP, -4, 0, TOP, 8], long: LONG, wide: 26, middle: { name, x: 7, z: DECK - .2 } }
+  return { b, plan: { turn, middle, low, lanes, how, down: down.map(d => d.k), note: `${how} ${down.map(d => d.k)} ${has[1].sort}` }, sea: DEEP - .22, drowned: -20, starts, levels: [DEEP, -4, 0, TOP, 8], long: LONG, wide: 26, middle: { name, x: 7, z: DECK - .2 } }
 }
 // A platform with a roof that one can walk on, open to all sides.
 function platform(b, { x1, z1, x2, z2, s, gaps, c }) {

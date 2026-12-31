@@ -100,10 +100,11 @@ export function settle(map) {
 }
 
 // How much of the far half looks at the ground right outside a home: where it is
-// a lot, people fall as soon as they are back.
+// a lot, people fall as soon as they are back. Of the home that has it worse.
 export function bare({ nav, world, starts }) {
-  let seen = 0, all = 0
+  let worst = 0
   for (const t of [1, 2]) {
+    let seen = 0, all = 0
     const own = nav.howFar(starts[t]), other = nav.howFar(starts[3 - t]), near = [], far = []
     for (let v = 0; v < nav.n; v++) if (nav.main[v]) {
       const p = [nav.x[v], nav.y[v], nav.z[v]], d = own(p), e = other(p)
@@ -114,8 +115,9 @@ export function bare({ nav, world, starts }) {
       all++
       if (world.sees(a[0], a[1] + 1.5, a[2], b[0], b[1] + 1.5, b[2])) seen++
     }
+    worst = Math.max(worst, seen / Math.max(1, all))
   }
-  return seen / Math.max(1, all)
+  return worst
 }
 
 // Whether a layout is good to play. Walks over it like a bot would. Only the
@@ -130,22 +132,32 @@ export function judge(map) {
   const mid = l => l.toSorted((a, b) => Math.abs(a[2]) - Math.abs(b[2]))[0], a = node(mid(map.starts[1])), b = node(mid(map.starts[2]))
   // From one end to the other, again and again, each time around the ways that
   // were taken before. What counts as another way: most of it is new.
-  const used = new Float32Array(nav.n), len = p => p.reduce((s, q, i) => s + (i ? Math.hypot(q.x - p[i - 1].x, q.y - p[i - 1].y, q.z - p[i - 1].z) : 0), 0)
-  let ways = 0, first = 0, levels = new Set(), routes = []
-  for (let i = 0; i < 9; i++) {
-    const p = nav.path(a, b, v => used[v])
-    if (!p) { bad.push('no way across'); break }
-    const l = len(p), fresh = p.filter(q => Math.abs(q.x) < map.long * .6 && used[nav.closest(q.x, q.y, q.z, 1)] === 0).length / Math.max(1, p.filter(q => Math.abs(q.x) < map.long * .6).length)
-    if (!i) first = l
-    if (l > first * 1.9) break
-    if (fresh > .55) { ways++; routes.push(p); const inner = p.filter(q => Math.abs(q.x) < map.long * .5), m = inner.map(q => q.y).sort((x, y) => x - y)[inner.length >> 1]; levels.add(Math.round(m / 2.5)) }
-    for (const q of p) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const v = nav.closest(q.x + dx, q.y, q.z + dz, .9); if (v >= 0) used[v] = Math.min(6, used[v] + 1.2) }
+  const len = p => p.reduce((s, q, i) => s + (i ? Math.hypot(q.x - p[i - 1].x, q.y - p[i - 1].y, q.z - p[i - 1].z) : 0), 0)
+  const cross = (a, b) => {
+    const used = new Float32Array(nav.n), levels = new Set(), routes = []
+    let first = 0
+    for (let i = 0; i < 9; i++) {
+      const p = nav.path(a, b, v => used[v])
+      if (!p) break
+      const l = len(p), fresh = p.filter(q => Math.abs(q.x) < map.long * .6 && used[nav.closest(q.x, q.y, q.z, 1)] === 0).length / Math.max(1, p.filter(q => Math.abs(q.x) < map.long * .6).length)
+      if (!i) first = l
+      if (l > first * 1.9) break
+      if (fresh > .55) { routes.push(p); const inner = p.filter(q => Math.abs(q.x) < map.long * .5), m = inner.map(q => q.y).sort((x, y) => x - y)[inner.length >> 1]; levels.add(Math.round(m / 2.5)) }
+      for (const q of p) for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { const v = nav.closest(q.x + dx, q.y, q.z + dz, .9); if (v >= 0) used[v] = Math.min(6, used[v] + 1.2) }
+    }
+    return { routes, levels, first }
   }
+  // Some ways only go in one direction, so it is also tried from the other end.
+  let { routes, levels, first } = cross(a, b)
+  if (!first) bad.push('no way across')
+  else if (routes.length < 3) { const o = cross(b, a); if (!o.first) bad.push('no way across'); else if (o.routes.length > routes.length) ({ levels, first } = o, routes = o.routes.map(p => p.toReversed())) }
+  const ways = routes.length
   if (ways < 3) bad.push('fewer than three ways')
-  // Both teams the same way to the middle: on each of the first ways, as far as
-  // to where it crosses from one half into the other, or to the platform in between.
-  const halves = routes.slice(0, 3).map(p => { const e = map.hub || 0, k = p.findIndex(q => q.x >= -e), da = len(p.slice(0, k + 1)), db = len(p.slice(e ? p.findIndex(q => q.x >= e) : k)); return Math.abs(da - db) / Math.max(1, Math.min(da, db)) }), diff = halves.length ? Math.max(halves[0] * 1.5, ...halves) : 0
-  if (diff > .24) bad.push('not fair')
+  // To where a way crosses from one half into the other, or to the platform in
+  // between: one team may be quicker below and the other one above, but not the
+  // same one everywhere. Above 0 it is the second one that is quicker.
+  const lead = routes.slice(0, 4).map(p => { const e = map.hub || 0, k = p.findIndex(q => q.x >= -e), da = len(p.slice(0, k + 1)), db = len(p.slice(e ? p.findIndex(q => q.x >= e) : k)); return (da - db) / Math.max(1, Math.min(da, db)) }), sum = lead.reduce((a, v, i) => a + v * (i ? 1 : 1.5), 0) / (lead.length + .5), diff = Math.abs(sum)
+  if (diff > .22 || lead.some(v => Math.abs(v) > 1)) bad.push('not fair')
   // One can get to all the heights there are, and most is under the sky.
   const zero = map.levels.indexOf(0), floors = map.levels.slice(0, zero + 2).filter(y => { let n = 0; for (let v = 0; v < nav.n; v++) if (nav.main[v] && Math.abs(nav.y[v] - y) < .3) n++; return n > 14 }).length
   if (floors < zero + 2) bad.push('flat')

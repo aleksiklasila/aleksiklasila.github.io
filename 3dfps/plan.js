@@ -12,26 +12,32 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
   const how = o.low.lines ? 'one' : turn ? r() < .5 ? 'both' : 'cross' : r() < .6 ? 'both' : 'one'
   // Where they run may be fixed: under the free side of the deck.
   const lines = o.low.lines || (how === 'both' ? [-zs, zs] : [pick(r, [-zs, zs])])
-  const link = how === 'cross' || how === 'both' && r() < .65, end = step(o.field - between(r, .5, 3) - (home.x1 - segs[segs.length - 1].x2) * .3)
-  const rooms = segs.map(s => r() < o.low.rooms ? { x1: Math.max(s.x1, 3), x2: Math.min(s.x2, Math.max(s.x1, 3) + 9.5, end - 1.5) } : null).filter(s => s && s.x2 - s.x1 > 5.5)
-  // Up in between, by a ladder through a hole.
-  const cuts = [...core ? [(core.x2 + segs[0].x1) / 2] : [], ...segs.slice(1).map((s, i) => (segs[i].x2 + s.x1) / 2)].filter(x => (x < end - 2.4 || x > end + len + 2.4) && !rooms.some(a => x > a.x1 - 1 && x < a.x2 + 1)), hatch = cuts.length && r() < .8 ? step(pick(r, cuts)) : null
-  const inwards = z => z < 0 ? 's' : 'n', hx = hatch, holes = []
+  const link = how === 'cross' || how === 'both' && r() < .65
+  // Each side has its own: how far the way goes before it comes up, its rooms, and
+  // a ladder in between, up through a hole.
+  const own = () => {
+    const end = step(o.field - between(r, .5, 5) - (home.x1 - segs[segs.length - 1].x2) * .3)
+    const rooms = segs.map(s => r() < o.low.rooms ? { x1: Math.max(s.x1, 3), x2: Math.min(s.x2, Math.max(s.x1, 3) + 9.5, end - 1.5) } : null).filter(s => s && s.x2 - s.x1 > 5.5)
+    const cuts = [...core ? [(core.x2 + segs[0].x1) / 2] : [], ...segs.slice(1).map((s, i) => (segs[i].x2 + s.x1) / 2)].filter(x => (x < end - 2.4 || x > end + len + 2.4) && !rooms.some(a => x > a.x1 - 1 && x < a.x2 + 1))
+    return { end, rooms, hx: cuts.length && r() < .7 ? step(pick(r, cuts)) : null, pier: 0 }
+  }
+  const sides = { 1: own(), [-1]: own() }
   const each = f => lines.forEach(z => f(z))
   return {
-    lines, link, end, len, hatch, how, rooms,
+    lines, link, len, how, sides,
     // Tells where the ground has holes, and keeps them free.
     holes() {
       const l = []
       const add = (x1, z1, x2, z2) => { l.push([Math.min(x1, x2), Math.min(z1, z2), Math.max(x1, x2), Math.max(z1, z2)]) }
-      for (const [fx, fz] of [[1, 1], [-1, turn ? -1 : 1]]) each(z => {
+      for (const [fx, fz] of [[1, 1], [-1, turn ? -1 : 1]]) { const { end, hx } = sides[fx]; each(z => {
         add(end * fx, (z - 1.15) * fz, (end + len) * fx, (z + 1.15) * fz)
         if (hx !== null) { const d = z < 0 ? 1 : -1; add((hx - .75) * fx, (z - d * .8) * fz, (hx + .75) * fx, (z + d * .5) * fz) }
-      })
+      }) }
       return l
     },
     dig(b, flip) {
-      flip(() => each(z => {
+      flip(s => each(z => {
+        const { end, hx } = sides[s]
         b.take(end - .3, z - 1.3, end + len + 1.6, z + 1.3, 0, 2.6, 'way')
         if (hx !== null) b.take(hx - 1, z - 1.6, hx + 1, z + 1.8, 0, 2.6, 'way')
       }))
@@ -46,11 +52,12 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
         seg(a, x2)
       }
       flip(s => {
+        const { end, rooms, hx, pier } = sides[s]
         each(z => {
           const zin = z < 0 ? z + w : z - w, zout = z < 0 ? z - w : z + w
           b.slab(0, z - w, end + .1, z + w, y, .25, m, c)
           const cross = link ? [[-1, 1.3]] : [], rm = rooms.map(a => [a.x1, a.x2])
-          side(0, end, zin, [...cross, ...rm]); side(0, end, zout, this.pier ? [...rm, [this.pier - .75, this.pier + .75]] : rm)
+          side(0, end, zin, [...cross, ...rm]); side(0, end, zout, pier ? [...rm, [pier - .75, pier + .75]] : rm)
           if (tunnel) for (const v of [z - 1.15, z + 1.15]) b.box(end, y, v - .15, end + len, ceil, v + .15, o.low.wall, T.walls[0][1])
           if (tunnel) b.box(end + len, y, z - 1.3, end + len + .3, ceil, z + 1.3, o.low.wall, T.walls[0][1])
           if (tunnel || w > 1.2) for (const v of [-1, 1]) if (w - 1.1 > .05) side2(b, tunnel, end, z + v * (w + 1.1) / 2, w - 1.1, y, ceil, o, T)
@@ -65,7 +72,7 @@ export function lowPlan(r, o, { turn, segs, home, core, middle, first }) {
           for (let x = 2; x < end; x += tunnel ? 6 : 9) if (!rooms.some(a => x > a.x1 - .5 && x < a.x2 + .5)) b.lamp(x, ceil, z + (tunnel ? 0 : .9), tunnel ? 1 : .8)
           // A narrow one has boxes at its edges, now on one side and now on the other.
           if (w < 2) for (let x = 5, k = z > 0 ? 1 : -1; x < end - 2; x += 6.5, k = -k) {
-            if (!b.lies(x, z, y) || rooms.some(a => x > a.x1 - 1.6 && x < a.x2 + 1.6) || hx !== null && Math.abs(x - hx) < 1.8 || this.pier && Math.abs(x - this.pier) < 1.9) continue
+            if (!b.lies(x, z, y) || rooms.some(a => x > a.x1 - 1.6 && x < a.x2 + 1.6) || hx !== null && Math.abs(x - hx) < 1.8 || pier && Math.abs(x - pier) < 1.9) continue
             const v = z + k * (w - .5), tall = b.q() < .5
             b.box(x - .55, y, v - .38, x + .55, y + (tall ? 1.7 : 1.15), v + .38, tall ? 'plate' : 'crate', tall ? '#7d8f98' : '#a88255'); b.take(x - .55, v - .38, x + .55, v + .38, y, y + 1.8)
           }

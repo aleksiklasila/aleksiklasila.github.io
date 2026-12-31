@@ -89,9 +89,10 @@ export class Build {
     return [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)]
   }
   // How much there may be around a place: 0 where it is open, more than 1 where
-  // things stand close. In patches, and the same ones for both sides. Now and then
+  // things stand close. In patches all over the map. Now and then
   // all of a height above or below the ground is open: quick, and seen by everyone.
   lies(x, z, y = 0) {
+    [x, z] = this.at(x, z)
     const roll = (a, b, c) => { const n = Math.imul(a * 73856093 ^ b * 19349663 ^ c * 83492791 ^ this.salt, 2654435761), h = Math.imul(n ^ n >>> 15, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296 }
     const level = Math.round(y / 2), v = roll(Math.floor(x / 10 + .37), Math.floor(z / 10 + .21), level)
     if (v < this.gaps || level && roll(977, 131, level) < .35) return 0

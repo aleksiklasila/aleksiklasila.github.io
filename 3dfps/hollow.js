@@ -14,7 +14,6 @@ import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
 import { open, ends } from './lots.js'
 import { cover, pick, between, weigh, fir, PROPS } from './props.js'
-import { dice } from './shared.js'
 
 const STEP = 2.9, RUN = 12 * .36, DEEP = -3, SNOW = '#ffffff', WOODS = ['#a07c54', '#8f6f4e', '#a5583f', '#6f7f78']
 export const HOLLOWS = {
@@ -47,9 +46,7 @@ Object.assign(PROPS, {
 export function hollow(r, q, plan) {
   const b = new Build(r, q), K = HOLLOWS[plan], wood = pick(q, WOODS)
   b.paints = [wood, '#7f8f94', '#b5583f']; b.bar = plan === 'radar' ? YELLOW : '#8a6a4a'
-  const F = open(b, [41, 45], [21.5, 25]), { LONG: L, SIDE: W } = F
-  F.turn = true
-  F.half = f => { const seed = r() * 1e9 | 0; for (const s of [1, -1]) { b.r = dice(seed); b.turned(s, s * F.k, () => f(s)) } b.r = r }
+  const F = open(b, [41, 45], [21.5, 25], true), { LONG: L, SIDE: W } = F
   const R = between(r, 4.7, 5.4)
   tower(b, F, K, R)
   tunnel(b, F, R)

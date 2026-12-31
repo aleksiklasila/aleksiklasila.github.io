@@ -6,6 +6,7 @@
 //
 //   crossing  a corridor on one side with a way over its roof, a narrow bridge
 //             far below on the other, and maybe a pipe walk or a small tower
+//             Or, instead of these, a crane that only one team can climb
 //   road      the same, and in the middle a wide bridge for cargo
 //   island    a third, small platform in between. The large ones are turned, so
 //             that all ways bend there
@@ -32,7 +33,7 @@ export function rig(r, q, plan) {
   const by = island ? between(r, 3.4, 5) : between(r, -1, 2.4), turn = island
   // ---- the ways across. The corridor is at -c, the bridge below at +d.
   // Halves, so that bots find their way past what lies on a narrow walk.
-  const half = (a, e) => Math.floor(between(r, a, e + 1)) + .5, c = half(10, 12), d = half(9, 12), tower = !island && !road && r() < .55, pipes = !island && !road && r() < .5, link = tower && (!pipes || r() < .5), at = tower ? half(4, 5) : half(-2, 1), wide = road ? between(r, 2.6, 3.4) : 1, hall = r() < .6
+  const half = (a, e) => Math.floor(between(r, a, e + 1)) + .5, c = half(10, 12), d = half(9, 12), crane = !island && !road && r() < .5 ? r() * 2 | 0 : -1, plain = island || road || crane >= 0, tower = !plain && r() < .6, pipes = !plain && r() < .55, link = tower && (!pipes || r() < .5), at = tower ? half(4, 5) : half(-2, 1), wide = road ? between(r, 2.6, 3.4) : 1, hall = r() < .6
   // ---- two different platforms, and either team may get either
   const marks = [drill, quarters, works, plant, pad], one = marks.splice(r() * 5 | 0, 1)[0], two = marks[r() * 4 | 0], back = r() < .7
   const sides = [one, two].map((mark, i) => {
@@ -40,32 +41,66 @@ export function rig(r, q, plan) {
     const far = (r() < .5) === !i !== !back, lz = far ? -SIDE + mark.z + between(r, .5, 1) : between(r, -1, 1), lu = 27.4 + between(r, -.6, .8)
     // The steps down at the back go up to the back, or to the front.
     const deep = between(r, 25, 29), zs = Math.min(18, d + between(r, 4, 5.4)), hole = r() < .4, rev = r() < .45, us = rev ? between(r, 19, 21.5) : deep - 6.4
-    return { mark, far, lz, lu, deep: rev ? us + 16 * .36 + 1.9 : deep, zs, us, rev, uf: between(r, 13.4, 16.2), hole, ladder: r() < .5, rows: r() * 4 | 0, wall: r() < .5, flip: r() < .5 || far && mark === quarters ? 1 : -1, notch: r() < .45 ? [between(r, 14.6, 16.2), Math.max(d + 2.6, between(r, 14, 16.5))] : null }
+    return { mark, far, lz, lu, deep: rev ? us + 16 * .36 + 1.9 : deep, zs, us, rev, uf: between(r, 13.4, 16.2), hole, rows: r() * 4 | 0, wall: r() < .5, flip: r() < .5 || far && mark === quarters ? 1 : -1, notch: r() < .45 ? [between(r, 14.6, 16.2), Math.max(d + 2.6, between(r, 14, 16.5))] : null }
   })
+  // What each has: a short way down to the bridge below, a short way up onto the
+  // corridor, or both. Who has only one of them has the other the long way round.
+  const quick = pick(r, [['down', 'up'], ['up', 'down'], ['down', 'up'], ['up', 'down'], ['both', 'down'], ['down', 'both'], ['both', 'up'], ['up', 'both'], ['both', 'both']])
+  // Who has the crane pays for it: no short way to anywhere else.
+  if (crane >= 0) { quick[crane] = 'crane'; quick[1 - crane] = 'both' }
+  sides.forEach((p, i) => { p.front = ['down', 'both'].includes(quick[i]); p.ladder = ['up', 'both'].includes(quick[i]); if (quick[i] === 'down') p.uf = between(r, 12.2, 14) })
   const on = (i, f) => b.turned(i ? 1 : -1, turn && !i ? -1 : 1, () => b.moved(by, 0, f)), gate = pipes || road ? [at - wide, at + wide] : null
   b.turned(1, k, () => {
+    if (crane >= 0) on(crane, () => jib(b, GAP + 2 * by))
     sides.forEach((p, i) => on(i, () => platform(b, p, i, { c, d, gate, starts })))
     if (island) hub(b, { c, d, sides, hall, G: GAP + by, I: IN + by })
     else across(b, { c, d, at, tower, pipes, link, sides, hall, wide: road && wide, G: GAP + by, I: IN + by })
   })
   return {
-    b, plan: { marks: sides.map(p => p.mark.name), note: sides.map(p => p.mark.name) }, indoors: .33, hub: island ? 6.4 : 0, sea: -16, drowned: -9, starts, levels: [LOW, 0, TOP, 7.2], long: LONG + by, wide: SIDE + .5,
+    b, plan: { marks: sides.map(p => p.mark.name), note: [...sides.map(p => p.mark.name), ...crane < 0 ? [] : ['crane']] }, indoors: .33, hub: island ? 6.4 : 0, sea: -16, drowned: -9, starts, levels: [LOW, 0, TOP, 7.2], long: LONG + by, wide: SIDE + .5,
     middle: { name: island ? 'Island' : 'Crossings', x: GAP + by - 1, z: 15, low: -5 }
   }
+}
+
+// A crane left standing with its arm over the other deck, and a container on its
+// hook. A way across for the side that can climb it, seen from everywhere: over
+// there it only goes down, a storey and a bit. far: how far off the other deck is.
+function jib(b, far) {
+  const { r, q } = b, z = between(r, -4.4, -1.4), y = 4.75, w = .85, back = GAP + 4.6, end = -far - between(r, 1.8, 2.6), c = pick(q, [ORANGE, YELLOW, RED]), m = GAP + 2.4, top = y + 5.4, hang = between(r, -3, 3)
+  b.slab(end, z - w, back, z + w, y, .16, 'grate', '#c9ced0')
+  for (const v of [z - w, z + w]) {
+    b.rail(end, v, back, v, y, b.T.rail); b.beam(end, y - .2, v, back, y - .2, v, .2, c)
+    // The chord below, and what joins them.
+    b.beam(end + 1.5, y - 1, z, m, y - 1.3, z, .2, c)
+    for (let x = end + 1.5; x < m - 1; x += 2) { b.beam(x, y - .2, v, x + 1, y - 1.1, z, .1, c); b.beam(x + 1, y - 1.1, z, x + 2, y - .2, v, .1, c) }
+    // The mast, one walks through it.
+    for (const x of [m - 1.1, m + 1.1]) { const o = v + Math.sign(v - z) * .3; b.box(x - .14, 0, o - .14, x + .14, y + 2.6, o + .14, 'steel', c); b.beam(x, y + 2.6, o, m, top, z, .22, c) }
+    for (let h = 0; h < y - 2; h += 1.5) { const o = v + Math.sign(v - z) * .3; b.beam(m - 1.1, h, o, m + 1.1, h + 1.5, o, .1, c) }
+    b.beam(m, top, z, end + 3, y + .05, v, .06, DARK); b.beam(m, top, z, hang, y + .05, v, .06, DARK); b.beam(m, top, z, m + 6.4, .1, v, .08, DARK)
+  }
+  b.box(m + 5.6, 0, z - 1.3, m + 7.2, 1.2, z + 1.3, 'concrete', '#8f938c')
+  // The cabin hangs beside the mast.
+  b.look(m - 1, y - 1.2, z + w + .5, m + 1, y + .9, z + w + 1.9, 'paint', c); b.look(m - 1.04, y - .4, z + w + .7, m - .98, y + .6, z + w + 1.7, 'glass', '#7fa6b5')
+  b.ladder(back + .5, z, 'w', 0, y)
+  // Its load.
+  b.container(hang, -.6, z, 'z', pick(q, b.paints)); for (const u of [-1, 1]) for (const v of [-2.8, 2.8]) b.beam(hang + u, 2, z + v, hang, y - 1.2, z, .05, DARK)
+  b.lamp(m, y + 2.4, z, 1); b.spot(hang + 4, y, z); b.spot(end + 1, y, z)
+  b.take(m - 1.6, z - 1.6, back + 1.8, z + 1.6, 0, 9, 'way'); b.take(m + 5.4, z - 1.5, m + 7.4, z + 1.5, 0, 1.3)
+  b.take(end - 2.6, z - 1.7, -far, z + 1.7, 0, 9, 'way')
 }
 
 function platform(b, p, i, { c, d, gate, starts }) {
   const { r, T } = b, { mark, lz, lu, deep, zs, us, uf } = p, run = 16 * .36, name = i ? 'RED' : 'BLUE'
   // ================ the deck, with holes where one gets down
-  const front = [uf - 1.15, d - 1.7 - run, uf + 1.15, d - 1.7], rear = [us, zs - 1.15, us + run, zs + 1.15], holes = [front, rear]
+  const front = [uf - 1.15, d - 1.7 - run, uf + 1.15, d - 1.7], rear = [us, zs - 1.15, us + run, zs + 1.15], holes = p.front ? [front, rear] : [rear]
   if (mark.hole) holes.push([lu + mark.hole[0], lz + mark.hole[1], lu + mark.hole[2], lz + mark.hole[3]])
   if (p.notch) holes.push([GAP - 1, p.notch[1], p.notch[0], SIDE + 1])
   b.slab(GAP, -SIDE, LONG, SIDE, 0, .5, 'deck', '#ffffff', holes)
   b.fence(GAP, -SIDE, LONG, SIDE, 0, [['w', -c - 1.7, -c + 1.7], ...gate ? [['w', ...gate]] : [], ...p.notch ? [['w', p.notch[1], SIDE], ['s', GAP, p.notch[0]]] : []])
   // A corner may be missing.
   if (p.notch) { const [x, z] = p.notch; b.rail(x, z, x, SIDE, 0, T.rail); b.rail(GAP, z, x, z, 0, T.rail); b.take(GAP - 1, z, x, SIDE + 1, -1, 3, 'house'); b.look(x - .25, -1.3, z, x + .25, -.5, SIDE, 'steel', YELLOW); b.look(GAP, -1.3, z - .25, x, -.5, z + .25, 'steel', YELLOW) }
-  b.take(front[0] - .1, front[1] - 1.7, front[2] + .1, front[3] + .3, 0, 2.6, 'way'); b.take(rear[0] - (p.rev ? 1.6 : .2), rear[1] - .1, rear[2] + (p.rev ? .2 : 1.6), rear[3] + .1, 0, 2.6, 'way')
-  for (const [x1, z1, x2, z2, e] of [[...front, 'n'], [...rear, p.rev ? 'w' : 'e']]) b.fence(x1, z1, x2, z2, 0, [e === 'n' ? ['n', x1, x2] : [e, z1, z2]])
+  if (p.front) b.take(front[0] - .1, front[1] - 1.7, front[2] + .1, front[3] + .3, 0, 2.6, 'way'); b.take(rear[0] - (p.rev ? 1.6 : .2), rear[1] - .1, rear[2] + (p.rev ? .2 : 1.6), rear[3] + .1, 0, 2.6, 'way')
+  for (const [x1, z1, x2, z2, e] of [...p.front ? [[...front, 'n']] : [], [...rear, p.rev ? 'w' : 'e']]) b.fence(x1, z1, x2, z2, 0, [e === 'n' ? ['n', x1, x2] : [e, z1, z2]])
   // Legs down into the sea, beams between them.
   for (const [x, z] of [[17, -15.5], [42, -15.5], [42, 15.5], [34, 6]]) { b.tube(x, -30, z, x, -.5, z, 1.7, 'paint', '#c98f2e', { solid: true, sides: 14, cap: false }); b.tube(x, -17, z, x, -13.5, z, 1.76, 'rust', '#8a5a44', { sides: 14, cap: false }) }
   b.tube(17, -30, 15.5, 17, LOW - .25, 15.5, 1.7, 'paint', '#c98f2e', { solid: true, sides: 14 })
@@ -103,8 +138,8 @@ function platform(b, p, i, { c, d, gate, starts }) {
   b.slab(GAP, n, w, s, LOW, .25, 'plate', '#98a3a4', pit ? [pit] : [])
   b.fence(GAP, n, w, s, LOW, [['w', d - 1.15, d + 1.15]]); if (pit) b.fence(...pit, LOW)
   if (p.wall) b.wall('z', w - .1, n, s, LOW, -.5, 'panel', '#8a9a93', [[n + 1, n + 4, 1.1, 2.4], [s - 5, s - 2, 1.1, 2.4]], .2)
-  b.stairs(uf, d - 1.7, 'n', LOW, 0, 2.1); p.rev ? b.stairs(us + run, zs, 'w', LOW, 0, 2.1) : b.stairs(us, zs, 'e', LOW, 0, 2.1)
-  b.take(uf - 1.2, n, uf + 1.2, d - .3, LOW, -.6, 'way'); b.take(us - (p.rev ? 0 : 1.6), zs - 1.2, us + run + (p.rev ? 1.6 : 0), zs + 1.2, LOW, -.6, 'way'); b.take(GAP, d - 1.2, us, d + 1.2, LOW, -.6, 'way')
+  if (p.front) b.stairs(uf, d - 1.7, 'n', LOW, 0, 2.1); p.rev ? b.stairs(us + run, zs, 'w', LOW, 0, 2.1) : b.stairs(us, zs, 'e', LOW, 0, 2.1)
+  if (p.front) b.take(uf - 1.2, n, uf + 1.2, d - .3, LOW, -.6, 'way'); b.take(us - (p.rev ? 0 : 1.6), zs - 1.2, us + run + (p.rev ? 1.6 : 0), zs + 1.2, LOW, -.6, 'way'); b.take(GAP, d - 1.2, us, d + 1.2, LOW, -.6, 'way')
   for (const x of [GAP + .5, w - .5]) for (const z of [n + .3, s - .3]) b.box(x - .15, LOW, z - .15, x + .15, -.5, z + .15, 'steel', T.post)
   cover(b, GAP + .3, n + .2, w - .4, s - .2, { y: LOW, l: T.under, per: 26, gap: 1.3, most: 6 })
   for (const x of [GAP + 5, w - 3]) for (const z of [n + 3, s - 3]) b.lamp(x, -.5, z, 1)

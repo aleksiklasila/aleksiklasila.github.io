@@ -31,9 +31,9 @@ export function dune(r, q, plan) {
   b.wash = 'plaster'; b.steps = ['planks', '#b08d62']; b.bar = WOOD
   const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F, m = K.make(b, F) ?? 7
   // Where the lane in the middle runs, and how deep the houses are.
-  const shift = between(r, -3, 3), lane = between(r, 2.4, 4.2), inks = [0, 1, 2].map(() => pick(q, CLAY)), edge = between(r, 3.3, 5.3)
+  const lanes = () => ({ shift: between(r, -3, 3), lane: between(r, 2.4, 4.2), edge: between(r, 3.3, 5.3) }), L = { 1: lanes(), [-1]: lanes() }, inks = [0, 1, 2].map(() => pick(q, CLAY))
   F.half(s => {
-    const W = F.LONG - 9.6 - m, alley = between(b.r, 2.8, 4.4)
+    const { shift, lane, edge } = L[s], W = F.LONG - 9.6 - m, alley = between(b.r, 2.8, 4.4)
     for (const v of [-1, 1]) {
       const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, alley), roofs = []
       row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, { v, first: !i, ink: pick(b.q, inks), roof: i === 1 && !roofs[0] })) })
@@ -54,8 +54,8 @@ export function dune(r, q, plan) {
   // The ground comes last: by then it is known where the holes are.
   b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'sand', '#e9d9bb', F.holes)
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3, 1.1] : [1.1, 3], c = pick(b.q, inks); b.box(x - w, 0, z - d, x + w, 3.4, z + d, 'plaster', c[0]); b.look(x - w - .08, 3.4, z - d - .08, x + w + .08, 3.55, z + d + .08, 'plaster', c[1]); dead(b, x, z, w, d) } })
-  F.half(() => {
-    const l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
+  F.half(s => {
+    const { shift, lane, edge } = L[s], l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
     cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
     cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['car', 3], ['jars', 3], ['cart', 2], ['crates', 2]], per: 40, gap: 1.5, most: 4, sure: true })

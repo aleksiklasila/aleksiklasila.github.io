@@ -14,7 +14,7 @@
 import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
-import { PIECES, ends, cars, depot, site } from './lots.js'
+import { PIECES, halves, ends, cars, depot, site } from './lots.js'
 import { drill } from './drill.js'
 import { dice } from './shared.js'
 
@@ -34,7 +34,7 @@ export const YARDS = {
 export function yard(r, q, plan) {
   const b = new Build(r, q), P = YARDS[plan], more = P.make(b)
   round(b, more.long, more.wide - .5, P)
-  b.bare = .32
+  b.bare = .37
   return { b, sea: -30, drowned: -20, ...more }
 }
 
@@ -42,18 +42,18 @@ function scrap(b) {
   const { r, q } = b, starts = [[], [], []], LONG = between(r, 29.5, 32), SIDE = between(r, 15.2, 16.8)
   // change: row and ditch are on the other side in the other half.
   const change = r() < .45, middle = pick(r, change ? [null, null, gantry] : [bus, gantry, heap, heap, null]), k = r() < .5 ? 1 : -1
-  const half = f => { b.turned(1, k, () => f(1)); b.turned(-1, change ? -k : k, () => f(-1)) }
+  const half = halves(b, k, change)
 
   // ---- the ground, with the ditch in it
-  const zd = between(r, 9.6, 11.2), wd = 1.5, end = between(r, 13, 17), holes = [], STEPS = 4, run = .42
+  const zd = between(r, 9.6, 11.2), wd = 1.5, long = { 1: between(r, 10, 18), [-1]: between(r, 10, 18) }, holes = [], STEPS = 4, run = .42
   const dug = (x1, z1, x2, z2) => { const a = b.area(x1, z1, x2, z2); holes.push(a) }
-  half(() => dug(change ? -1.5 : 0, zd - wd, end + STEPS * run, zd + wd))
+  half(s => dug(change ? -1.5 : 0, zd - wd, long[s] + STEPS * run, zd + wd))
   if (change) holes.push([-1.5, -zd + wd, 1.5, zd - wd])
   b.slab(-LONG, -SIDE - .4, LONG, SIDE + .4, 0, .5, 'dirt', '#ffffff', holes)
   // Walls and floor of it. A wall is left out where it opens to the other part.
   const side = (x1, z1, x2, z2) => b.box(x1, DITCH - .4, z1, x2, -.02, z2, 'concrete', '#a9a59a')
   half(s => {
-    const a = change ? -1.5 : 0
+    const a = change ? -1.5 : 0, end = long[s]
     b.box(a, DITCH - .4, zd - wd, end + .1, DITCH, zd + wd, 'dirt', '#c9c2b4')
     side(change ? 1.5 : 0, zd - wd - .25, end + STEPS * run, zd - wd); side(a, zd + wd, end + STEPS * run, zd + wd + .25)
     if (change) side(-1.75, zd - wd, -1.5, zd + wd + .25)
@@ -82,16 +82,16 @@ function scrap(b) {
   const zr = r() < .5 ? -9 : -10, through = middle === bus ? 0 : r() < .3 ? 1 : 2, core = !change && r() < .55
   const box = (x, z, along, open) => { b.container(x, 0, z, along, pick(q, b.paints), open); along === 'x' ? b.take(x - 3.05, z - 1.22, x + 3.05, z + 1.22, 0, TOP) : b.take(x - 1.22, z - 3.05, x + 1.22, z + 3.05, 0, TOP) }
   const plank = (x1, x2, z) => b.box(x1 - .25, TOP, z - .5, x2 + .25, TOP + .09, z + .5, 'planks', '#b99a6c')
-  const turnedOne = r() < .5, g1 = between(r, 2.2, 3), g2 = between(r, 2.2, 3), step = r() < .5, up = r() < .6
+  const roll = () => ({ turnedOne: r() < .5, g1: between(r, 2.2, 3), g2: between(r, 2.2, 3), step: r() < .5, up: r() < .6 }), rows = { 1: roll(), [-1]: roll() }, few = r() < .4 ? pick(r, [-1, 1]) : 0
   let first = 0
   if (core) { b.turned(1, k, () => { box(0, zr, 'x', through === 1); b.spot(0, TOP, zr) }); first = 3.05 }
   half(s => {
-    const x1 = first + (core ? g1 : change ? 2.6 : g1 / 2), x2 = x1 + 6.1, open = through === 2
+    const { turnedOne, g1, g2, step, up } = rows[s], x1 = first + (core ? g1 : change ? 2.6 : g1 / 2), x2 = x1 + 6.1, open = through === 2
     box((x1 + x2) / 2, zr, 'x', open)
     if (core || !change) plank(core ? first : 0, x1, zr)
     // The next one stands along or across.
-    const x3 = x2 + g2, w = turnedOne ? 2.44 : 6.1, x4 = x3 + w, z = turnedOne ? zr + (up ? 1 : -.4) : zr
-    box((x3 + x4) / 2, z, turnedOne ? 'z' : 'x', false); plank(x2, x3, zr)
+    const one = few === s, x3 = one ? x1 : x2 + g2, w = turnedOne ? 2.44 : 6.1, x4 = one ? x2 : x3 + w, z = turnedOne ? zr + (up ? 1 : -.4) : zr
+    if (!one) { box((x3 + x4) / 2, z, turnedOne ? 'z' : 'x', false); plank(x2, x3, zr) }
     // Up to them: steps at the end, a box in between.
     b.stairs(x4 + 3.6, zr, 'w', 0, TOP, 1.5); b.take(x4, zr - 1, x4 + 4.8, zr + 1, 0, 3, 'way')
     const cx = step ? x1 + .7 : x2 - .7, cz = zr + 1.9
@@ -105,13 +105,15 @@ function scrap(b) {
 
   // ---- what lies around. One line through the middle stays open on each side.
   const pile = r() * 1e9 | 0
-  half(() => {
-    const r2 = dice(pile)
+  half(s => {
+    const r2 = dice(pile + s)
     // Pressed cars, higher than anybody, one behind the gap of the others: there
     // is a way around each, but no line from home to home.
-    const u = between(r2, 9.6, 11.6), v = r2() < .5 ? 1 : -1
-    for (const [x, z] of [[Math.max(u, m + 2.4), .2], [u + 5.2, v > 0 ? 4.6 : -3.2], [u + 8.4, v > 0 ? -3.2 : 4.6]]) {
-      b.r = r2; b.moved(x, z, () => b.across(() => PIECES.pressed.draw(b))); b.r = r; b.take(x - 1, z - 3.4, x + 1, z + 3.4, 0, 3)
+    let v = r2() < .5 ? 1 : -1, x = Math.max(between(r2, 5, 9), m + 2.4)
+    for (let i = 0, n = 2 + r2() * 3 | 0; i < n && x < LONG - 11.5; i++, v = -v) {
+      const z = i ? v * between(r2, 2.8, 5.4) : between(r2, -2, 2), lies = r2() < .22, [w, d] = lies ? [3.4, 1] : [1, 3.4]
+      if (b.free(x - w, z - d, x + w, z + d, 0, 3, .9)) { b.r = r2; b.moved(x, z, () => lies ? PIECES.pressed.draw(b) : b.across(() => PIECES.pressed.draw(b))); b.r = r; b.take(x - w, z - d, x + w, z + d, 0, 3) }
+      x += between(r2, 3, 5.6)
     }
     b.take(m, -4.7, 21, -3.2, 0, 2, 'way'); b.take(m, 3.6, 21, 5, 0, 2, 'way')
     cover(b, m + .4, -7, LONG - 9.6, zd - wd - .6, { l: OPEN, per: 23, gap: 1.6, most: 8, edge: false })

@@ -28,10 +28,8 @@ const LOOKS = [
 ]
 
 export function shutter(r, q, plan) {
-  const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6]), { LONG: L, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
+  const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6], true), { LONG: L, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
   // Always turned around: who has the stairs on the left sees the others' on the right.
-  F.turn = true
-  F.half = f => { const seed = r() * 1e9 | 0; for (const s of [1, -1]) { b.r = again(seed); b.turned(s, s * F.k, () => f(s)) } b.r = r }
   const T = lock ? between(r, 2.2, 2.7) : cross ? between(r, 3.2, 3.9) : between(r, 1.5, 1.9), zp = lock ? 0 : between(r, drain ? 4.6 : 3.4, W - 5.2), w = lock ? between(r, 2, 2.6) : between(r, 1.25, 1.55)
   const how = pick(r, drain || lock || cross ? ['side', 'back'] : ['side', 'front', 'back']), two = cross && r() < .5, slim = W - between(r, 1.9, 2.4)
   const passes = lock ? [[0, w], [-slim, .85], [slim, .85]] : [[-zp, w], [zp, w]]
@@ -91,8 +89,6 @@ export function shutter(r, q, plan) {
   shell(b, F, I, L, W, T)
   return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, rooms: [[-L * .6, 0, 0], [0, UP, 0], [L * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: L, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
 }
-// The same dice for both rooms.
-const again = n => () => { n = n + 0x6d2b79f5 | 0; let t = Math.imul(n ^ n >>> 15, 1 | n); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 
 function block(b, I, x1, z1, x2, z2) {
   if (z2 - z1 < .05) return

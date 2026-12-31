@@ -27,10 +27,13 @@ export function silo(r, q, plan) {
   b.paints = [olive, '#8a8468', '#5d6a70']
   b.wash = 'concrete'
   const F = open(b, [37.5, 41], [18.5, 21.5]), { SIDE } = F
-  Object.assign(F, { shift: between(r, -2.8, 2.8), lane: between(r, 2.5, 4.2), edge: between(r, 3.3, 5.2), olive })
-  const m = K.make(b, F), { shift, lane, edge } = F
-  F.half(() => {
-    const W = F.LONG - 9.6 - m, gap = between(b.r, 2.8, 4.4)
+  const lanes = () => ({ shift: between(r, -2.8, 2.8), lane: between(r, 2.5, 4.2), edge: between(r, 3.3, 5.2) }), L = { 1: lanes(), [-1]: lanes() }
+  F.olive = olive
+  const m = K.make(b, F)
+  // What the middle needs goes for both sides.
+  if (F.road) for (const o of [L[1], L[-1]]) Object.assign(o, F.road)
+  F.half(s => {
+    const { shift, lane, edge } = L[s], W = F.LONG - 9.6 - m, gap = between(b.r, 2.8, 4.4)
     for (const v of [-1, 1]) {
       const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, gap), roofs = []
       row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, v, !i, i === 1 && !roofs[0])) })
@@ -50,8 +53,8 @@ export function silo(r, q, plan) {
   })
   b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'concrete', '#a9aca2', F.holes)
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3, 1.1] : [1.1, 3]; b.box(x - w, 0, z - d, x + w, 2.9, z + d, 'concrete', STONE); b.look(x - w - .06, 2.9, z - d - .06, x + w + .06, 3.05, z + d + .06, 'concrete', '#8f9288'); for (const s of [-1, 1]) along === 'x' ? b.look(x - w + .1, .25, z + s * (d + .01) - .01, x + w - .1, .65, z + s * (d + .01) + .01, 'hazard') : b.look(x + s * (w + .01) - .01, .25, z - d + .1, x + s * (w + .01) + .01, .65, z + d - .1, 'hazard') } })
-  F.half(() => {
-    const l = [['bags', 4], ['barrier', 4], ['crates', 2], ['barrels', 2], ['crate', 2], ['block', 2], ['reel', 1]]
+  F.half(s => {
+    const { shift, lane, edge } = L[s], l = [['bags', 4], ['barrier', 4], ['crates', 2], ['barrels', 2], ['crate', 2], ['block', 2], ['reel', 1]]
     cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
     cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['fork', 2], ['crates', 3], ['bags', 3], ['barrels', 1]], per: 40, gap: 1.5, most: 4, sure: true })
@@ -165,8 +168,8 @@ function dish(b, x, z, y) { b.box(x - .4, y, z - .4, x + .4, y + .8, z + .4, 'pa
 function shaft(b, F) {
   const { r } = b, P = between(r, 6.2, 6.9), Q = 6.6, m = P + between(r, 2.4, 3.2), end = m + between(r, 9, 11.5), w = 1.35
   // The tunnel comes up in the road, so that has to be wide, and lie on that side.
-  F.shift = -between(r, 2, 2.6); F.lane = between(r, 3.9, 4.3)
-  const at = F.shift - 1.5 + w * .5, lo = end - 13 * .36
+  F.road = { shift: -between(r, 2, 2.6), lane: between(r, 3.9, 4.3) }
+  const at = F.road.shift - 1.5 + w * .5, lo = end - 13 * .36
   F.holes.push([-P, -Q, P, Q])
   b.box(-P, DEEP - .4, -Q, P, DEEP, Q, 'concrete', '#8f9288')
   for (const s of [-1, 1]) b.box(-P, DEEP - .4, s * (Q + .2) - .2, P, -.02, s * (Q + .2) + .2, 'concrete', '#a4a79c')
