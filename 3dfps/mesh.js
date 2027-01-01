@@ -107,7 +107,8 @@ function tube(h, b, ink) {
   const at = h.n, slope = (b.r - b.r2) / (len || 1), wide = Math.max(1, .1 / Math.max(b.r, .01))
   // cap: both ends, none, or only the 'end'. A 'disc' is an end and nothing else.
   if (b.cap !== 'disc') for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
-    const a = i / n * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
+    // One with four sides lies along the walls, as what it stands on does.
+    const a = (i / n + (n === 4 ? .125 : 0)) * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
     const e = [0, 1, 2].map(m => s[m] * p + t[m] * q), o = [0, 1, 2].map(m => b.a[m] + d[m] * k)
     h.corner(o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, ...unit(e.map((v, m) => v + u[m] * slope)), i / n * Math.max(1, Math.round(b.r * 6.28)), k * len, c, o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, b.cap && !b.jag ? [9, 9, b.cap === true ? k * len * wide : 9, (1 - k) * len * wide] : null)
   }

@@ -8,22 +8,22 @@ import { Keep, between, pick, shuffle, from, other, step } from './keep.js'
 
 // S: from room to room, W: how wide one is inside, H: how high, U: from one
 // storey to the other.
-const S = 12, GRID = 4, ROOMS = 21, W = 10.4, H = 4.2, U = 5.6, G = (S - W) / 2
+const S = 12, ROOMS = 21, W = 10.4, H = 4.2, U = 5.6, G = (S - W) / 2
 export const CUBES = {
-  colors: { name: 'Painted cube', inks: ['#c8372c', '#2f6fd0', '#2f9a55', '#d99a26', '#7d4cc0', '#d8dedc', '#1f9a9c'], traps: ['wire', 'fire', 'pit', 'spikes', 'wires'], safe: ['plain', 'plain', 'posts', 'dark', 'walls'] },
-  embers: { name: 'Red cube', inks: ['#c8372c', '#d2691e', '#a3202a', '#d99a26', '#8c1f4a'], traps: ['fire', 'fire', 'pit', 'spikes', 'wire'], safe: ['plain', 'dark', 'posts', 'dark', 'walls'] },
-  white: { name: 'White cube', inks: ['#dfe6e6', '#cfdbe4', '#e2ddd0', '#b9d8e4', '#d3e2d2'], traps: ['wire', 'wires', 'spikes', 'wire', 'pit'], safe: ['plain', 'plain', 'plain', 'walls', 'posts'] }
+  colors: { name: 'Painted cube', inks: ['#c8372c', '#2f6fd0', '#2f9a55', '#d99a26', '#7d4cc0', '#d8dedc', '#1f9a9c'], traps: ['wire', 'fire', 'pit', 'spikes', 'wires', 'blades', 'steam'], safe: ['plain', 'plain', 'posts', 'dark', 'walls', 'blocks', 'stage', 'bars'] },
+  embers: { name: 'Red cube', inks: ['#c8372c', '#d2691e', '#a3202a', '#d99a26', '#8c1f4a'], traps: ['fire', 'fire', 'pit', 'spikes', 'wire', 'steam'], safe: ['plain', 'dark', 'posts', 'dark', 'walls', 'stage', 'bars'] },
+  white: { name: 'White cube', inks: ['#dfe6e6', '#cfdbe4', '#e2ddd0', '#b9d8e4', '#d3e2d2'], traps: ['wire', 'wires', 'spikes', 'blades', 'pit', 'blades'], safe: ['plain', 'plain', 'plain', 'walls', 'posts', 'blocks'] }
 }
 const tone = (c, t, k = '#2a2f33') => `#${[1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * (1 - t) + parseInt(k.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`
 const prime = n => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true }
 const number = (q, yes) => { for (;;) { const n = 100 + (q() * 899 | 0); if (prime(n) === yes) return n } }
 
 // Through all three directions, no room twice, and not up and down at once.
-function wander(r) {
-  const used = new Set(), way = [], key = (i, j, l) => i + j * GRID + l * GRID * GRID
+function wander(r, GX, GZ) {
+  const used = new Set(), way = [], key = (i, j, l) => i + j * GX + l * GX * GZ
   let tries = 0
   const go = (i, j, l, by) => {
-    if (i < 0 || j < 0 || i >= GRID || j >= GRID || l < 0 || l > 1 || used.has(key(i, j, l)) || ++tries > 3000) return false
+    if (i < 0 || j < 0 || i >= GX || j >= GZ || l < 0 || l > 1 || used.has(key(i, j, l)) || ++tries > 3000) return false
     used.add(key(i, j, l)); way.push([i, j, l, ''])
     if (way.length === ROOMS) return true
     const at = way.length - 1
@@ -31,18 +31,18 @@ function wander(r) {
     used.delete(key(i, j, l)); way.pop()
     return false
   }
-  return go(r() * GRID | 0, r() * GRID | 0, r() * 2 | 0, '') ? way : null
+  return go(r() * GX | 0, r() * GZ | 0, r() * 2 | 0, '') ? way : null
 }
 
 export function cube(r, q, kind) {
-  const b = new Build(r, q), k = new Keep(b), P = CUBES[kind], at = i => (i - (GRID - 1) / 2) * S
+  const b = new Build(r, q), k = new Keep(b), P = { ...CUBES[kind], face: pick(r, FACES) }, [GX, GZ] = pick(r, [[4, 4], [4, 4], [5, 3], [3, 5], [5, 4], [4, 5]]), atX = i => (i - (GX - 1) / 2) * S, atZ = j => (j - (GZ - 1) / 2) * S
   let way = null
-  while (!way) way = wander(r)
+  while (!way) way = wander(r, GX, GZ)
   const cells = new Map(), key = (i, j, l) => `${i}/${j}/${l}`
-  const fresh = (i, j, l, from, until) => { const c = { i, j, l, x: at(i), z: at(j), y: l * U, from, until, sides: {} }; cells.set(key(i, j, l), c); return c }
+  const fresh = (i, j, l, from, until) => { const c = { i, j, l, x: atX(i), z: atZ(j), y: l * U, from, until, sides: {} }; cells.set(key(i, j, l), c); return c }
   const rooms = way.map(([i, j, l], n) => Object.assign(fresh(i, j, l, n < 2 ? 0 : n, n + 1), { n }))
   // Rooms beside the way, as long as the one is there that leads to them.
-  rooms.forEach((c, n) => { for (const f of shuffle(r, ['e', 'w', 'n', 's'])) { const [x, z] = step[f], i = c.i + x, j = c.j + z; if (c.had || i < 0 || j < 0 || i >= GRID || j >= GRID || cells.has(key(i, j, c.l)) || r() < .15) continue; c.had = true; link(c, Object.assign(fresh(i, j, c.l, c.from, c.until), { n, side: true }), f, [[c.from, c.until]]) } })
+  rooms.forEach((c, n) => { for (const f of shuffle(r, ['e', 'w', 'n', 's'])) { const [x, z] = step[f], i = c.i + x, j = c.j + z; if (c.had || i < 0 || j < 0 || i >= GX || j >= GZ || cells.has(key(i, j, c.l)) || r() < .15) continue; c.had = true; link(c, Object.assign(fresh(i, j, c.l, c.from, c.until), { n, side: true }), f, [[c.from, c.until]]) } })
   way.forEach(([, , , f], n) => { if (n < ROOMS - 1) link(rooms[n], rooms[n + 1], f, [[n ? n + 1 : 0, n + 1]]) })
   // What is in which: one after the other until all of them were there.
   let traps = [], safe = [], ink = ''
@@ -53,15 +53,15 @@ export function cube(r, q, kind) {
     c.what = bad ? traps.pop() : c.n ? safe.pop() : 'plain'
     c.hatch = Object.values(c.sides).find(s => s.up)
     if (c.what === 'pit' && (c.l || c.hatch)) c.what = 'wire'
-    if (c.hatch && /^(posts|walls|spikes|fire)$/.test(c.what)) c.what = bad ? 'wire' : 'plain'
+    if (c.hatch && /^(posts|walls|spikes|fire|steam|blocks|stage)$/.test(c.what)) c.what = bad ? 'wire' : 'plain'
     c.ink = ink = pick(r, P.inks.filter(i => i !== ink))
     c.sum = [0, 1, 2].map(i => number(q, bad && i === 0)); if (bad) c.sum = shuffle(q, c.sum)
   }
   // The next one of the way is the last of each round: see newest() in stage.js.
   for (const c of [...cells.values()].sort((a, d) => !!d.side - !!a.side)) room(k, c, P, r, q, cells.get(key(c.i, c.j, 1 - c.l)))
-  const L = GRID * S / 2 + 1, last = ['boss', 'king', 'queen']
+  const last = ['boss', 'king', 'queen']
   return {
-    b, ...k.parts, plan: {}, sea: -30, drowned: -5, long: L, wide: L, levels: [0, U], least: 90, much: .6, inside: true, shifts: true, ends: 'Outside', middle: { name: 'Cube', x: 6, z: 6 }, warn: 'The rooms have moved: go on!',
+    b, ...k.parts, plan: {}, sea: -30, drowned: -5, long: GX * S / 2 + 1, wide: GZ * S / 2 + 1, levels: [0, U], least: 90, much: .6, inside: true, shifts: true, ends: 'Outside', middle: { name: 'Cube', x: 6, z: 6 }, warn: 'The rooms have moved: go on!',
     // Few of them, each of them on its own, and never quite quiet.
     pace: { gap: 1.7, most: .62, swift: 1.06 },
     foes: shuffle(r, ['spider', 'hulk', 'gasser']).concat('boss'), cast: { army: 0, pests: ['crawler', 'hound'], boss: pick(r, last), mix: { crawler: .3, hound: .08, spider: .3 } }, boss: pick(r, ['Who Built It', 'Number Zero', 'The One Inside'])
@@ -102,7 +102,7 @@ function room(k, c, P, r, q, twin) {
   for (const u of [-3.45, 0, 3.45]) for (const v of [-3.45, 0, 3.45]) if (!taken(u, v)) { b.look(x + u - 1.2, top - .05, z + v - 1.2, x + u + 1.2, top, z + v + 1.2, 'steel', steel); b.look(x + u - 1, top - .065, z + v - 1, x + u + 1, top - .05, z + v + 1, 'glow', what === 'dark' ? '#16191a' : tone(ink, .35, '#ffffff')) }
 
   // ---- walls
-  for (const f of ['n', 's', 'w', 'e']) side(k, c, f, r)
+  for (const f of ['n', 's', 'w', 'e']) side(k, c, f, r, P.face)
   if (up) {
     b.ladder(lad[0], lad[1], 'e', y, y + U)
     // Shut above and below as long as the other one is not there.
@@ -116,7 +116,7 @@ function room(k, c, P, r, q, twin) {
 
 // One wall: nine squares that shine, with lines in front of them, and a hatch in
 // the middle whether it leads anywhere or not.
-function side(k, c, f, r) {
+function side(k, c, f, r, face) {
   const { b } = k, { x, y, z, ink, what } = c, s = c.sides[f], h = S / 2, on = from(f, x, z, h, h), w = .85, t = 2.3, out = c.n === ROOMS - 1 && !c.side && !s && (!c.out || c.out === f) && !!(c.out = f)
   const put = (u1, y1, v1, u2, y2, v2, m, i, how = 'look') => { const [a, e, d, g] = on(u1, v1, u2, v2); b[how](a, y + y1, e, d, y + y2, g, m, i) }
   const steel = '#33393d', glow = what === 'dark' ? '#1b1f21' : tone(ink, .16, '#ffffff'), rim = what === 'dark' ? '#171b1d' : tone(ink, .14), deep = what === 'dark' ? '#121516' : tone(ink, .3)
@@ -127,6 +127,7 @@ function side(k, c, f, r) {
     const u = i * a * 2, m = (y1 + y2) / 2, n = (y2 - y1) / 2, e = a - .1
     put(u - e, y1, G, u + e, y2, G + .02, 'glow', rim); put(u - e + .09, y1 + .09, G + .02, u + e - .09, y2 - .09, G + .03, 'glow', glow)
     // What is in front of the light: a smaller square, and lines to it.
+    if (face !== 'nine') { FACE[face](put, u, m, e, n, steel, deep, j); return }
     put(u - e * .5, m - n * .5, G + .03, u + e * .5, m + n * .5, G + .05, 'steel', steel); put(u - e * .38, m - n * .36, G + .05, u + e * .38, m + n * .36, G + .065, 'glow', deep)
     put(u - .03, y1, G + .03, u + .03, y2, G + .045, 'steel', steel); if (i) put(u - e, m - .03, G + .03, u + e, m + .03, G + .045, 'steel', steel)
   })
@@ -147,6 +148,13 @@ function side(k, c, f, r) {
   b.gate({ when: s.when, late: 1.5 }, () => { plate(G - .14, 0, '#8d3a33', 'box') })
   if (s.out) { const [p, , , e] = on(0, 0, 0, 0); b.door(p, e, f === 'n' || f === 's' ? 'x' : 'z', w * 2, t - .12, () => { put(-w + .02, 0, -.1, w - .02, t, .1, 'steel', '#9aa3a7', 'box'); for (const v of [-.14, .1]) { put(-.55, .4, v, .55, 1.8, v + .04, 'hazard', '#ffffff') } }, 1.5, y) }
 }
+// What is in front of the light in each square of a wall: the same all through one cube.
+const FACES = ['nine', 'nine', 'bars', 'cross', 'dots']
+const FACE = {
+  bars(put, u, m, e, n, steel) { for (let i = -2; i <= 2; i++) put(u + i * e * .36 - .045, m - n, G + .03, u + i * e * .36 + .045, m + n, G + .06, 'steel', steel) },
+  cross(put, u, m, e, n, steel, deep) { for (let i = -5; i <= 5; i++) for (const s of [-1, 1]) put(u + i / 6 * e - .12, m + s * i / 6 * n - .07, G + .03, u + i / 6 * e + .12, m + s * i / 6 * n + .07, G + .05, 'steel', steel); put(u - .2, m - .2, G + .05, u + .2, m + .2, G + .08, 'glow', deep) },
+  dots(put, u, m, e, n, steel, deep) { for (const i of [-.6, 0, .6]) for (const j of [-.55, .55]) { put(u + i * e - .13, m + j * n - .13, G + .03, u + i * e + .13, m + j * n + .13, G + .055, 'steel', steel); put(u + i * e - .07, m + j * n - .07, G + .055, u + i * e + .07, m + j * n + .07, G + .07, 'glow', deep) } }
+}
 function pits(r, x, z) {
   // Around the middle, or in the corners: the ways along the walls stay.
   if (r() < .45) return [[x - 2.2, z - 2.2, x + 2.2, z + 2.2]]
@@ -161,6 +169,22 @@ function wire(b, k, c, o, axis, every, phase) {
   })
 }
 const INSIDE = {
+  // Blades on long arms, each in a lane of its own.
+  blades(b, k, c, o, r) {
+    const { x, y, z } = c, every = between(r, 3.6, 4.8)
+    for (const [i, s] of [-2.6, 0, 2.6].entries()) k.sweep(x + s - .5, z - 3.6, x + s + .5, z + 3.6, y, 'z', { ...o, every, on: every, back: true, phase: i * every * .3, deep: .5, high: 2, dmg: 26, as: 'blade' }, g => {
+      g.look(x + s - .04, y + .35, z - .75, x + s + .04, y + .6, z + .75, 'steel', '#e4ecee'); g.look(x + s - .07, y + .6, z - .6, x + s + .07, y + 1, z + .6, 'steel', '#8f999d'); g.look(x + s - .05, y + 1, z - .07, x + s + .05, y + H, z + .07, 'steel', '#3b4246'); g.look(x + s - .09, y + .98, z - .2, x + s + .09, y + 1.25, z + .2, 'hazard', '#ffffff')
+    })
+    for (const s of [-2.6, 0, 2.6]) b.look(x + s - .09, y + .01, z - 4, x + s + .09, y + .02, z + 4, 'dark', '#0c0e0f')
+  },
+  // Steam out of the floor, in a ring that goes around.
+  steam(b, k, c, o, r) { const { x, y, z } = c, every = between(r, 5, 7), l = [[-2.7, -2.7], [0, -2.7], [2.7, -2.7], [2.7, 0], [2.7, 2.7], [0, 2.7], [-2.7, 2.7], [-2.7, 0]]; l.forEach(([u, v], i) => { b.look(x + u - .8, y + .005, z + v - .8, x + u + .8, y + .03, z + v + .8, 'grate', '#8b9497'); k.steam(x + u - .9, z + v - .9, x + u + .9, z + v + .9, y, { ...o, every, on: 1.5, phase: i * every / 8, dmg: 12 }) }) },
+  // Blocks that shine, to stand behind and to get up on.
+  blocks(b, k, c) { const { x, y, z, ink } = c; for (const [u, v, h] of shuffle(b.r, [[-1.7, -1.7, 1.1], [1.7, 1.7, 1.1], [-1.7, 1.7, .6], [1.7, -1.7, 1.6], [0, 0, 1.1]]).slice(0, 3)) if (b.free(x + u - .7, z + v - .7, x + u + .7, z + v + .7, y, y + 2)) { b.box(x + u - .6, y, z + v - .6, x + u + .6, y + h, z + v + .6, 'steel', '#3b4246'); b.look(x + u - .5, y + h, z + v - .5, x + u + .5, y + h + .02, z + v + .5, 'glow', tone(ink, .2, '#ffffff')); b.look(x + u - .62, y + .2, z + v - .5, x + u + .62, y + h - .15, z + v + .5, 'glow', tone(ink, .25)); b.take(x + u - .6, z + v - .6, x + u + .6, z + v + .6, y, y + 2) } },
+  // The middle is higher.
+  stage(b, k, c) { const { x, y, z, ink } = c, w = 1.9; if (!b.free(x - w, z - w, x + w, z + w, y, y + 2)) return; b.box(x - w, y, z - w, x + w, y + .42, z + w, 'plate', tone(ink, .5)); b.box(x - w + .5, y + .42, z - w + .5, x + w - .5, y + .84, z + w - .5, 'plate', tone(ink, .4)); b.look(x - w - .02, y + .3, z - w - .02, x + w + .02, y + .36, z + w + .02, 'glow', tone(ink, .2, '#ffffff')) },
+  // Bars across the room: they see one, and one sees them.
+  bars(b, k, c) { const { x, y, z } = c, t = b.r() < .5; for (const s of [-1, 1]) for (let u = -3.6; u <= 3.7; u += .36) { if (Math.abs(u) < 1.5) continue; const X = t ? x + s * 1.9 : x + u, Z = t ? z + u : z + s * 1.9; if (b.free(X - .3, Z - .3, X + .3, Z + .3, y, y + 2)) b.box(X - .04, y, Z - .04, X + .04, y + H, Z + .04, 'steel', '#4b5357') } },
   wire(b, k, c, o, r) { wire(b, k, c, o, r() < .5 ? 'x' : 'z', between(r, 7, 9), r() * 7) },
   wires(b, k, c, o, r) { const e = between(r, 9, 11); wire(b, k, c, o, 'x', e, 0); wire(b, k, c, o, 'z', e, e * .25) },
   // Fire out of the floor, first here and then there.

@@ -167,7 +167,7 @@ function house(r, q, o) {
     outside(k, -X, -Z, X, Z)
   })
   turn ? b.across(make) : make()
-  return done(k, { levels: [...new Set([...floors.map(f => f[0] * H), 0])].sort((a, c) => a - c), foes: ['hound', 'gasser', pick(r, ['hulk', 'hulk']), 'boss'], cast: { army: .85, pests: ['rats'], boss: 'boss', mix: { rats: .16 } }, boss: pick(r, ['The Butcher', 'The Farmer', 'The Widower']) })
+  return done(k, { levels: [...new Set([...floors.map(f => f[0] * H), 0])].sort((a, c) => a - c), foes: [...shuffle(r, ['hound', 'gasser', pick(r, ['hulk', 'hulk'])]), 'boss'], cast: { army: .85, pests: ['rats'], boss: 'boss', mix: { rats: .16 } }, boss: pick(r, ['The Butcher', 'The Farmer', 'The Widower']) })
 }
 
 // One high room with a gallery to jump down from, a crypt, and a side room.
@@ -226,7 +226,7 @@ function church(r, q) {
     outside(k, -X, -Z, X, Z, [[X, w1, X + depth, w2]])
   })
   turn ? b.across(make) : make()
-  return done(k, { levels: [-H, 0, H], foes: ['hound', 'hulk', pick(r, ['gasser', 'gasser']), 'boss'], cast: { army: .7, pests: ['rats'], boss: 'boss' }, boss: pick(r, ['The Sexton', 'The Bishop']) })
+  return done(k, { levels: [-H, 0, H], foes: [...shuffle(r, ['hound', 'hulk', pick(r, ['gasser', 'gasser'])]), 'boss'], cast: { army: .7, pests: ['rats'], boss: 'boss' }, boss: pick(r, ['The Sexton', 'The Bishop']) })
 }
 
 function done(k, more) {

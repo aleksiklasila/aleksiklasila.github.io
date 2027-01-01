@@ -9,15 +9,17 @@ import { cover, PROPS, footed } from './props.js'
 // S: one stretch of the road, R: half as wide as the road is, D: how deep the houses.
 const S = 20, GRID = 5, PARTS = 21, h = S / 2, D = 3.5, R = h - D
 export const STREETS = {
-  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['brick', '#8d6a62'], ['concrete', '#b3a68f']], road: ['gravel', '#77767a'], parts: ['jam', 'square', 'market', 'tram', 'works', 'crash', 'trees'], l: [['car', 5], ['barrier', 2], ['crates', 1], ['bags', 1], ['skip', 1]], boss: ['Old Colossus', 'The Bell Breaker'], old: true },
-  docks: { name: 'Harbour road', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], road: ['concrete', '#84857f'], parts: ['stacks', 'jam', 'overpass', 'works', 'crash', 'post', 'stacks'], l: [['container', 2], ['crates', 3], ['fork', 2], ['car', 3], ['barrels', 2], ['bags', 1]], boss: ['The Quay Tyrant', 'Old Colossus'] },
-  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], road: ['concrete', '#6c6f74'], parts: ['jam', 'overpass', 'tram', 'post', 'crash', 'square', 'works'], l: [['car', 6], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
+  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['brick', '#8d6a62'], ['concrete', '#b3a68f']], road: ['gravel', '#77767a'], parts: ['jam', 'square', 'market', 'tram', 'works', 'crash', 'trees', 'fallen', 'fair'], l: [['car', 5], ['barrier', 2], ['crates', 1], ['bags', 1], ['skip', 1]], boss: ['Old Colossus', 'The Bell Breaker'], old: true },
+  docks: { name: 'Harbour road', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], road: ['concrete', '#84857f'], parts: ['stacks', 'jam', 'overpass', 'works', 'crash', 'post', 'stacks', 'fallen', 'fuel', 'camp'], l: [['container', 2], ['crates', 3], ['fork', 2], ['car', 3], ['barrels', 2], ['bags', 1]], boss: ['The Quay Tyrant', 'Old Colossus'] },
+  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], road: ['concrete', '#6c6f74'], parts: ['jam', 'overpass', 'tram', 'post', 'crash', 'square', 'works', 'camp', 'fuel', 'fallen'], l: [['car', 6], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
 }
 
 export function street(r, q, kind) {
   const b = new Build(r, q), k = new Keep(b), P = STREETS[kind], at = i => (i - (GRID - 1) / 2) * S
+  // Some roads go far before they turn, others wind.
+  const bend = pick(r, [.3, .6, .8, .92])
   let way
-  while (!(way = snake(r, GRID, GRID, PARTS, null, .72))) { /* another try */ }
+  while (!(way = snake(r, GRID, GRID, PARTS, null, bend))) { /* another try */ }
   const used = new Map(way.map(([i, j], n) => [i + j * GRID, n])), fires = []
   let bag = []
   way.forEach(([i, j, on], n) => {
@@ -51,7 +53,7 @@ export function street(r, q, kind) {
     b, ...k.parts, plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 150, fires, middle: { name: 'City', x: 6, z: 6 }, warn: 'They are right behind you: go on!', ends: 'Flown out', mark: n => n < 20 ? `${(21 - n) * 20} m to go` : 'The landing ground',
     // Many of them, and fast, in one wave after the other.
     much: 1.2, lies: 1.1, pace: { gap: .5, most: 1.35, swift: 1.16, burst: 9, lull: 4.5 },
-    foes: ['hound', 'gasser', 'hulk', 'boss'], cast: { army: .3, pests: ['rats', 'hound'], boss: 'boss', mix: { rats: .12, hound: .12 } }, boss: pick(r, P.boss)
+    foes: [...shuffle(r, shuffle(r, ['hound', 'gasser', 'hulk', 'spitter']).slice(0, 3)), 'boss'], cast: { army: .3, pests: ['rats', 'hound'], boss: 'boss', mix: { rats: .12, hound: .12 } }, boss: pick(r, P.boss)
   }
 }
 
@@ -169,6 +171,34 @@ const PARTS_ = {
   trees(b, k, c, P, r) { b.look(-h, 0, -1, h, .03, 1, 'cloth', '#4f5e3f'); let i = 0; for (const x of [-7, -3.5, 0, 3.5, 7]) if (b.free(x - .3, -.3, x + .3, .3, 0, 3)) tree(b, x, 0, i++); for (const [x, z] of [[-4, 3.8], [3, -3.8], [6, 3.8]]) if (r() < .7) wreck(b, k, c, x, z) },
   // Stalls in rows, with cloth over them.
   market(b, k, c, P, r) { for (const z of [-3.4, 3.4]) for (const x of [-4.4, 0, 4.4]) { if (r() < .25 || !b.free(x - 1.5, z - .7, x + 1.5, z + .7)) continue; const ink = pick(r, SHADES); b.box(x - 1.3, 0, z - .5, x + 1.3, .95, z + .5, 'planks', '#9a7c55'); b.take(x - 1.4, z - .8, x + 1.4, z + .8, 0, 3); for (const s of [-1, 1]) for (const t of [-1, 1]) b.beam(x + s * 1.35, 0, z + t * .8, x + s * 1.35, 2.5 - t * .2, z + t * .8, .06, '#6d553c'); for (let i = 0; i < 6; i++) b.beam(x - 1.3 + i * .52, 2.72, z - .95, x - 1.3 + i * .52, 2.28, z + .95, .5, i % 2 ? '#c9c2ae' : ink, .03, 'cloth'); for (let i = 0; i < 4; i++) b.look(x - 1.1 + i * .6, .95, z - .3, x - .7 + i * .6, 1.15, z + .25, 'crate', ['#b08a5c', '#8a9a5c', '#b0643c'][i % 3]) } },
+  // A house that came down over half of the road, and still burns.
+  fallen(b, k, c, P, r) {
+    const s = r() < .5 ? 1 : -1, [m, i] = pick(r, P.walls)
+    for (const [x, z, h] of [[-4.6, 4.3, 2.1], [-1.6, 3.9, 2.8], [1.6, 4.4, 2.3], [4.6, 4.1, 1.7], [0, 1.7, 1.1]]) if (b.free(x - 1.5, s * z - 1.2, x + 1.5, s * z + 1.2, 0, 3)) { b.rock(x, 0, s * z, 3, h, 2.3, m === 'corr' ? 'concrete' : m, i); b.take(x - 1.5, s * z - 1.2, x + 1.5, s * z + 1.2) }
+    for (const [x, u] of [[-3.2, .5], [.4, -.4], [3.4, .6]]) b.beam(x, .2, s * 1.4, x + u, 3.4, s * 5.4, .2, '#5f4a36', .2, 'planks')
+    for (const [x, z] of [[-3.1, 3], [3.2, 3.2]]) { const [X, Z] = b.at(x, s * z); c.fires.push([X, 1.1, Z, 1]) } b.lamps.push({ x: b.at(0, s * 2)[0], y: 2.4, z: b.at(0, s * 2)[1], bright: 2 })
+    for (const x of [-2, 3]) k.comes([[x, .6, s * 3.2], [x, 1.9, s * 2.4], [x, 0, -s * .2]], { ...c.o, how: 'climb', time: 1.6, near: 4 })
+  },
+  // Where the children were: a roundabout that nobody turned off.
+  fair(b, k, c, P, r) {
+    const A = pick(r, ['#c8372c', '#2f6fd0', '#d99a26']), w = 2.9; b.tube(0, 0, 0, 0, .35, 0, w, 'planks', '#a98a66', { sides: 12 }); b.box(-2, 0, -2, 2, .35, 2, 'planks', '#a98a66'); b.tube(0, .35, 0, 0, 3.3, 0, .55, 'paint', '#e8dcc0', { solid: true, sides: 10 }); b.tube(0, 3.3, 0, 0, 4.9, 0, w + .4, 'cloth', A, { sides: 12, r2: .15 }); b.tube(0, 3, 0, 0, 3.3, 0, w + .4, 'paint', '#e8dcc0', { sides: 12 })
+    for (let i = 0; i < 8; i++) { const [u, v] = [[1, 0], [.7, .7], [0, 1], [-.7, .7], [-1, 0], [-.7, -.7], [0, -1], [.7, -.7]][i], x = u * 2.2, z = v * 2.2; b.tube(x, .35, z, x, 3.1, z, .035, 'steel', '#d9c27a', { sides: 6 }); b.look(x - .45, 1 + i % 3 * .15, z - .16, x + .45, 1.4 + i % 3 * .15, z + .16, 'paint', i % 2 ? '#e4ddcc' : '#6a4a3a'); b.look(x + .3, 1.35 + i % 3 * .15, z - .1, x + .55, 1.8 + i % 3 * .15, z + .1, 'paint', i % 2 ? '#e4ddcc' : '#6a4a3a'); b.look(u * 3.3 - .08, 3.05, v * 3.3 - .08, u * 3.3 + .08, 3.22, v * 3.3 + .08, 'glow', i % 2 ? '#ffd76a' : '#ff8a5a') }
+    b.take(-w - .2, -w - .2, w + .2, w + .2, 0, 5); b.lamp(0, 2.9, 1.6, 1.4); b.lamp(0, 2.9, -1.6, 1.4)
+    for (const [x, z] of shuffle(r, [[-6.4, -4], [6.4, 4], [-6.4, 4], [6.4, -4]]).slice(0, 2)) { const C = pick(r, SHADES); if (!b.free(x - 1.3, z - .9, x + 1.3, z + .9)) continue; b.box(x - 1.2, 0, z - .8, x + 1.2, 1.05, z + .8, 'planks', C); for (const s of [-1, 1]) for (const t of [-1, 1]) b.beam(x + s * 1.15, 1, z + t * .75, x + s * 1.15, 2.4, z + t * .75, .07, '#6b5a48'); b.tube(x, 2.4, z, x, 3.2, z, 1.7, 'cloth', C, { sides: 4, r2: .1 }); b.take(x - 1.3, z - .9, x + 1.3, z + .9, 0, 3) }
+  },
+  // Pumps under a roof, and one of them burns.
+  fuel(b, k, c, P, r) {
+    const C = pick(r, ['#b5483a', '#3f6f94', '#4f8a5a']); b.box(-4.6, 3.5, -2.7, 4.6, 4, 2.7, 'paint', '#e4e0d2'); b.look(-4.65, 3.6, -2.75, 4.65, 3.85, 2.75, 'paint', C); for (const x of [-3.6, 3.6]) { b.box(x - .18, 0, -.18, x + .18, 3.5, .18, 'steel', '#c9ccc6'); b.take(x - .2, -.2, x + .2, .2) }
+    for (const x of [-1.8, 1.8]) { b.box(x - 1, 0, -.5, x + 1, .16, .5, 'concrete', '#b7b3a8'); for (const u of [-.5, .5]) { b.box(x + u - .28, .16, -.24, x + u + .28, 1.75, .24, 'paint', C); b.look(x + u - .2, 1.2, -.26, x + u + .2, 1.55, .26, 'screen', '#9fd8e0') } b.take(x - 1, -.5, x + 1, .5) }
+    const [X, Z] = b.at(-1.3, 0); c.fires.push([X, 1.7, Z, .9]); b.lamp(0, 3.48, 1.4, 1.6); b.lamp(0, 3.48, -1.4, 1.6)
+    for (const [x, z] of [[-2, 2.2], [2.4, -2.2], [6.3, 3.8]]) if (r() < .7) wreck(b, k, c, x, z + Math.sign(z) * .3)
+    for (const x of [-4.2, 3]) k.drops(x, 4, 2.5, 0, { ...c.o, near: 4 }, x, 3.9)
+  },
+  // Tents of those who were to help.
+  camp(b, k, c, P, r) {
+    for (const [x, z] of [[-5.4, -3.4], [0, -3.7], [5.4, -3.4], [-3, 3.7], [3, 3.6]]) { if (r() < .2 || !b.free(x - 1.6, z - 1.4, x + 1.6, z + 1.4, 0, 2.6)) continue; const red = r() < .35, C = red ? '#d8d4c6' : '#5f6a4a'; for (let i = 0; i < 5; i++) b.box(x - 1.5, i * .44, z - 1.3 + i * .25, x + 1.5, i * .44 + .44, z + 1.3 - i * .25, null); b.tube(x, .55, z, x, 2.5, z, 2.25, 'cloth', C, { sides: 4, r2: .12 }); b.look(x - 1.52, 0, z - 1.52, x + 1.52, .56, z + 1.52, 'cloth', C); b.beam(x, 2.4, z, x, 2.9, z, .06, DARK); { const s = z > 0 ? -1 : 1; b.look(x - .45, 0, z + s * 1.5 - .05, x + .45, .56, z + s * 1.5 + .05, 'dark', '#14170f'); if (red) { b.look(x + .75, .1, z + s * 1.5 - .06, x + .9, .5, z + s * 1.5 + .06, 'paint', '#b23a34'); b.look(x + .62, .23, z + s * 1.5 - .06, x + 1.03, .37, z + s * 1.5 + .06, 'paint', '#b23a34') } } b.take(x - 1.6, z - 1.4, x + 1.6, z + 1.4); const s = z > 0 ? -1 : 1; if (c.n) k.comes([[x, -.3, z], [x, .2, z + s * 1.2], [x, 0, z + s * 2.3]], { ...c.o, how: 'climb', time: 1.3, near: 3.6 }) }
+    for (const [x, z] of [[-7, 0], [7, 0]]) { b.beam(x, 0, z, x, 4, z, .1, DARK); b.lamp(x, 4, z, 2) }
+  },
   // Left where it stood. One can go through it.
   tram(b, k, c, P, r) {
     const C = pick(r, ['#b5483a', '#4a7a5a', '#c9a13a']), w = 1.35, l = 7, doors = [-3.6, 2.4]

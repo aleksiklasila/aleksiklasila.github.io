@@ -8,7 +8,8 @@ import { cover, furnish } from './props.js'
 
 const NAMES = ['Engine deck', 'Lower deck', 'Middle deck', 'Open deck', 'Boat deck']
 // When each deck opens. There are three below, one open one, and the roof.
-const OPEN = [0, 5, 9, 13, 17], Y = [-3 * H, -2 * H, -H, 0, H], Z = 6.2
+let OPEN = [0, 5, 9, 13, 17]
+const Y = [-3 * H, -2 * H, -H, 0, H], Z = 6.2
 // How high the water is: at the floor at first, up to the knees, and over one's head
 // soon after the next deck is open.
 function rising() {
@@ -17,20 +18,25 @@ function rising() {
   return out.map(([n, y], i) => [n, Math.max(y, ...out.slice(0, i).map(o => o[1]))])
 }
 export const SHIPS = {
-  ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: ['engine', 'cars', 'cabins'], deck: 'planks', boss: ['Old Pincer', 'The Bilge King'] },
-  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'], find: ['urchin', o => o.from === 9, 'among the cargo'] },
-  liner: { name: 'Old liner', hull: '#2c343a', ink: '#a03a2c', decks: ['engine', 'cabins', 'saloon'], deck: 'planks', boss: ['The Bilge King', 'The Ballroom King'] }
+  ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: [['engine', 'cars'], ['cars', 'galley', 'saloon'], ['cabins', 'saloon', 'galley', 'ward']], deck: 'planks', boss: ['Old Pincer', 'The Bilge King'] },
+  freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: [['engine', 'hold'], ['hold', 'engine', 'cars'], ['hold']], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'], find: ['urchin', o => Math.abs(o.at[1] - Y[2]) < .5, 'among the cargo'] },
+  liner: { name: 'Old liner', hull: '#2c343a', ink: '#a03a2c', decks: [['engine', 'galley'], ['cabins', 'ward', 'galley'], ['saloon', 'cabins']], deck: 'planks', boss: ['The Bilge King', 'The Ballroom King'] }
 }
 const INSIDE = {
   engine: { l: [['machine', 4], ['boiler', 3], ['pump', 3], ['barrels', 1], ['tank', 1]], wall: ['panel', '#7f8f8c'], floor: ['grate', '#9aa3a6'], rooms: 1 },
   cars: { l: [['car', 7], ['fork', 1], ['pallets', 1]], wall: ['panel', '#c3c9c6'], floor: ['deck', '#9aa39e'], rooms: 0 },
   hold: { l: [['container', 3], ['crates', 4], ['pallets', 2], ['barrels', 2], ['reel', 1]], wall: ['panel', '#8b9390'], floor: ['plate', '#8f938f'], rooms: 1 },
   cabins: { names: ['bunks', 'bunks', 'lockers', 'office'], wall: ['panel', '#cfc6b0'], floor: ['cloth', '#7a4f48'], rooms: 3 },
+  galley: { names: ['kitchen', 'mess', 'store', 'kitchen'], wall: ['panel', '#cdd4d2'], floor: ['concrete', '#8d9490'], rooms: 2 },
+  ward: { names: ['bunks', 'office', 'bunks', 'store'], wall: ['panel', '#b9cfc8'], floor: ['concrete', '#a7b3ae'], rooms: 3 },
   saloon: { names: ['mess', 'mess', 'wait', 'office'], wall: ['planks', '#a07a56'], floor: ['planks', '#a98a66'], rooms: 2 }
 }
 
 export function ferry(r, q, kind) {
-  const b = new Build(r, q), k = new Keep(b), P = SHIPS[kind], leaks = [], fires = [], X = 15.2 + (r() * 3 | 0), len = Math.round(H / .25) * .36
+  const b = new Build(r, q), k = new Keep(b), S = SHIPS[kind], P = { ...S, decks: S.decks.reduce((l, d) => [...l, pick(r, d.filter(k => k !== l.at(-1) || d.length < 2))], []) }, leaks = [], fires = [], X = 15.2 + (r() * 3 | 0), len = Math.round(H / .25) * .36
+  // How long each deck holds.
+  OPEN = pick(r, [[0, 5, 9, 13, 17], [0, 4, 9, 13, 17], [0, 4, 8, 13, 17], [0, 5, 9, 14, 17], [0, 3, 8, 12, 16], [0, 5, 8, 12, 16], [0, 4, 8, 11, 16]])
+  const open_ = OPEN
   const make = () => {
     // The stairs go up on one side and then on the other.
     const side = r() < .5 ? 1 : -1, holes = {}
@@ -51,7 +57,7 @@ export function ferry(r, q, kind) {
     open(k, r, P, X, holes, side, A, ox)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)
-  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: rising(), leaks, fires, heels: r() < .5 ? 1 : -1, ends: 'In the lifeboat', mark: n => NAMES[OPEN.findLastIndex(o => o <= n)], pace: { gap: .85, most: .85, swift: 1.06 }, long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['crab', 'spitter', 'hulk', 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: rising(), leaks, fires, heels: r() < .5 ? 1 : -1, ends: 'In the lifeboat', mark: n => NAMES[open_.findLastIndex(o => o <= n)], pace: { gap: .85, most: .85, swift: 1.06 }, long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: [...shuffle(r, ['crab', ...shuffle(r, ['spitter', 'hulk', 'gasser', 'hound']).slice(0, 2)]), 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
 }
 
 // What is left of a wall from a to c between its doors, for what is fixed to it.
