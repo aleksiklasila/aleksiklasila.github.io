@@ -1,90 +1,108 @@
-// A course is a place, a difficulty, how many holes, how long they are, and which
-// holes. Its code brings the same one back, for a rematch or for a friend.
-import { dice } from './shared.js'
-import { SPOTS, PLACES, PLAIN, LEVELS, LONGS, build, kindOf } from './holes.js'
-import { GOOD } from './good.js'
-import { idOf } from './records.js'
+// Where the holes come from: each one is made when it is its turn, from the rules in
+// holes.js, and thrown away until one works. Of some that come up the one is taken that
+// is closest to what one asked for, and not like the last ones.
+// A course is how many holes, and what one leaves out of all there is. It has a code of
+// the holes that were there, for a rematch or for a friend.
+import { BALL, clamp } from './shared.js'
+import { SPOTS, PLACES, PLAIN, TIERS, LONGS, build, clash, crowded, bareRun, kindOf } from './holes.js'
+import { Flow, careless, straight } from './bot.js'
 
-export const LENGTHS = [3, 9, 18]
-const LETTERS = 'GCWVHFOT'
-export const TOUR = 'tour'
-// In place of one length: some of each.
-export const MIXED = LONGS.length
-const spots = [...SPOTS, TOUR]
-// Each is: how rough it was made, how hard it was found to be, its par, its seed.
-// They are in order, the easiest first, and rank tells where it is, from 0 to 1.
-export const pool = (place, level, long) => GOOD[place][level][long].split(' ').map((v, i, l) => ({ tier: +v[0], hard: parseInt(v.slice(1, 3), 36) / 20, par: +v[3], seed: parseInt(v.slice(4), 36), rank: i / l.length }))
-
-export const anySeed = () => Math.random() * 36 ** 4 | 0
-
-const known = {}
-export const holes = (place, level, long) => known[place + level + long] ||= pool(place, level, long).map(h => ({ ...h, place, level, long, kind: kindOf(place, h.tier, h.seed) }))
-const placeAt = ({ place, count }, i) => place === TOUR ? SPOTS[Math.floor(i * SPOTS.length / count) % SPOTS.length] : place
-// Like from a pile of cards: what was not there yet since it was last shuffled, and
-// of that first what does not have to wait. deck: { seen, late }, names of holes in
-// the order they came, see records.js.
-const NEW = { seen: [], late: [] }
-function pickOf(l, { seen, late }) {
-  for (const no of [new Set([...seen, ...late]), new Set(seen)]) { const left = l.filter(h => !no.has(idOf(h))); if (left.length) return left }
-  // The pile ends within a round: on with the half that came first.
-  const when = new Map(seen.map((id, i) => [id, i]))
-  return [...l].sort((a, b) => when.get(idOf(a)) - when.get(idOf(b))).slice(0, Math.ceil(l.length / 2))
-}
-function deal(c, deck, rnd) {
-  const { level, count, long } = c, out = []
-  // Mixed ones: each length equally often, in any order.
-  const longs = Array.from({ length: count }, (_, i) => long === MIXED ? i % MIXED : long)
-  if (long === MIXED) { if (count < MIXED) longs.forEach((_, i) => longs[i] = Math.floor((i + rnd()) * MIXED / count)); for (let i = count - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [longs[i], longs[j]] = [longs[j], longs[i]] } }
-  for (let i = 0; i < count; i++) {
-    const kinds = new Set(out.map(h => h.kind)), left = holes(placeAt(c, i), level, longs[i]).filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind)))
-    // Of what is new, rather another idea than one that this round already has. If all
-    // were there, a plain one may come again, but a showpiece only if nothing else is left.
-    const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
-    // The carousel is mostly luck, so it is not in a hurry.
-    const calm = other.filter(h => h.kind !== 'carousel'), again = l.filter(h => PLAIN.has(h.kind)), from = calm.length && rnd() < .85 ? calm : other.length ? other : again.length ? again : l
-    // As often a plain one as one with a trick.
-    const plain = rnd() < .5, half = from.filter(h => PLAIN.has(h.kind) === plain), some = half.length ? half : from
-    out.push(some[rnd() * some.length | 0])
-  }
-  return out
-}
-// Which holes, with their pars. c has a list of them, or a seed to deal by.
-export const plan = c => c.list ? c.list.map(([n, i], k) => holes(placeAt(c, k), c.level, n)[i]) : deal(c, NEW, dice(c.seed * 40503 + c.level * 97 + spots.indexOf(c.place) * 11 + c.long * 6151))
-const listed = (c, l) => ({ ...c, list: l.map(h => [h.long, holes(h.place, h.level, h.long).indexOf(h)]) })
-// A new course, of holes that were not there yet as long as there are any.
-export const fresh = (c, deck = NEW) => listed(c, deal(c, deck, Math.random))
-
-// The same course with another hole in one place: a new one, and of a kind that it
-// does not have yet, if there is one.
-export function swap(c, k, deck = NEW) {
-  const l = plan(c), h = l[k], mine = { seen: [...deck.seen, ...l.map(idOf)], late: deck.late }
-  let to = null
-  for (let i = 0; i < 25 && (!to || l.includes(to) || l.some(o => o.kind === to.kind)); i++) { const [n] = deal({ place: h.place, level: h.level, count: 1, long: h.long }, mine, Math.random); if (!to || !l.includes(n)) to = n }
-  return listed(c, l.map((o, i) => i === k ? to : o))
+// 0 goes on until one has had enough.
+export const LENGTHS = [3, 9, 18, 0]
+const BITS = 14, MANY = 1 << BITS
+// How hard an idea is at a place, 0 to 1: they are in that order there, first the plain
+// ones and then the others.
+const ranks = {}
+const rank = (place, kind) => (ranks[place] ||= Object.fromEntries([true, false].flatMap(plain => Object.keys(PLACES[place].kinds).filter(k => PLAIN.has(k) === plain).map((k, i, l) => [k, i / (l.length - 1)]))))[kind]
+// What holes can be like. Of each row a hole is one: [its key, its name], f tells which.
+// One can leave out any of them, but not a whole row. Where the second one has no name it
+// is just a hole without the first, and is always fine.
+const keys = h => h.patches.flatMap(p => p.keys || []).map(k => k[1]), yes = b => b ? 0 : 1
+export const SORTS = [
+  { name: 'Places', all: SPOTS.map(p => [p, PLACES[p].name]), f: h => SPOTS.indexOf(h.place) },
+  { name: 'Length', all: LONGS.map((l, i) => [`long${i}`, l.name]), f: h => h.long },
+  // Mostly by its idea, so that none is easy here and hard there.
+  { name: 'Difficulty', all: [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], f: h => { const v = rank(h.place, h.kind) * 1.6 + h.tier / (TIERS.length - 1) * .4; return v < .7 ? 0 : v < 1.3 ? 1 : 2 } },
+  { name: 'On the course', all: [['moving', 'Moving'], ['still', 'Still']], f: h => yes(h.movers.length || h.patches.some(p => p.move || p.timed)) },
+  { name: 'On the course', all: [['basic', 'Basic'], ['special', 'Special']], f: h => yes(PLAIN.has(h.kind)) },
+  { name: 'On the course', all: [['jumps', 'Jumps'], ['', '']], f: h => yes(h.hops.length || h.tracks.length) },
+  { name: 'On the course', all: [['hilly', 'Hilly'], ['flat', 'Flat']], f: h => yes(h.patches.some(p => p.bumps.some(b => Math.abs(b.h) > .07)) || Math.max(...keys(h)) - Math.min(...keys(h)) > .1) },
+  { name: 'On the course', all: [['bends', 'Bends'], ['', '']], f: h => yes(h.patches.reduce((n, p) => n + (p.kind === 'arc' ? p.L / p.R : 0), 0) > .6) },
+  { name: 'On the course', all: [['water', 'Water, gaps'], ['', '']], f: h => yes(h.pools.length || h.patches.some(p => p.voids.length)) },
+  { name: 'On the course', all: [['pads', 'Pads, pipes'], ['', '']], f: h => yes(h.pipes.length || h.patches.some(p => p.zones.some(z => z.type !== 'sand' && z.type !== 'ice'))) }
+]
+const [PLACE, LONG, LEVEL] = SORTS
+// Draws one of a row that is not left out, and not the last one again.
+function draw({ all }, no, rnd, last) { const l = all.map((_, i) => i).filter(i => !no.includes(all[i][0])), other = l.filter(i => i !== last), o = other.length ? other : l; return o[rnd() * o.length | 0] }
+// Leaves something out, or takes it back in. If nothing of its row would be left, all
+// the others of it are in again.
+export function flip(no, key) {
+  if (no.includes(key)) return no.filter(k => k !== key)
+  const row = SORTS.find(o => o.all.some(([k]) => k === key)).all.map(([k]) => k), l = [...no, key]
+  return row.every(k => l.includes(k)) ? l.filter(k => k === key || !row.includes(k)) : l
 }
 
-// The code: the place, level, number and length, and then one number for all holes.
-export function codeOf(c) {
-  const { list } = c.list ? c : listed(c, plan(c))
-  return LETTERS[spots.indexOf(c.place)] + (c.level + 1) + LENGTHS.indexOf(c.count) + c.long + list.reduce((v, [n, i]) => c.long === MIXED ? v * 256n + BigInt(i * 4 + n) : v * 64n + BigInt(i), 1n).toString(36).toUpperCase()
+// A hole by its number. Each number is another one, and the same one each time.
+const name = (place, long, n) => { const tier = n % TIERS.length; return { place, long, tier, seed: n, kind: kindOf(place, tier, n) } }
+// Whether it works: nothing collides, there is a way to the cup, and that is not just
+// straight ahead. Then its par, otherwise 0. kind: any that can be played will do.
+function works(h, hole = build(h.place, h.tier, h.seed, h.long), kind = false) {
+  if (clash(hole)) return 0
+  const flow = new Flow(hole), way = flow.dist(hole.tee.x, hole.tee.y - BALL, hole.tee.z); if (way >= 99) return 0
+  // On these two the lane is not the way.
+  if (!kind && (crowded(hole) || bareRun(hole) > 2.5 && !['pier', 'pipes'].includes(h.kind))) return 0
+  // How many strokes it has to take someone who does not aim.
+  const aim = [3, 3, 4, 5][h.long]; if (!kind && (careless(hole, flow, aim) < aim || !h.long && straight(hole) >= .3)) return 0
+  return clamp(Math.round(1.1 + way * .23 + h.tier * .3), 2, 9)
 }
-export function courseOf(code) {
-  const m = /^([GCWVHFOT])([1-3])([0-2])([0-4])([0-9A-Z]{4,30})$/.exec(String(code || '').replace(/\s/g, '').toUpperCase())
-  if (!m) return null
-  const c = { place: spots[LETTERS.indexOf(m[1])], level: m[2] - 1, count: LENGTHS[m[3]], long: +m[4] }, mixed = c.long === MIXED, one = mixed ? 256n : 64n, list = []
-  let v = [...m[5]].reduce((a, d) => a * 36n + BigInt(parseInt(d, 36)), 0n)
-  for (let i = 0; i < c.count; i++) { const n = Number(v % one); v /= one; list.unshift(mixed ? [n % 4, n >> 2] : [c.long, n]) }
-  return v === 1n && list.every(([n, i], k) => holes(placeAt(c, k), c.level, n)[i]) ? { ...c, list } : null
-}
-// Some hole of one kind, to try it. not: the seed it had before. Not every kind
-// is there at each difficulty, as a labyrinth is never easy: then the nearest. Nor
-// is it in each place: then another place.
-export function one(place, level, long, kind, not, deck = NEW) {
-  const has = SPOTS.filter(p => PLACES[p].kinds[kind]), p = has.includes(place) ? place : has[Math.random() * has.length | 0], n = long === MIXED ? Math.random() * MIXED | 0 : long
-  for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
-    const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = pickOf(some.length ? some : l, deck)
-    if (all.length) return all[Math.random() * all.length | 0]
+// In how many ways a hole is what was left out.
+const miss = (hole, no) => SORTS.reduce((n, { all, f }) => n + no.includes(all[f(hole)][0]), 0)
+
+// Makes the next hole. no: what is left out, keys of SORTS, kind: only that one.
+// past: the kinds that were there lately, the last one at the end. exact: rather none than
+// one that has what was left out.
+export function find({ place, long, no = [], kind, exact }, past = [], rnd = Math.random) {
+  const level = draw(LEVEL, no, rnd)
+  for (let round = 0; round < (exact ? 2 : 12); round++) {
+    const l = []
+    for (let i = 0; l.length < (no.length ? 30 : 10) && i < 4000; i++) {
+      const h = name(place, long, rnd() * MANY | 0), was = past.lastIndexOf(h.kind), ago = was < 0 ? Infinity : past.length - was
+      if (kind ? h.kind !== kind : LEVEL.f(h) !== level && round < 6 || ago <= 12 && i < 300) continue
+      l.push(h)
+      // What was there not long ago has to fit better. The carousel is mostly luck.
+      h.off = (kind ? 0 : .25 / ago) + (!kind && h.kind === 'carousel' ? .6 : 0)
+    }
+    if (no.length) { for (const h of l) { h.hole = build(h.place, h.tier, h.seed, h.long); h.bad = miss(h.hole, no); h.off += h.bad + rnd() * .15 } l.sort((a, b) => a.off - b.off) }
+    // First only what is just as one wants it, and if that does not come up what is closest.
+    for (const h of no.length ? l.filter(h => !h.bad || round > 4).slice(0, 8) : l) { const par = works(h, h.hole, round > 5); if (par) return { place, long, tier: h.tier, seed: h.seed, kind: h.kind, par } }
   }
   return null
 }
-export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level, tier: h.tier })
+// The next hole of a course: of a place, a length and a difficulty that are drawn from
+// what is not left out. last: the hole before it.
+export function next({ no = [] }, last, past = [], rnd = Math.random) {
+  let o
+  // Not every place has everything: then another one, and only at last something close.
+  for (let i = 0; i < 6; i++) { o = { place: SPOTS[draw(PLACE, no, rnd, last && PLACE.f(last))], long: draw(LONG, no, rnd, last?.long) }; const h = find({ ...o, no, exact: true }, past, rnd); if (h) return h }
+  return find({ ...o, no }, past, rnd) || find(o, past, rnd)
+}
+// The places that have such a hole, of those that are not left out.
+export const homes = (kind, no) => SPOTS.filter(p => PLACES[p].kinds[kind] && !no.includes(p))
+// Some hole of one kind, to try it.
+export const one = (kind, no = [], rnd = Math.random) => { const l = homes(kind, no); return l.length ? find({ place: l[rnd() * l.length | 0], long: draw(LONG, no, rnd), kind }, [], rnd) : null }
+export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par })
+
+// A hole that was played, from its name in the records.
+export function played([id, par]) { const place = SPOTS.find(p => p[0] === id[0]), h = name(place, +id[1], parseInt(id.slice(3), 36)); return { ...h, par } }
+
+// The code: a number for each hole, a 1 before them, and how much is left over after
+// dividing by 31, as that tells when something was typed wrong.
+export const codeOf = holes => { const v = holes.slice(0, 18).reduce((v, h) => v << BigInt(BITS + 5) | BigInt((h.seed * 4 + h.long) * 8 + SPOTS.indexOf(h.place)), 1n); return (v * 36n + v % 31n).toString(36).toUpperCase() }
+export function courseOf(code) {
+  const t = String(code || '').replace(/\s/g, '').toUpperCase(), holes = [], one = BigInt(1 << BITS + 5)
+  if (!/^[0-9A-Z]{4,71}$/.test(t)) return null
+  let v = [...t].reduce((a, d) => a * 36n + BigInt(parseInt(d, 36)), 0n)
+  const left = v % 36n; v /= 36n; if (v % 31n !== left) return null
+  while (v >= one) { const n = Number(v % one), p = SPOTS[n & 7]; v /= one; if (!p) return null; const h = name(p, n >> 3 & 3, n >> 5); h.par = works(h, undefined, true); if (!h.par) return null; holes.unshift(h) }
+  return v === 1n && holes.length && holes.length <= 18 ? { count: holes.length, holes } : null
+}

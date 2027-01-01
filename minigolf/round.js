@@ -6,7 +6,9 @@ import { limitOf } from './shared.js'
 // costs to leave the course. score: fewest 'strokes', or most 'holes' won.
 export const RULES = { turns: 'one', limit: 'normal', out: 1, score: 'strokes' }
 export class Round {
-  constructor(players, pars, rules) {
+  // pars: of the holes that are known, count: how many there will be. More pars come with next().
+  constructor(players, pars, rules, count = pars.length) {
+    this.count = count
     this.players = players; this.pars = pars; this.rules = { ...RULES, ...rules }
     this.cards = players.map(() => [])
     this.order = players.map((_, i) => i)
@@ -18,11 +20,11 @@ export class Round {
   // The computer never goes on for ever.
   limit(i) { const { limit } = this.rules; return limit === 'tight' ? Math.max(6, this.par * 2) : limit === 'none' && !this.players[i].bot ? Infinity : limitOf(this.par) }
   get over() { return this.done.every(Boolean) }
-  get end() { return this.over && this.hole + 1 >= this.pars.length }
+  get end() { return this.over && this.hole + 1 >= this.count }
   // On to the next hole. Who did best on the last one starts, as is custom.
-  next() {
-    if (this.hole + 1 >= this.pars.length) return false
-    const h = this.hole++
+  next(par) {
+    if (this.hole + 1 >= this.count) return false
+    const h = this.hole++; this.pars[this.hole] ??= par
     if (h >= 0) { const was = [...this.order]; this.order.sort((a, b) => this.cards[a][h] - this.cards[b][h] || was.indexOf(a) - was.indexOf(b)) }
     this.strokes = this.players.map(() => 0); this.done = this.players.map(() => false)
     this.turn = 0
@@ -33,6 +35,8 @@ export class Round {
     this.pars[this.hole] = par; this.cards.forEach(c => { c.length = Math.min(c.length, this.hole) })
     this.strokes.fill(0); this.done.fill(false); this.turn = 0
   }
+  // That was enough. The hole that one is on does not count.
+  stop() { this.pars.length = this.count = this.hole--; this.cards.forEach(c => { c.length = Math.min(c.length, this.count) }); this.done.fill(true) }
   // how: 'in', 'still', 'out', which may cost more, or 'late', a stroke not made in time.
   stroke(how, i = this.now) {
     this.strokes[i] = Math.min(this.limit(i), this.strokes[i] + 1 + (how === 'out' ? this.rules.out : 0))

@@ -52,3 +52,8 @@ test('a skipped hole starts anew with another par, and the ones before it stay',
   const r = new Round(['a', 'b'], [3, 4]); r.stroke('in'); r.stroke('in'); r.next(); r.stroke('still'); r.stroke('in'); r.redo(6)
   assert.deepEqual(r.cards, [[1], [1]]); assert.deepEqual(r.strokes, [0, 0]); assert.equal(r.par, 6); assert.equal(r.over, false); assert.equal(r.now, r.order[0])
 })
+test('holes may come one by one, until one has had enough', () => {
+  const r = new Round(['a'], [3], {}, Infinity)
+  r.stroke('in'); assert.equal(r.end, false); assert.equal(r.next(4), true); assert.equal(r.par, 4); r.stroke('still'); r.stroke('in'); r.next(2); r.stroke('still')
+  r.stop(); assert.deepEqual(r.pars, [3, 4]); assert.deepEqual(r.cards, [[1, 2]]); assert.equal(r.total(0), 3); assert.equal(r.versus(0), -4); assert.equal(r.end, true)
+})

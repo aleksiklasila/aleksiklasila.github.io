@@ -4,8 +4,8 @@ import { Menu } from './pads.js'
 import { keep, pads, phone, far } from './wire.js'
 import { sound, unlock, play, rolling, around } from './sound.js'
 import { Round, signed, term } from './round.js'
-import { KINDS, PLACES, SPOTS, LEVELS, LONGS } from './holes.js'
-import { LENGTHS, TOUR, MIXED, plan, make, one, fresh, swap, holes, codeOf, courseOf, anySeed } from './courses.js'
+import { KINDS, PLACES, SPOTS, LONGS } from './holes.js'
+import { LENGTHS, SORTS, flip, homes, next, make, one, played, codeOf, courseOf } from './courses.js'
 import { Records, MEDALS, medal } from './records.js'
 import { map } from './map.js'
 import { lookOf, COLORS } from './looks.js'
@@ -25,13 +25,11 @@ const BOTS = [{ name: 'Weak', a: .075, p: .16 }, { name: 'Fair', a: .05, p: .11 
 
 // What the page with settings has. Vibration only for who wants it.
 const PREFS = { sound: true, loud: .8, effects: 1, around: .5, vibrate: false, sens: 1, swing: false, dead: .14, flip: false, follow: true, spring: false, keep: false, far: 1, mark: false, ring: false, ink: '#ffffff', fat: false, big: false, tags: true, pace: 1, sharp: 'auto', shadows: true, fly: true, trail: true, air: 1, rain: true, snow: true, motes: true, dusk: true, names: true, line: 1, foe: 1 }
-const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 1, bots: 0, turns: 'one', hit: false, limit: 'normal', out: 1, shot: 0, back: 0, score: 'strokes', who: [], paint: [], best: {}, aces: 0, told: 0 }
+const FIRST = { ...PREFS, count: 9, no: [], people: 1, bots: 0, turns: 'one', hit: false, limit: 'normal', out: 1, shot: 0, back: 0, score: 'strokes', who: [], paint: [], best: {}, aces: 0, told: 0 }
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
-if (![...SPOTS, TOUR].includes(set.place)) set.place = 'garden'
-// There were five levels once: Hard is what the last two were, and the two before are Medium.
-if (!set.three) { set.level = [0, 1, 1, 2, 2][set.level] ?? 0; set.three = true }
-if (!LEVELS[set.level]) set.level = 0
+delete set.place; delete set.long
+delete set.level; delete set.three
 if (set.whole) set.turns = 'whole'
 delete set.whole
 if (!Array.isArray(set.who)) set.who = []
@@ -39,10 +37,10 @@ if (!Array.isArray(set.paint)) set.paint = []
 if (!LINES[set.line]) set.line = 1
 if (!BOTS[set.foe]) set.foe = 1
 if (!LENGTHS.includes(set.count)) set.count = 9
-if (![...LONGS.keys(), MIXED].includes(set.long)) set.long = 1
+if (!Array.isArray(set.no)) set.no = []
 set.people = clamp(set.people | 0, 0, 6); set.bots = clamp(set.bots | 0, 0, 3)
-// The first version of records with levels: older ones were for other holes.
-for (const k of Object.keys(set.best)) if (!k.startsWith('v5 ')) delete set.best[k]
+// Older records were for other holes.
+for (const k of Object.keys(set.best)) if (!k.startsWith('v6 ')) delete set.best[k]
 let records = new Records()
 try { records = new Records(JSON.parse(localStorage.minigolfHoles2 || 'null')) } catch { }
 const keepRecords = () => { try { localStorage.minigolfHoles2 = JSON.stringify(records) } catch { } }
@@ -152,17 +150,17 @@ const stale = () => { for (const s of seats) s.dirty = true }
 // ---- how it goes
 
 // Practice: one hole of a kind, as often as one likes.
-function practise(kind, not) {
-  const h = one(set.place, set.level, set.long, kind, not, records)
-  if (h) start({ place: h.place, level: h.level, count: 1, long: h.long, seed: h.seed, hole: h }, round?.players || [{ name: called(0) }])
+function practise(kind) {
+  const h = one(kind, set.no)
+  if (h) start({ count: 1, hole: h }, round?.players || [{ name: called(0) }])
 }
 function start(c, players) {
-  apply(); course = c; plans = c.hole ? [c.hole] : plan(c)
+  apply(); course = c; plans = c.hole ? [c.hole] : [...c.holes || [next(c, null, records.kinds)]]
   const list = (players || [...Array.from({ length: set.people }, (_, i) => ({ name: called(i) })), ...Array.from({ length: set.bots }, (_, i) => ({ name: set.bots > 1 ? `Computer ${i + 1}` : 'Computer', bot: true }))]).map(p => ({ ...p })), used = new Set()
   list.forEach((p, i) => { if (!p.bot) used.add(p.ink ??= paint(i)) })
   for (const p of list) if (p.bot) { p.ink ??= COLORS.findIndex((_, k) => !used.has(k)); used.add(p.ink) }
   const people = list.filter(p => !p.bot).length, turns = list.length < 2 || people > MOST && set.turns === 'all' ? 'one' : set.turns
-  round = new Round(list, plans.map(p => p.par), { turns, limit: set.limit, out: set.out, score: list.length > 1 ? set.score : 'strokes' })
+  round = new Round(list, plans.map(p => p.par), { turns, limit: set.limit, out: set.out, score: list.length > 1 ? set.score : 'strokes' }, c.count || Infinity)
   seats = list.map((p, i) => new Seat(i, p))
   view.players(list.map(p => p.ink))
   divide(turns === 'all' ? seats.filter(s => !s.bot) : [])
@@ -179,10 +177,10 @@ function load(h, no = 0) {
 }
 function tee() {
   load(plans[round.hole], course.hole ? 0 : round.hole + 1)
-  { const h = plans[round.hole]; records.met(h, holes(h.place, h.level, h.long)) } keepRecords()
+  { const h = plans[round.hole]; if (!course.hole) records.met(h) } keepRecords()
   const best = records.best(plans[round.hole])
   for (const s of seats) s.tee()
-  for (const c of screens) { c.no.textContent = course.no !== undefined ? `Level ${course.no + 1}` : course.hole ? 'Practice' : `Hole ${round.hole + 1}`; c.par.textContent = `Par ${hole.par}${best ? `, best ${best}` : ''}`; Object.assign(c.eye, { pitch: .4, free: null, path: [], pts: [], hides: 0, open: 0 }); c.watch = null }
+  for (const c of screens) { c.no.textContent = course.hole ? 'Practice' : `Hole ${round.hole + 1}`; c.par.textContent = `Par ${hole.par}${best ? `, best ${best}` : ''}`; Object.assign(c.eye, { pitch: .4, free: null, path: [], pts: [], hides: 0, open: 0 }); c.watch = null }
   // Who plays at once sees the hole together first.
   lead = together() ? seats.find(s => !s.bot) || seats[0] : seats[round.now]
   place(lead); split = false; layout(); list()
@@ -295,7 +293,7 @@ function after(s) {
   if (!round.over || seats.some(o => o.rolls || o.mode === 'rest')) return
   if (round.end && !course.hole) totals()
   // On to the next hole at once. The card comes at the end.
-  if (!round.end) { round.next(); return tee() }
+  if (!round.end) { const h = plans[round.hole + 1] ||= next(course, plans[round.hole], records.kinds); round.next(h.par); return tee() }
   stage = 'card'
   card(true)
 }
@@ -335,25 +333,23 @@ function log(s, n) {
 // way out of a bad one, so then the round is no record.
 function skip() {
   close()
-  if (course.no !== undefined) return enter(course.place, course.level, course.long, course.no + 1)
-  if (course.hole) return practise(course.hole.kind, course.hole.seed)
+  if (course.hole) return practise(course.hole.kind)
   if (seats.some(s => s.away)) round.helped = true
-  course = swap(course, round.hole, records); plans = plan(course)
+  plans[round.hole] = next(course, plans[round.hole - 1], records.kinds)
   round.redo(plans[round.hole].par)
   tee()
 }
 function totals() {
   if (!fair()) return
-  const key = `v5 ${course.place} ${course.level} ${course.count} ${course.long}`
+  const key = `v6 ${course.count} ${(course.no || []).join()}`
   round.players.forEach((p, i) => { if (!p.bot && !(set.best[key] <= round.total(i))) { round.record = set.best[key] !== undefined; set.best[key] = round.total(i) } })
   save()
 }
 function quit() {
-  const no = course?.no
   round = null; stage = 'menu'; lead = null; seats = []
   divide([]); layout(); screens[0].eye.free = null
   document.body.classList.add('menu'); $('hud').hidden = true
-  close(); if (no === undefined) home(); else levels(no); showcase()
+  close(); home(); showcase()
 }
 
 // What fingers, keys and controllers do on a screen.
@@ -482,26 +478,20 @@ function table() {
   })
   return el('div', { className: 'cards' }, el('table', {}, el('thead', {}, heads), el('tbody', {}, pars, ...rows)))
 }
-const width = () => `${Math.max(400, 210 + course.count * 30)}px`
+const width = () => `${Math.max(400, 210 + Math.min(18, round.pars.length) * 30)}px`
 function card(next = false) {
   if (!next && stage !== 'card') return open('Scorecard', close, width(), table(), button('Back', close, true))
   const top = round.ranking(), first = top.filter(o => o.place === 1), many = round.players.length > 1, n = round.players[first[0].i].name
-  if (course.no !== undefined) {
-    const { news } = round, l = holes(course.place, course.level, course.long), next = l[course.no + 1], my = top.find(o => !round.players[o.i].bot), n = my?.total, m = news ? medal(news.n, hole.par) : 0
-    return open(`Level ${course.no + 1}: ${hole.name}`, quit, '420px', many ? table() : el('p', { className: 'text' }, `${n} ${n === 1 ? 'stroke' : 'strokes'}, par ${hole.par}`),
-      el('p', { className: 'text' }, news ? el('i', { className: `medal m${m}` }) : null, news ? news.was ? `A new record. Before it was ${news.was}` : `${MEDALS[m]}. Done for the first time` : records.best(course.hole) ? `The record is ${records.best(course.hole)}` : 'Not done yet'),
-      el('div', { className: 'stack' }, next && records.best(course.hole) ? button('Next level', () => enter(course.place, course.level, course.long, course.no + 1), true) : null, button('Again', () => start(course, round.players), !(next && records.best(course.hole))), button('All levels', quit)))
-  }
-  if (course.hole) return open(null, quit, width(), table(), el('div', { className: 'stack' }, button('Another one like it', () => practise(course.hole.kind, course.hole.seed), true), button('Same hole again', () => start(course, round.players)), button('Other holes', () => { quit(); tries(); $('menu').scrollTop = 0 }), button('Menu', quit)))
+  if (course.hole) return open(null, quit, width(), table(), el('div', { className: 'stack' }, button('Another one like it', () => practise(course.hole.kind), true), button('Same hole again', () => start(course, round.players)), button('Other holes', () => { quit(); tries(); $('menu').scrollTop = 0 }), button('Menu', quit)))
   play('over')
   open(!many ? `${top[0].total} strokes, ${signed(top[0].versus)}` : first.length > 1 ? 'A draw' : n === 'You' ? 'You win' : `${n} wins`, quit, width(), table(),
-    el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : !fair() && round.players.some(p => !p.bot) ? 'With easier rules, or a hole skipped after a stroke, a round is no record. ' : '', `Code of this course: ${codeOf(course)}`),
-    el('div', { className: 'stack' }, button('New course', () => start(fresh(course, records), round.players), true), button('Same course again', () => start(course, round.players)), button('Menu', quit)))
+    el('p', { className: 'text' }, round.record ? 'A new record for this course. ' : !fair() && round.players.some(p => !p.bot) ? 'With easier rules, or a hole skipped after a stroke, a round is no record. ' : '', `Code of this course: ${codeOf(plans)}`),
+    el('div', { className: 'stack' }, button('New course', () => start({ ...course, holes: null }, round.players), true), button('Same course again', () => start({ ...course, count: plans.length, holes: plans }, round.players)), button('Menu', quit)))
 }
 function pause() {
   if (sheet || !round) return
-  open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole ? button('Start again', () => start(course, round.players)) : null, course.no === undefined || holes(course.place, course.level, course.long)[course.no + 1] ? button(course.no !== undefined ? 'Skip to the next level' : 'Skip this hole', skip) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
-    button(course.no !== undefined ? 'All levels' : 'Give up the round', quit)), el('p', { className: 'about' }, `${course.place === TOUR ? 'Tour' : PLACES[course.place].name}, ${LEVELS[course.level].name}, ${(LONGS[course.long]?.name || 'Mixed').toLowerCase()} holes. ${course.hole ? hole.name : `Code: ${codeOf(course)}`}`), foot())
+  open('Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole ? button('Start again', () => start(course, round.players)) : null, button('Skip this hole', skip), !course.count && round.hole ? button('That was enough', () => { close(); plans.length = round.hole; round.stop(); stage = 'card'; card(true) }) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
+    button('Give up the round', quit)), el('p', { className: 'about' }, `${PLACES[hole.place].name}, ${LONGS[hole.long].name.toLowerCase()}. ${hole.name}`), foot())
 }
 
 // ---- the menu
@@ -518,23 +508,29 @@ let page = 'home'
 const leave = () => { if (page === 'level') levels(); else if (page !== 'home') home() }
 function home() {
   page = 'home'
-  const change = o => { const place = set.place; Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; save(); home(); if (set.place !== place || 'long' in o) showcase() }
+  const change = o => { Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; save(); home(); if ('no' in o) showcase() }
   const count = (label, k, min, max) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'step' }, ...[-1, 0, 1].map(d => d ? Object.assign(button(d < 0 ? '−' : '+', () => change({ [k]: clamp(set[k] + d, min, max) })), { ariaLabel: `${d < 0 ? 'Fewer' : 'More'}: ${label}` }) : el('b', {}, String(set[k])))))
-  const best = set.best[`v5 ${set.place} ${set.level} ${set.count} ${set.long}`]
+  const best = set.best[`v6 ${set.count} ${set.no.join()}`]
+  const sift = no => change({ no })
   draw(
-    pick('Place', [...SPOTS.map(k => [k, PLACES[k].name]), [TOUR, 'Tour']], set.place, place => change({ place })),
-    el('div', { className: 'row' }, pick('Difficulty', LEVELS.map((l, i) => [i, l.name]), set.level, level => change({ level })), el('p', { className: 'about' }, LEVELS[set.level].about)),
-    pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, line => change({ line })),
-    pick('Holes', LENGTHS.map(n => [n, String(n)]), set.count, n => change({ count: n })),
-    el('div', { className: 'row' }, pick('Hole length', [...LONGS.map((l, i) => [i, l.name]), [MIXED, 'Mixed']], set.long, long => change({ long })), el('p', { className: 'about' }, LONGS[set.long]?.about || 'Some of each length')),
-    el('div', { className: 'two' }, count('Players', 'people', set.bots ? 0 : 1, 6), count('Computer players', 'bots', 0, 3)),
-    set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
-    set.people + set.bots > 1 ? el('div', { className: 'row' }, pick('Turns', TURNS, set.turns, turns => change({ turns })), set.turns === 'all' && set.people > 1 ? el('p', { className: 'about' }, set.people > MOST ? `At once at most ${MOST} can play here, so everyone takes turns.` : 'Everyone has a part of the screen: with a controller each, on the screen itself, or two on the keys.') : null) : null,
-    el('div', { className: 'acts' }, button('Play', () => start(fresh({ place: set.place, level: set.level, count: set.count, long: set.long }, records)), true), button('Levels', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
-    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole comes once, then they are shuffled`),
+    group('Places', filters('Places', sift, true)),
+    group('Holes', pick('How many', LENGTHS.map(n => [n, n ? String(n) : 'Endless']), set.count, n => change({ count: n })), filters('Length', sift), filters('Difficulty', sift)),
+    group('On the course', filters('On the course', sift, true)),
+    group('Game',
+      el('div', { className: 'two' }, count('Players', 'people', set.bots ? 0 : 1, 6), count('Computer players', 'bots', 0, 3)),
+      set.bots ? pick('Computer plays', BOTS.map((b, i) => [i, b.name]), set.foe, foe => change({ foe })) : null,
+      set.people + set.bots > 1 ? el('div', { className: 'row' }, pick('Turns', TURNS, set.turns, turns => change({ turns })), set.turns === 'all' && set.people > 1 ? el('p', { className: 'about' }, set.people > MOST ? `At once at most ${MOST} can play here, so everyone takes turns.` : 'Everyone has a part of the screen: with a controller each, on the screen itself, or two on the keys.') : null) : null,
+      pick('Aiming line', LINES.map((l, i) => [i, l.name]), set.line, line => change({ line }))),
+    el('div', { className: 'acts' }, button('Play', () => start({ count: set.count, no: set.no }), true), button('Played holes', () => { levels(); $('menu').scrollTop = 0 }), button('Practice', () => { tries(); $('menu').scrollTop = 0 }), button('Rules', () => { rules(); $('menu').scrollTop = 0 }), button('Players', () => { crew(); $('menu').scrollTop = 0 }), button('How to play', helps), button('Settings', () => { page = 'settings'; draw(...settings(home)) })),
+    el('p', { className: 'about' }, `${best !== undefined ? `Your best here: ${best} strokes. ` : ''}Every hole is made new when you get to it`),
     foot()
   )
 }
+// Which holes come up: green ones do, red ones do not. Rows with the same name are one.
+// bare: the name is above it already.
+const filters = (name, f, bare) => el('div', { className: 'row' }, bare ? null : el('span', {}, name), el('div', { className: 'pick sorts', role: 'group', 'aria-label': name }, ...SORTS.filter(o => o.name === name).flatMap(o => o.all).filter(([k]) => k).map(([k, text]) => { const b = button(text, () => f(flip(set.no, k))); b.setAttribute('aria-pressed', !set.no.includes(k)); return b })))
+// A part of the page, set off from the others.
+const group = (name, ...kids) => el('section', { className: 'group' }, el('h3', {}, name), ...kids.filter(Boolean))
 function rules() {
   page = 'rules'
   const plain = Object.entries(PLAIN).every(([k, v]) => set[k] === v)
@@ -551,27 +547,21 @@ function crew() {
     button('Back', home, true))
 }
 const INKS = ['White', 'Red', 'Blue', 'Yellow', 'Violet', 'Green', 'Orange', 'Pink', 'Grey']
-// All the holes there are, with what one has done on each.
-let at = null, draws_ = 0
-const enter = (place, level, long, no) => { const h = holes(place, level, long)[no]; start({ place, level, long, count: 1, seed: h.seed, hole: h, no }) }
+// The holes one has played, the last ones first, to play them again.
+let draws_ = 0
 const dot = m => el('i', { className: `medal m${m}` })
+const again = h => start({ count: 1, hole: h })
 function levels(chosen) {
   page = 'levels'
-  at ||= { place: SPOTS.includes(set.place) ? set.place : SPOTS[0], level: set.level, long: set.long < LONGS.length ? set.long : 1 }
-  const { place, level, long } = at, l = holes(place, level, long), go = o => { Object.assign(at, o); levels() }
-  const sum = (ps, ls, ns) => { const o = { all: 0, done: 0, medals: [0, 0, 0, 0, 0] }; for (const p of ps) for (const v of ls) for (const n of ns) { const t = records.tally(holes(p, v, n)); o.all += t.all; o.done += t.done; t.medals.forEach((m, i) => o.medals[i] += m) } return o }
-  const V = [...LEVELS.keys()], N = [...LONGS.keys()], total = sum(SPOTS, V, N), here = records.tally(l), of_ = (name, o) => `${name} ${o.done}/${o.all}`, next = l.findIndex(h => !records.best(h))
+  const l = records.played.map(played), won = m => l.filter(h => medal(records.best(h), h.par) === m).length
   const tiles = l.map((h, i) => {
-    const best = records.best(h), m = medal(best, h.par), c = el('canvas'), b = el('button', { className: 'tile', onclick: () => { play('tap'); level_(i) } }, c, el('b', {}, String(i + 1)), m ? dot(m) : null, el('small', {}, best ? `${best} / par ${h.par}` : `Par ${h.par}`))
-    b.setAttribute('aria-label', `Level ${i + 1}, ${KINDS[h.kind].name}, par ${h.par}, ${m ? `${MEDALS[m]}, best ${best}` : 'not done'}`)
+    const best = records.best(h), m = medal(best, h.par), c = el('canvas'), b = el('button', { className: 'tile', onclick: () => { play('tap'); level_(l, i) } }, c, m ? dot(m) : null, el('small', {}, best ? `${best} / par ${h.par}` : `Par ${h.par}`))
+    b.setAttribute('aria-label', `${KINDS[h.kind].name}, ${PLACES[h.place].name}, par ${h.par}, ${m ? `${MEDALS[m]}, best ${best}` : 'not done'}`)
     return b
   })
-  draw(el('h2', {}, 'Levels'),
-    el('p', { className: 'text sums' }, `${total.done} of ${total.all} done`, ...[4, 3, 2, 1].map(m => el('span', {}, dot(m), `${total.medals[m]} ${MEDALS[m].toLowerCase()}`))),
-    pick('Place', SPOTS.map(p => [p, of_(PLACES[p].name, sum([p], V, N))]), place, place => go({ place })),
-    pick('Difficulty', V.map(v => [v, of_(LEVELS[v].name, sum([place], [v], [long]))]), level, level => go({ level })),
-    pick('Hole length', N.map(n => [n, of_(LONGS[n].name, sum([place], [level], [n]))]), long, long => go({ long })),
-    el('div', { className: 'acts' }, next >= 0 ? button(here.done ? `Go on with level ${next + 1}` : 'Start with level 1', () => enter(place, level, long, next), true) : null, button('Back', home, next < 0)),
+  draw(el('h2', {}, 'Played holes'),
+    l.length ? el('p', { className: 'text sums' }, ...[4, 3, 2, 1].map(m => el('span', {}, dot(m), `${won(m)} ${MEDALS[m].toLowerCase()}`))) : el('p', { className: 'text' }, 'None yet. Each hole you finish is kept here, to play it again.'),
+    el('div', { className: 'acts' }, button('Back', home, true)),
     el('div', { className: 'tiles' }, ...tiles))
   if (chosen !== undefined && tiles[chosen]) { tiles[chosen].focus({ preventScroll: true }); tiles[chosen].scrollIntoView({ block: 'center' }) }
   // A few of the small maps in each picture, so that nothing stands still.
@@ -581,15 +571,15 @@ function levels(chosen) {
   some()
 }
 // One of them, closer.
-function level_(i) {
+function level_(l, i) {
   page = 'level'
-  const { place, level, long } = at, l = holes(place, level, long), h = l[i], best = records.best(h), m = medal(best, h.par), c = el('canvas', { className: 'map' }), top = records.list(h), n = records.plays(h)
+  const h = l[i], best = records.best(h), m = medal(best, h.par), c = el('canvas', { className: 'map' }), top = records.list(h), n = records.plays(h)
   const goals = [[1, 'Get it in'], [2, `${h.par} strokes`], ...(h.par > 2 ? [[3, `${h.par - 1} or fewer`]] : []), [4, '1 stroke']]
-  draw(el('h2', {}, `Level ${i + 1}: ${KINDS[h.kind].name}`),
-    el('p', { className: 'about' }, `${PLACES[place].name}, ${LEVELS[level].name}, ${LONGS[long].name.toLowerCase()}. Par ${h.par}. ${n ? `Played ${n === 1 ? 'once' : `${n} times`}` : 'Not played yet'}`), c,
+  draw(el('h2', {}, KINDS[h.kind].name),
+    el('p', { className: 'about' }, `${PLACES[h.place].name}, ${LONGS[h.long].name.toLowerCase()}. Par ${h.par}. Played ${n === 1 ? 'once' : `${n} times`}`), c,
     el('div', { className: 'goals' }, ...goals.map(([k, text]) => el('span', { className: m >= k ? 'got' : '' }, dot(k), `${MEDALS[k]}: ${text}`))),
     el('div', { className: 'stack' }, el('h3', {}, 'Records'), top.length ? el('ol', { className: 'top' }, ...top.map(([s, who, day]) => el('li', {}, el('b', {}, String(s)), el('span', {}, who), el('small', {}, day)))) : el('p', { className: 'about' }, 'None yet')),
-    el('div', { className: 'acts' }, button('Play', () => enter(place, level, long, i), true), i ? button('Previous', () => level_(i - 1)) : null, i + 1 < l.length ? button('Next', () => level_(i + 1)) : null, button('All levels', () => levels(i))))
+    el('div', { className: 'acts' }, button('Play', () => again(h), true), i ? button('Previous', () => level_(l, i - 1)) : null, i + 1 < l.length ? button('Next', () => level_(l, i + 1)) : null, button('All of them', () => levels(i))))
   map(c, h, 420, 230)
   $('menu').scrollTop = 0
   if (menu.uses) menu.take($('pages').querySelector('.main'))
@@ -597,10 +587,8 @@ function level_(i) {
 function tries() {
   page = 'tries'
   draw(el('h2', {}, 'Practice'),
-    pick('Hole length', [...LONGS.map((l, i) => [i, l.name]), [MIXED, 'Mixed']], set.long, long => { set.long = long; save(); tries() }),
-    // Each place has holes of its own.
-    pick('Place', [...SPOTS.map(p => [p, PLACES[p].name]), [TOUR, 'All']], set.place, place => { set.place = place; save(); tries() }),
-    el('div', { className: 'kinds' }, ...Object.entries(KINDS).filter(([k]) => set.place === TOUR || PLACES[set.place].kinds[k]).map(([k, { name }]) => button(name, () => practise(k)))), button('Back', home, true))
+    ...['Places', 'Length'].map(n => group(n, filters(n, no => { set.no = no; save(); tries() }, true))),
+    el('div', { className: 'kinds' }, ...Object.entries(KINDS).filter(([k]) => homes(k, set.no).length).map(([k, { name }]) => button(name, () => practise(k)))), button('Back', home, true))
 }
 const HOW = [
   ['Fingers or mouse', [['Drag anywhere', 'Aim'], ['Pull back from the ball, let go', 'Strike. Further back is harder'], ['Pinch or wheel', 'Closer or further away'], ['Hold while it rolls', 'Faster'], ['Free camera', 'Drag to look, two fingers or the wheel to move']]],
@@ -621,7 +609,7 @@ function settings(back) {
   const slide = (label, k, min, max, step, then) => line(label, el('input', { type: 'range', min, max, step, value: set[k], ariaLabel: label, oninput: e => { set[k] = +e.target.value; save(); apply() }, onchange: () => then?.() }))
   const part = (name, ...kids) => el('section', { className: 'stack part' }, el('h3', {}, name), ...kids.filter(Boolean)), knock = () => play('wall', .7)
   const sharp = pick('Picture quality', [['auto', 'Automatic'], ['high', 'High'], ['low', 'Low, faster']], set.sharp, v => { set.sharp = v; again() })
-  const code = el('input', { className: 'code', maxLength: 40, placeholder: 'Code', autocomplete: 'off', spellcheck: false, 'aria-label': 'Code of a course' }), says = el('p', { className: 'about' })
+  const code = el('input', { className: 'code', maxLength: 90, placeholder: 'Code', autocomplete: 'off', spellcheck: false, 'aria-label': 'Code of a course' }), says = el('p', { className: 'about' })
   const go = () => { const c = courseOf(code.value); if (c) start(c); else says.textContent = 'There is no course with this code' }
   code.addEventListener('keydown', e => { if (e.key === 'Enter') go() })
   return [el('h2', {}, 'Settings'),
@@ -661,8 +649,7 @@ const foot = () => el('footer', {}, el('a', { href: '../' }, 'Front page'), canW
 
 // Behind the menu one flies around some hole of the place.
 function showcase() {
-  const p = set.place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : set.place, l = plan({ place: p, level: 1, count: 9, long: set.long, seed: anySeed() })
-  load(l.find(h => ['leap', 'mill', 'loop', 'rail', 'tower', 'draw', 'overpass', 'bridge', 'uturn', 'tunnel', 'islands', 'switchback', 'coaster', 'pond', 'crossing', 'maze', 'plateau', 'meadow', 'cart', 'helix', 'rooms', 'deck', 'cascade', 'rink', 'bob', 'crater', 'wells', 'moons', 'gatehouse', 'chess', 'pier', 'ring', 'floes', 'slalom'].includes(h.kind)) || l[0]); demo = 0
+  load(next({ no: set.no }, null, records.kinds)); demo = 0
   view.line([])
 }
 
@@ -671,7 +658,7 @@ function showcase() {
 const menu = new Menu({
   root: () => sheet ? $('sheet') : $('menu'),
   back: () => { play('tap'); if (sheet) sheet.back(); else leave() },
-  turn: d => { if (sheet) return; if (page === 'levels') { at.level = clamp(at.level + d, 0, LEVELS.length - 1); levels(); return } if (page !== 'home') return; set.level = clamp(set.level + d, 0, LEVELS.length - 1); save(); home() },
+  turn: d => { if (sheet) return; if (page !== 'home') return; set.count = LENGTHS[clamp(LENGTHS.indexOf(set.count) + d, 0, LENGTHS.length - 1)]; save(); home() },
   go: () => { if (sheet) { if (round && stage !== 'card') close(); else $('sheet').querySelector('.main')?.click() } else if (page === 'home' || page === 'level') $('pages').querySelector('.main').click() }
 })
 keep(() => !!round && !sheet)
