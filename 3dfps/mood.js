@@ -27,6 +27,10 @@ const M = {
   black: { name: 'Pitch dark', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.012, .014, .016], top: [.005, .005, .008], haze: '#07090a', far: [9, 44], clouds: .2, above: '#73818c', below: '#5a5650', fill: .42, wet: .5, lamps: 1, torch: 1.5, lampInk: [1, .66, .34] },
   // A ship whose lights are about to go.
   wreck: { name: 'Storm at sea', sun: [.45, .7, .5], glow: '#9fb6cc', power: .6, low: [.1, .135, .18], top: [.035, .05, .08], haze: '#16202a', far: [9, 85], clouds: .2, above: '#7d93ac', below: '#3d474f', fill: 1.25, wet: 1, fall: 'rain', lamps: 1.35, torch: .75, lampInk: [1, .58, .42] },
+  // Other nights at sea: fog that lies on the water, drifting ice, and oil that burns.
+  shoal: { name: 'Fog at sea', sun: [-.5, .62, .55], glow: '#9fb4b8', power: .5, low: [.17, .2, .21], top: [.08, .1, .115], haze: '#27323a', far: [3, 38], clouds: .2, above: '#82959e', below: '#3f494c', fill: 1.3, wet: .8, lamps: 1.5, torch: .8, lampInk: [1, .68, .46] },
+  icy: { name: 'Snow at sea', sun: [.5, .62, -.45], glow: '#bcd0f2', power: .9, low: [.19, .24, .3], top: [.06, .085, .13], haze: '#2a3644', far: [6, 62], clouds: .2, above: '#8ea4c8', below: '#4e5a6e', fill: 1.45, wet: 0, fall: 'snow', lamps: 1.35, torch: .7, lampInk: [1, .7, .5] },
+  slick: { name: 'The sea burns', sun: [-.7, .32, -.4], glow: '#ff8a4c', power: 1.3, low: [.44, .19, .09], top: [.07, .05, .07], haze: '#43261d', far: [10, 90], clouds: .3, above: '#94808a', below: '#5a4038', fill: 1.35, wet: .5, lamps: 1.2, torch: .6, lampInk: [1, .6, .4] },
   lit: { name: 'Under a roof', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.2, .24, .27], top: [.1, .12, .14], haze: '#39434a', far: [16, 95], clouds: .2, above: '#aebac4', below: '#7d7c78', fill: 2.6, wet: 0, lamps: 1.5 }
 }
 // What there is at each place, by time of day. any: how often which, when the
@@ -41,7 +45,7 @@ const OF = {
   lock: { any: ['lit'] },
   house: { any: ['night', 'fog', 'night', 'storm'], day: ['gray', 'rain'], dusk: ['dusk'], night: ['night', 'fog', 'storm'] },
   street: { any: ['ember', 'night', 'dusk', 'fog'], day: ['gray', 'rain'], dusk: ['dusk', 'ember'], night: ['night', 'fog'] },
-  ferry: { any: ['wreck'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['wreck', 'moon'] },
+  ferry: { any: ['wreck', 'shoal', 'slick', 'icy'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['wreck', 'moon'] },
   tunnel: { any: ['black'] },
   cube: { any: ['clean'] }
 }

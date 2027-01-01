@@ -23,7 +23,7 @@ import { shut, hot, goes } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Ink, lined, LIVES } from './ink.js'
+import { Ink, lined, LIVES, MURK } from './ink.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 const NOISE = `
@@ -367,9 +367,11 @@ export class View {
     this.renderer.toneMapping = tone
     }
     this.skyMap = target.texture
-    const dome = this.dome = new Mesh(new SphereGeometry(1100, 48, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture } },
+    const dome = this.dome = new Mesh(new SphereGeometry(1100, 48, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture }, fogInk: this.ink.fog.fogInk, fogAt: this.ink.fog.fogAt, murkAt: this.ink.fog.murkAt },
       vertexShader: 'varying vec2 at; void main() { at = vec2(uv.x + .75, uv.y * 2. - 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec2 at; uniform sampler2D map; void main() { gl_FragColor = vec4(textureLod(map, vec2(at.x, sqrt(max(at.y, 0.))), 0.).rgb, 1.); }' }))
+      fragmentShader: `varying vec2 at; uniform sampler2D map; uniform vec3 fogInk, fogAt; uniform vec4 murkAt; void main() { gl_FragColor = vec4(textureLod(map, vec2(at.x, sqrt(max(at.y, 0.))), 0.).rgb, 1.);
+        // It goes into the mist low down, and all of it where the mist is thick.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogInk, murkAt.w * max(1. - smoothstep(0., .3, at.y), clamp(1.05 - fogAt.y / 100., .2, .8))); }` }))
     // Last of what is not transparent: most of it is behind the map.
     dome.renderOrder = 3
     dome.frustumCulled = false
@@ -377,16 +379,18 @@ export class View {
   }
 
   sea() {
-    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools }, gloom: this.gloom = { value: 1 } },
+    const water = new ShaderMaterial({ uniforms: { ...this.air, ...this.ink.fog, pools: { value: this.ink.pools }, gloom: this.gloom = { value: 1 } },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t, gloom; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t, gloom; uniform vec3 haze, fogInk, fogAt; uniform sampler2D pools; ${MURK} float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
         float f = .03 + .97 * pow(1. - max(dot(n, v), 0.), 5.); vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
-        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c * gloom, 1.); \n#include <colorspace_fragment>\n }` })
+        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c * gloom, 1.); \n#include <colorspace_fragment>\n
+        // Where there is mist the sea goes into it, like all else.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogInk, murkAt.w * max(smoothstep(fogAt.x, fogAt.y, far), murk(p))); }` })
     const m = new Mesh(new PlaneGeometry(2400, 2400), water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
@@ -798,7 +802,7 @@ export class View {
       const i = l.includes(null) ? l.indexOf(null) : off.value.indexOf(Math.max(...off.value))
       l[i] = o; lived.value.set([o.x1, o.z1, o.x2, o.z2], i * 4); off.value[i] = first ? 0 : m[1]
     }
-    l.forEach((q, i) => { if (!q) return; off.value[i] = now.some(o => same(o, q)) ? Math.max(0, off.value[i] - dt * 2.5) : off.value[i] + dt * 1.6; if (off.value[i] > m[1] + 20) { l[i] = null; off.value[i] = 99 } })
+    l.forEach((q, i) => { if (!q) return; off.value[i] = now.some(o => same(o, q)) ? Math.max(0, off.value[i] - dt * 6) : off.value[i] + dt * 1.6; if (off.value[i] > m[1] + 20) { l[i] = null; off.value[i] = 99 } })
     murkAt.value.set([m[0], m[1], m[2] || 15, 1])
     // Banks of it drift by, where it begins.
     if (this.map.site === 'house' && Math.random() < dt * 9) {
