@@ -857,6 +857,28 @@ export const MORE = {
     }
     b.cup(p, L - b.r(.45, .55), q * W * b.r(.15, .28))
   } },
+  flame: { name: 'The flame', make(b) {
+    // Wide where it burns, and then it curls over to its tip, where the cup is. The outer wall leads around.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, k = b.r(.98, 1.08), R = .98, e = [.36, .33, .3, .28][d], n = 18, at = u => [u * 2, -.42 * Math.sin(u * Math.PI * .9) + 1.15 * u ** 3], wide = u => lerp(R, e, u ** .8), side = o => Array.from({ length: n }, (_, i) => {
+      const u = (i + 1) / n, [x, y] = at(u), [v, w] = at(u - .02), a = Math.atan2(y - w, x - v); return [x - Math.sin(a) * o * wide(u), y + Math.cos(a) * o * wide(u)] })
+    const [x, y] = at(1), [v, w] = at(.97), a = Math.atan2(y - w, x - v), l = side(1), r = side(-1); start(b)
+    const p = b.shape([...Array.from({ length: 15 }, (_, i) => { const g = Math.PI / 2 + Math.PI * i / 14; return [Math.cos(g) * R, Math.sin(g) * R] }), ...r, [x + Math.cos(a) * .5, y + Math.sin(a) * .5], ...l.reverse()].map(([s, t]) => [s * k, t * k * q])), c = at(.97)
+    b.cup(p, p.mid + c[0] * k, b.t(c[1] * k * q)); if (d) { const o = at(.45); b.post(p, p.mid + o[0] * k, b.t((o[1] + .1) * k * q), .07 + d * .012) }
+  } },
+  stair: { name: 'The winding stair', make(b) {
+    // Broad steps around a bend, each a little lower. Every step makes the ball faster, and the cup is not far behind the last one.
+    const { d } = b, n = 3 + (d > 0), h = b.r(.11, .13) + d * .006, w = b.w = [1.3, 1.2, 1.1, 1][d], deg = b.r(130, 165), q = b.side(deg), R = b.r(1.25, 1.4), L = R * deg * RAD, H = n * h; b.shift(H); b.at.y = H; start(b, b.r(1.3, 1.7)); const keys = [[0, H]]
+    for (let i = 0; i < n; i++) { const s = L * (i + .6) / n; keys.push([s, H - i * h], [s + .05, H - (i + 1) * h]) }
+    const p = b.arc(R, q * deg, { w, keys: [...keys, [L, 0]] }); p.steps = true; if (d > 1) b.open(p, -q, L * .55, L * (.66 + d * .04)); if (d) b.post(p, L * 1.1 / n, b.r(-.15, .15), .07)
+    const g = b.disc(b.r(1, 1.15)), a = q * b.m * b.r(.5, 1.1); b.cup(g, Math.cos(a) * .5, Math.sin(a) * .5)
+  } },
+  butterfly: { name: 'The butterfly', make(b) {
+    // In between the lower wings, through the waist on one side of the body, and the cup is in an upper wing. Off the body or off the wing.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, R = b.r(1.62, 1.72), keys = [[0, .5], [55, 1.18], [98, [.46, .41, .37, .34][d]], [132, 1], [180, .6]], g = 62 * RAD
+    const far = a => { const u = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / RAD, i = Math.max(1, keys.findIndex(k => k[0] >= u - 1e-6)), [x, y] = keys[i - 1], [v, w] = keys[i]; return R * lerp(y, w, (1 - Math.cos((u - x) / (v - x) * Math.PI)) / 2) }
+    b.w = .92; start(b); const p = b.shape(round(far, 120)); b.bar(p, p.mid - .45, 0, p.mid + R * .52, 0); b.post(p, p.mid - .45, 0, .09)
+    b.cup(p, p.mid + Math.cos(g) * R * .92, b.t(q * Math.sin(g) * R * .92)); if (d > 1) b.post(p, p.mid + Math.cos(g) * R * .5, b.t(q * Math.sin(g) * R * .62), .07)
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.

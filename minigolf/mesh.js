@@ -63,7 +63,8 @@ function turf(heap, p, look) {
   // What is higher than the lane is lighter and a hollow is darker, or one would not see a
   // gentle slope, as there is little light from the side.
   const more = ([s, t]) => p.h(s, t) - p.profile(s)
-  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3, (more(a) + more(b) + more(c)) / 3).multiplyScalar(look.planks && Math.floor((a[0] + b[0] + c[0]) / 3 / p.L * Math.ceil(p.L / .1 - 1e-6)) % 2 ? .78 : 1), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
+  // The fronts of steps are dark and have sharp edges.
+  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3, (more(a) + more(b) + more(c)) / 3).multiplyScalar(look.planks && Math.floor((a[0] + b[0] + c[0]) / 3 / p.L * Math.ceil(p.L / .1 - 1e-6)) % 2 ? .78 : p.steps && Math.max(p.h(...a), p.h(...b), p.h(...c)) - Math.min(p.h(...a), p.h(...b), p.h(...c)) > .03 ? .5 : 1), ...[a, b, c].map(([s, t]) => p.steps ? [0, 1, 0] : normal(p, s, t)))
   if (p.kind === 'poly') {
     // Smaller and smaller, until it follows the ground.
     const cut = (a, b, c, n) => {
@@ -83,7 +84,7 @@ function turf(heap, p, look) {
     }
     return
   }
-  const S = steps(0, p.L, p.level ? p.kind === 'arc' ? .12 : 99 : .1, p.voids.flatMap(v => [v.s0, v.s1])), T = steps(-p.w / 2, p.w / 2, p.notch ? .07 : p.bumps.length || p.bank ? .12 : 99, p.voids.flatMap(v => [v.t0, v.t1]))
+  const S = steps(0, p.L, p.level ? p.kind === 'arc' ? .12 : 99 : .1, [...p.voids.flatMap(v => [v.s0, v.s1]), ...(p.steps ? p.keys.map(k => k[0]) : [])]), T = steps(-p.w / 2, p.w / 2, p.notch ? .07 : p.bumps.length || p.bank ? .12 : 99, p.voids.flatMap(v => [v.t0, v.t1]))
   for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < T.length - 1; j++) {
     const s = (S[i] + S[i + 1]) / 2, t = (T[j] + T[j + 1]) / 2
     if (!p.inside(s, t)) continue
