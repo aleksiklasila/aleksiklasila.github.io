@@ -43,7 +43,7 @@ uniform vec3 torchAt, torchTo, torchInk;
 vec3 torched(vec3 p, vec3 n) {
   if (torchInk.r < .001) return vec3(0.);
   vec3 l = p - torchAt; float d = length(l); l /= d; float a = dot(l, torchTo);
-  return torchInk * (smoothstep(.86, .9, a) * .45 + smoothstep(.945, .96, a) * .55 + smoothstep(.5, .95, a) * .1) * (.35 + .65 * max(dot(n, -l), 0.)) / (1. + d * d * .009) * smoothstep(46., 20., d);
+  return torchInk * (smoothstep(.86, .9, a) * .45 + smoothstep(.945, .96, a) * .55 + smoothstep(.5, .95, a) * .1) * (.35 + .65 * max(dot(n, -l), 0.)) / (1. + d * d * .009) * smoothstep(46., 20., d) * mix(.42, 1., smoothstep(.6, 5., d));
 }`
 const LIGHT = `
 uniform vec3 sunAt, sunInk, above, below, lampInk;
