@@ -556,6 +556,27 @@ export const MORE = {
     const { d } = b, W = b.w + .4, h = .22 + d * .05, y = h * 2, t = b.r(-.28, .28) * W; b.shift(y); b.at.y = y; start(b); const L = 3.6 + b.r(0, .3), p = b.line(L, { w: W, keys: [[0, y], [.35, y], [1.25, h], [2, h], [2.7, 0], [L, 0]] })
     b.cup(p, 1.66, t); if (d) b.post(p, 1.3, t + b.r(-.06, .06), .07 + d * .01); if (d > 1) p.opens[1].push([-W * .3, W * .3])
   } },
+  dish: { name: 'The dish', make(b) {
+    // The end is a curve that sends whatever comes straight to one point, as in a dish for
+    // signals, and there is the cup. A board keeps one from it the other way.
+    const { d } = b, Z = b.r(.95, 1.1), f = b.r(.5, .58), X = b.r(1.15, 1.35), end = t => X - t * t / (4 * f), n = 14, far = Array.from({ length: n + 1 }, (_, i) => { const t = -Z + i / n * 2 * Z; return [end(t), t] })
+    start(b); const p = b.shape([[-X, -Z], ...far, [-X, Z]]), s = p.mid + X - f, k = [.24, .32, .4, .46][d]; b.cup(p, s, 0); b.bar(p, s - .24, -k, s - .24, k)
+  } },
+  keep: { name: 'The keep', make(b) {
+    // Walls around the cup on three sides. The door is at the back, so off the end wall.
+    const { d } = b, W = b.r(1.8, 2.1), L = b.r(2.7, 3), e = [.36, .33, .3, .27][d], t = b.r(-.14, .14) * W, s = L - .62 - e; start(b); const p = b.line(L, { w: W, flat: true }); b.cup(p, s, t)
+    b.bar(p, s - e, t - e, s - e, t + e, .2); for (const q of [-1, 1]) b.bar(p, s - e, t + q * e, s + e * .9, t + q * e, .2); if (d > 2) b.bar(p, s + e * .9, t - e, s + e * .9, t - e * .35, .2)
+  } },
+  breakwater: { name: 'The breakwater', make(b) {
+    // Two boards like an arrow towards the ball, and the cup in their lee: off a side wall.
+    const { d } = b, W = b.r(1.8, 2), L = b.r(2.7, 3), t = b.r(-.08, .08) * W, k = W * [.2, .24, .27, .29][d], s = L - b.r(1.25, 1.4); start(b); const p = b.line(L, { w: W, flat: true })
+    for (const q of [-1, 1]) b.bar(p, s, t, s + k * 1.1, t + q * k); b.cup(p, s + k * 1.1 + b.r(.02, .1), t); if (d > 1) p.opens[1].push([t - .3, t + .3])
+  } },
+  slash: { name: 'The slash', make(b) {
+    // One long slanting wall. It sends the ball to the gap at its end, and the cup is back behind it.
+    const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
+    b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
+  } },
   step: { name: 'The long step', make(b) {
     // Low on one side and high on the other, all the way. The ball starts low, the cup is up there.
     const { d } = b, W = b.r(1.7, 1.95), L = b.r(3, 3.4), q = b.maybe(.5) ? 1 : -1, h = .28 + d * .02; start(b); const p = b.line(L, { w: W, flat: true })
