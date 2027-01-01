@@ -21,6 +21,21 @@ export function unlock() {
     if (ctx.state !== 'running') ctx.resume()
   } catch { }
 }
+// What each place sounds like. air: how loud, how high the wind is. wall: how high a knock
+// is and how long it rings. calls: what one hears now and then, and how long until the next.
+const chirp = v => { const f = 2300 + Math.random() * 1500, n = 2 + Math.random() * 4 | 0; for (let i = 0; i < n; i++) tone('sine', f, f * (1.1 + Math.random() * .25), .07, v * .07, i * .12, far) }
+const wave = v => noise('lowpass', 300, 900, 2.6, v * .16, 0, .6, far)
+const places = {
+  garden: { air: .7, high: 420, wall: .9, rings: 1, calls: [chirp, 3, 9] },
+  canyon: { air: 1.3, high: 520, wall: 1.15, rings: .8, calls: [v => { for (let i = 0; i < 7; i++) tone('triangle', 4100, 4000, .02, v * .03, i * .06, far) }, 5, 12] },
+  winter: { air: 1.6, high: 700, wall: .8, rings: .6, calls: [v => noise('bandpass', 500, 1100, 2.2, v * .1, 0, 3, far), 6, 14] },
+  volcano: { air: .8, high: 200, wall: 1.05, rings: .8, calls: [v => { noise('lowpass', 120, 60, 2.4, v * .5, 0, .7, far); for (let i = 0; i < 3; i++) tone('sine', 160 + Math.random() * 120, 340, .07, v * .1, .3 + Math.random() * 1.4, far) }, 5, 11] },
+  harbor: { air: .8, high: 480, wall: .75, rings: 1.3, calls: [wave, 3, 6] },
+  fort: { air: 1, high: 360, wall: 1.3, rings: .7, calls: [v => noise('bandpass', 700, 350, .5, v * .1, 0, 2, far), 6, 15] },
+  orbit: { air: .6, high: 150, wall: 1.7, rings: 2.4, calls: [v => { const f = 300 + Math.random() * 300; tone('sine', f, f * 1.5, 1.6, v * .05, 0, far); tone('sine', f * 1.5, f * 2, 1.9, v * .03, .3, far) }, 6, 14] }
+}
+let here = places.garden, next = 0
+export const around = place => { here = places[place] || places.garden }
 // How fast a ball rolls right now, and on what.
 export function rolling(v, ground) {
   if (!ctx) return
@@ -30,16 +45,20 @@ export function rolling(v, ground) {
   rolls.g.gain.setTargetAtTime(clamp(v / 7, 0, 1) ** .8 * (ground === 'sand' ? .3 : .15), t, .04)
   rolls.b.frequency.setTargetAtTime((ground === 'rail' ? 1300 : ground === 'ice' ? 900 : ground === 'sand' ? 1700 : 210) + v * 70, t, .05)
   // The wind comes and goes.
-  air.g.gain.setTargetAtTime(.05 + .025 * Math.sin(t * .31) * Math.sin(t * .13), t, .5); air.b.frequency.setTargetAtTime(420 + 160 * Math.sin(t * .19), t, .5)
+  air.g.gain.setTargetAtTime((.05 + .025 * Math.sin(t * .31) * Math.sin(t * .13)) * here.air, t, .5); air.b.frequency.setTargetAtTime(here.high * (1 + .38 * Math.sin(t * .19)), t, .5)
+  if (t > next) { const [call, from, to] = here.calls; if (next && sound.on && sound.around) call(.6 + Math.random() * .4); next = t + from + Math.random() * (to - from) }
 }
-function fade(v, time, late) { const g = ctx.createGain(), t = ctx.currentTime + late; g.gain.setValueAtTime(Math.max(.0009, v), t); g.gain.exponentialRampToValueAtTime(.0008, t + time); g.connect(near); return g }
-function tone(type, from, end, time, v, late = 0) { const o = ctx.createOscillator(), t = ctx.currentTime + late; o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(end, t + time); o.connect(fade(v, time, late)); o.start(t); o.stop(t + time) }
-function noise(type, from, end, time, v, late = 0, q = 1) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), t = ctx.currentTime + late; s.buffer = hiss; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(end, t + time); s.connect(f).connect(fade(v, time, late)); s.start(t, Math.random()); s.stop(t + time) }
+// What is further away comes and goes slowly, a knock is there at once.
+function fade(v, time, late, to = near) { const g = ctx.createGain(), t = ctx.currentTime + late; if (to === far && time > 1) { g.gain.setValueAtTime(.0008, t); g.gain.exponentialRampToValueAtTime(Math.max(.0009, v), t + time * .4) } else g.gain.setValueAtTime(Math.max(.0009, v), t)
+  g.gain.exponentialRampToValueAtTime(.0008, t + time); g.connect(to); return g }
+function tone(type, from, end, time, v, late = 0, to = near) { const o = ctx.createOscillator(), t = ctx.currentTime + late; o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(end, t + time); o.connect(fade(v, time, late, to)); o.start(t); o.stop(t + time) }
+function noise(type, from, end, time, v, late = 0, q = 1, to = near) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), t = ctx.currentTime + late; s.buffer = hiss; s.loop = true; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, t); f.frequency.exponentialRampToValueAtTime(end, t + time); s.connect(f).connect(fade(v, time, late, to)); s.start(t, Math.random()); s.stop(t + time) }
 const tune = (l, gap, v) => l.forEach((f, i) => tone('triangle', f, f, .32, v * .3, i * gap))
 
 const kinds = {
   strike: v => { tone('sine', 1150, 520, .05, .25 + v * .4); noise('bandpass', 2600, 1300, .035, .2 + v * .5, 0, 2); tone('triangle', 230, 120, .07, v * .4) },
-  wall: v => { tone('triangle', 520, 300, .06, v * .45); noise('bandpass', 1300, 700, .04, v * .35, 0, 2) },
+  // Never quite the same, and of stone, wood, snow or metal.
+  wall: v => { const k = here.wall * (.94 + Math.random() * .12); tone('triangle', 520 * k, 300 * k, .06 * here.rings, v * .45); noise('bandpass', 1300 * k, 700 * k, .04, v * .35, 0, 2) },
   kick: () => { tone('square', 340, 880, .09, .14); tone('triangle', 700, 1500, .13, .3) },
   knock: v => { tone('triangle', 300, 170, .09, v * .5); noise('lowpass', 900, 300, .07, v * .4) },
   land: v => { noise('lowpass', 800, 160, .08, v * .5); tone('sine', 170, 90, .07, v * .4) },

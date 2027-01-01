@@ -2,7 +2,7 @@ import { View, Eye } from './view.js'
 import { Input, shake } from './input.js'
 import { Menu } from './pads.js'
 import { keep, pads, phone, far } from './wire.js'
-import { sound, unlock, play, rolling } from './sound.js'
+import { sound, unlock, play, rolling, around } from './sound.js'
 import { Round, signed, term } from './round.js'
 import { KINDS, PLACES, SPOTS, LEVELS, LONGS } from './holes.js'
 import { LENGTHS, TOUR, MIXED, plan, make, one, fresh, swap, holes, codeOf, courseOf, anySeed } from './courses.js'
@@ -703,7 +703,7 @@ function tick(dt, now) {
   else if (!round) { clock += dt; demo += dt; const a = demo * .09 + 1, w = view.above(a), k = .74, side = innerWidth > 760 ? -.16 : 0; for (const i of ['x', 'y', 'z']) view.eye[i] = w['t' + i] + (w[i] - w['t' + i]) * k; view.eye.y *= .72; const d = Math.hypot(w.x - w.tx, w.z - w.tz) * side * 2; view.eye.tx = w.tx + Math.sin(a) * -d; view.eye.ty = 0; view.eye.tz = w.tz + Math.cos(a) * d }
   if (!hole) return
   const quick = seats.filter(s => s.rolls && s.ball.on).sort((a, b) => b.ball.speed - a.ball.speed)[0]
-  rolling(quick && !sheet ? quick.ball.speed : 0, quick?.ball.ground)
+  around(hole.place); rolling(quick && !sheet ? quick.ball.speed : 0, quick?.ball.ground)
   seats.forEach((s, i) => { if (s.ball) view.put(i, s.ball.x, s.rolls ? s.ball.y : lies(s.ball), s.ball.z) })
   const panes = seen().map(c => ({ at: c.eye, ball: round && !(c.watch || c.seat).above ? (c.watch || c.seat).ball : null, seen: seats.map(s => shows(s, c)) }))
   view.frame(now / 1000, clock, dt, panes)
