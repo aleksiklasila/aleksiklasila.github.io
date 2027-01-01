@@ -12,6 +12,7 @@ const SpatialSyncDB = {
     dirtyPatches: {},      // What changed: collection -> entityId -> prop -> val
     dirtyFrom: {},         // Which client changed it, who then needs no news of it
     MOVING: { npcs: 1, players: 1, vehicles: 1 }, // These are not kept by place
+    EVERYWHERE: { players: 1, buildings: 1, dungeonStates: 1 }, // News of these also gets to who is far away
     _isApplyingPatch: false, // What is set now came from outside
     _from: null,
 
@@ -190,7 +191,7 @@ const SpatialSyncDB = {
                 const patch = this.dirtyPatches[name][id], entity = this.rawCollections[name][id], from = this.dirtyFrom[name][id];
                 if (patch.__add) patch.__add = this.plain(patch.__add);
                 if (this.MOVING[name]) for (const k of ['x', 'y', 'vx', 'vy']) if (k in patch) patch[k] = Math.round(patch[k] * (k[0] === 'v' ? 1 : 10)) / (k[0] === 'v' ? 1 : 10);
-                const always = !entity || entity.x === undefined || patch.__add || name === 'players';
+                const always = !entity || entity.x === undefined || patch.__add || this.EVERYWHERE[name];
                 for (const link of links) {
                     if (from === link.pid) continue;
                     if (always || link.sees.has(this.getChunkFromX(entity.x))) link.news.push([name, id, patch]);

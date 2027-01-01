@@ -17,7 +17,7 @@ function game(seed, guest = false) {
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {}; Menu.write = () => {};
     Network.setStatus = t => { Network.status = t; };
     Network.isHost = ${!guest}; Network.isClient = ${guest}; Network.myId = 'solo';
-    this.api = { Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
+    this.api = { Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
     const g = ctx.api;
     if (!guest) { g.World.generate_ = g.World.generate; g.World.generate = s => g.World.generate_(s || seed); g.Network.room = { tell() { } }; g.Network.pids = new Map(); g.Game.startNewGame(); }
     return g;
@@ -146,4 +146,32 @@ test('dawn comes once, even if the clock of the host is a little behind', () => 
     for (let i = 0; i < 40; i++) { Survival.update(.05); if (i % 10 === 9) Survival.setClock({ timeOfDay: i < 15 ? .1995 : .201 }); }
     for (let i = 0; i < 200; i++) Survival.update(.05);
     assert.equal(n, 1);
+});
+
+test('who gets out of a tunnel by any way can use what is above, guest and host', () => {
+    h.World.structures.remove(h.World.structures.byId('s1')); beat(h, a, b); // No real kind of wall
+    for (const g of [a, h]) {
+        const { Player, World } = g, x = World.originX();
+        for (const up of [0, 30]) {
+            Player.init(x);
+            Player.enter({ worldX: x, surfaceY: World.getSurfaceY(x), name: 'Mine', level: 0 });
+            g.Game.updateSeat(g.Seats.cur, .03);
+            assert.ok(Player.under);
+            // A jump off the ladder ends above the ground or on it
+            Player.climbing = false; Player.y = World.getSurfaceY(x) + up; Player.vy = up;
+            for (let i = 0; i < 40; i++) g.Game.updateSeat(g.Seats.cur, .03);
+            assert.equal(Player.under, false); assert.ok(Player.grounded);
+            Player.x = World.buildings.byId('b_shop').x; Player.y = World.getSurfaceY(Player.x);
+            g.Game.updateSeat(g.Seats.cur, .03);
+            assert.match(g.Actions.near.text, /Fishing Shop/);
+        }
+    }
+});
+
+test('who is far away hears what is built in the town', () => {
+    const x = a.Player.x;
+    a.Player.x += 9000; beat(h, a, b);
+    h.World.buildings.byId('b_inn').state = 'done'; beat(h, a, b);
+    assert.equal(a.World.buildings.byId('b_inn').state, 'done');
+    a.Player.x = x; beat(h, a, b);
 });

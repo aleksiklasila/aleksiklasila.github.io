@@ -8,6 +8,7 @@ const Touch = {
     safe: { l: 0, t: 0, r: 0, b: 0 }, // Where a phone is round or has a camera
     run: false, half: false, second: false,
     fingers: new Map(),  // Those on the picture, by their id
+    lets: [],            // To let go of each button
     DEAD: .22,
 
     BUTTONS: { jump: 'Space', do: 'KeyF', use: 'Use', use2: 'Use2', bag: 'KeyE', build: 'KeyB', drop: 'KeyG' },
@@ -61,7 +62,10 @@ const Touch = {
             this.used();
             f(true);
         });
-        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { if (e.pointerId !== id) return; id = null; b.classList.remove('on'); f(false); });
+        const end = () => { if (id === null) return; id = null; b.classList.remove('on'); f(false); };
+        for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { if (e.pointerId === id) end(); });
+        // A button that goes away under the finger may never hear that it is let go
+        this.lets.push(end);
     },
     // The stick stands where the thumb comes down
     stick(pad) {
@@ -103,6 +107,7 @@ const Touch = {
     },
     // Nothing is pressed any more
     rest() {
+        for (const end of this.lets) end();
         this.keys = {}; this.just = {}; this.axis = 0;
         this.let?.();
         for (const f of this.fingers.values()) clearTimeout(f.timer);

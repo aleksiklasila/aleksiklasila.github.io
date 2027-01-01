@@ -159,7 +159,20 @@ let Player = {
         this.y = y; this.vy = 0;
     },
 
+    // Out in the open, by whatever way: a jump off the ladder or a tunnel dug
+    // upwards. Who still counted as below could not do anything up there.
+    surfaced() {
+        const floor = World.getSurfaceY(this.x);
+        if (this.y < floor - 4) return false;
+        const { vy } = this;
+        this.leaveUnder(Math.max(this.y, floor));
+        if (this.y > floor + 1) { this.grounded = false; this.vy = vy; }
+        Game.showMessage('Fresh air!', 1);
+        return true;
+    },
+
     moveUnder(dt, keys, just) {
+        if (this.surfaced()) return;
         if (this.stats.sleep <= 0) this.state = 'sleeping';
         if (this.state === 'sleeping') {
             if (this.stats.sleep < 5 || Math.abs(Seats.cur.axis) < 0.1 && !just.Space) { this.vx = 0; this.vy -= Caves.GRAVITY * dt; Caves.move(this, dt); return; }
