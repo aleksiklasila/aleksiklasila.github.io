@@ -964,6 +964,25 @@ export const MORE = {
     b.bar(p, s, -q * W / 2, s, q * e); p.bumps.push({ s: s + .25, t: q * (e - .05), rs: .85, rt: .85, h: -.17 - d * .015 })
     b.cup(p, s + b.r(1.15, 1.35), -q * W * b.r(.24, .31)); if (d > 1) b.open(p, q * b.m, L * .62, L * (.78 + d * .03)); if (d) b.post(p, L - .4, q * W * .1, .1)
   } },
+  barchan: { name: 'The crescent dune', make(b) {
+    // A dune bent like a sickle lies around the cup, and a rock stands on top of it. So up beside the rock with just the right
+    // speed, or around one of its horns and back.
+    const { d } = b, W = b.r(2.15, 2.3), L = b.r(3.5, 3.8), q = b.maybe(.5) ? 1 : -1, r = .62, S = L * b.r(.56, .6), T = q * b.r(.05, .25), f = Math.PI + q * b.r(-.3, .5), g = [1.35, 1.5, 1.65, 1.8][d], n = Math.round(g * 2 * r / .2); start(b); const p = b.line(L, { w: W, flat: true })
+    for (let i = 0; i <= n; i++) { const a = f + (i * 2 / n - 1) * g, k = 1 - Math.abs(i * 2 / n - 1) ** 3 * .5; p.bumps.push({ s: S + Math.cos(a) * r, t: T + Math.sin(a) * r, rs: .36, rt: .36, h: (.085 + d * .012) * k }) }
+    b.cup(p, S, T); b.post(p, S - r, T * .6, .13 + d * .01); if (d > 1) b.open(p, -q * b.m, L * .6, L * (.76 + d * .04)); if (d > 2) b.post(p, S + .75, T - q * .3, .09)
+  } },
+  ash: { name: 'The ash bed', make(b) {
+    // Downhill towards an open edge, and only the ash in front of the cup slows the ball. A rock stands where one would like to go.
+    const { d } = b, W = b.r(1.7, 1.9), L = b.r(3.2, 3.5), q = b.maybe(.5) ? 1 : -1, h = .2 + d * .05, k = W * b.r(.16, .24); b.shift(h); start(b); const Y = b.at.y, p = b.line(L, { w: W, keys: [[0, Y], [.5, Y], [L - 1.3, Y - h], [L, Y - h]] })
+    b.zone(p, 'rough', L - 1.2 - d * .04, 0, [.3, .26, .22, .18][d], W / 2, { box: true }); b.cup(p, L - .5, q * k); b.block(p, L * .46, q * k * .68, .2, [.66, .72, .78, .84][d]); p.opens[1].push([-9, 9]); if (d > 1) b.post(p, L * .62, -q * W * .3, .09)
+  } },
+  dipper: { name: 'The Big Dipper', make(b) {
+    // Stars joined by lines. The cup lies in the ladle, which is open to a side or to the back, and the handle leads the ball into it.
+    const { d } = b, W = b.r(2.1, 2.25), L = b.r(3.5, 3.8), q = b.maybe(.5) ? 1 : -1, f = q * [1.95, 1.6, 1.3, 1.05][d] * b.r(.92, 1.08), h = [.4, .37, .34, .32][d], S = L * .6, T = -q * .22; start(b); const p = b.line(L, { w: W, flat: true })
+    const at = (u, v) => [S + Math.cos(f) * u - Math.sin(f) * v * q, T + Math.sin(f) * u + Math.cos(f) * v * q], l = [at(h, h * 1.1), at(-h, h * .85), at(-h, -h * .85), at(h, -h * 1.1), at(h + .3, -h - .22), at(h + .55, -h - .24), at(h + .82, -h - .1)]
+    for (let i = 0; i < l.length; i++) { if (i && Math.abs(l[i][1]) < W / 2 - .02 && l[i][0] < L) b.bar(p, ...l[i - 1], ...l[i]); if (Math.abs(l[i][1]) < W / 2 - .1 && l[i][0] < L - .1) b.post(p, ...l[i], .06) }
+    b.cup(p, ...at(-h * .2, 0))
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.
