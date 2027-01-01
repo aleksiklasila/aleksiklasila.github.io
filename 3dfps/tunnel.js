@@ -50,9 +50,9 @@ export function tunnel(r, q, kind) {
   for (const c of parts) part(k, c, r, q, fires, P)
   for (const c of parts) if (c.on) link(k, c, parts[c.n + 1], r, q)
   return {
-    b, ...k.parts, plan: {}, sea: -60, drowned: -40, long: GX * B / 2 + 1, wide: GZ * B / 2 + 1, levels: [...turns, 0].map((_, i) => (i - turns.length) * UP), least: 60, inside: true, fires, middle: { name: 'Tunnels', x: 6, z: 6 }, warn: 'It falls in: go on!', ends: 'Daylight', mark: n => { const d = parts.findLast(c => c.o.from <= n).y; return d ? `${-d * 2} m down` : 'Almost out' },
+    b, ...k.parts, forms: parts.map(c => c.what + ' ' + (c.form || '-')), plan: {}, sea: -60, drowned: -40, long: GX * B / 2 + 1, wide: GZ * B / 2 + 1, levels: [...turns, 0].map((_, i) => (i - turns.length) * UP), least: 60, inside: true, fires, middle: { name: 'Tunnels', x: 6, z: 6 }, warn: 'It falls in: go on!', ends: 'Daylight', mark: n => { const d = parts.findLast(c => c.o.from <= n).y; return d ? `${-d * 2} m down` : 'Almost out' },
     // Quiet for a while, and then all at once.
-    much: .85, lies: .5, pace: { gap: .42, most: 1, burst: 5, lull: 8 },
+    much: 1.1, lies: .5, pace: { gap: .38, most: 1.25, swift: 1.06, burst: 7, lull: 6.5 },
     foes: [...shuffle(r, ['spider', ...shuffle(r, ['spitter', 'brood', 'raptor', 'hulk']).slice(0, 2)]), 'boss'], cast: { army: .15, pests: shuffle(r, ['rats', 'crawler']), boss: P.form, mix: { spider: .3, crawler: .22 } }, boss: pick(r, P.boss), ...P.find && { find: P.find }
   }
 }
@@ -60,6 +60,27 @@ export function tunnel(r, q, kind) {
 const key = (i, j) => i + j * N
 // The squares in the wall on side f: u along it, v inwards from it.
 const cell = (f, u, v) => f === 'n' ? [u, v] : f === 's' ? [u, N - 1 - v] : f === 'w' ? [v, u] : [N - 1 - v, u]
+
+// How each kind may be dug ('' is its own old way), as squares from 1 to 9 that are
+// hollow. There are always two ways around, or they would stand in line.
+const FORMS = { cave: ['', '', 'ring', 'lobes', 'lobes', 'worms', 'worms'], nest: ['', 'lobes', 'worms', 'ring'], mine: ['', '', 'drifts', 'ring', 'worms'], bunker: ['', 'cells', 'cells', 'cross', 'ring'], crypt: ['', 'nave', 'cross', 'ring'], sewer: ['', '', 'drifts', 'cross'] }
+const fields = (...l) => l.flatMap(([i1, j1, i2, j2]) => { const out = []; for (let i = i1; i <= i2; i++) for (let j = j1; j <= j2; j++) out.push(key(i, j)); return out }), swap = (r, l) => r() < .5 ? l : l.map(v => key(v / N | 0, v % N))
+const SHAPES = {
+  // Around a core that nobody dug, with a cut through it now and then.
+  ring: r => { const w = pick(r, [2, 2, 3]), l = fields([1, 1, 9, w], [1, 10 - w, 9, 9], [1, 1, w, 9], [10 - w, 1, 9, 9]); return r() < .5 ? [...l, ...swap(r, fields([1, 5, 9, 5 + (r() * 2 | 0)]))] : l },
+  // Round chambers, each open to the next.
+  lobes: r => { const l = shuffle(r, [[3, 3], [7, 3], [7, 7], [3, 7]]), n = r() < .5 ? 4 : 3, out = []; l.slice(0, n).forEach(([i, j]) => { const R = between(r, 1.9, 2.5); for (let a = 1; a < 10; a++) for (let e = 1; e < 10; e++) if (Math.hypot(a - i, e - j) <= R) out.push(key(a, e)) }); return [...out, ...fields([4, 4, 6, 6], [2, 2 + (r() * 2 | 0), 8, 4], [2, 6, 8, 7], [2, 3, 3, 7], [7, 3, 8, 7]).filter(() => r() < .93)] },
+  // Passages that turn, two wide, on a coarse net of which some threads are missing.
+  worms: r => { const at = [1, 4 + (r() * 2 | 0), 8], out = [], miss = r() * 12 | 0; let n = 0; for (let a = 0; a < 3; a++) for (let e = 0; e < 3; e++) { out.push(...fields([at[a], at[e], at[a] + 1, at[e] + 1])); if (a < 2 && n++ !== miss) out.push(...fields([at[a], at[e], at[a + 1], at[e] + 1])); if (e < 2 && n++ !== miss) out.push(...fields([at[a], at[e], at[a] + 1, at[e + 1]])) } return [...out, ...pick(r, [[], fields([1, 1, 4, 4]), fields([6, 6, 9, 9]), fields([3, 3, 7, 7])])] },
+  // Three long ones side by side, joined at the ends and somewhere between.
+  drifts: r => { const c = 3 + (r() * 2 | 0), d = 6 + (r() * 2 | 0); return swap(r, [...fields([1, 1, 9, 2], [1, 4, 9, 6], [1, 8, 9, 9], [1, 1, 2, 9], [8, 1, 9, 9], [c, 2, c + 1, 4], [d, 6, d + 1, 8])]) },
+  // A corridor with rooms on both sides, which also lead into each other.
+  cells: r => swap(r, [...fields([1, 4, 9, 6], [1, 1, 2, 2], [4, 1, 6, 2], [8, 1, 9, 2], [1, 8, 3, 9], [5, 8, 9, 9]), ...[1, 5, 8, 2, 6, 9].flatMap((i, n) => fields([i, n < 3 ? 3 : 7, i, n < 3 ? 3 : 7])), ...fields([3, 1, 3, 1], [7, 2, 7, 2], [4, 9, 4, 9], [2, 3, 2, 3], [8, 7, 8, 7])]),
+  // Four rooms about a crossing.
+  cross: r => { const p = pick(r, [4, 5, 6]), q = pick(r, [4, 5, 6]), out = fields([1, 1, 9, 9]).filter(v => v % N !== p && (v / N | 0) !== q); return [...out, ...fields([p, 2, p, 3], [p, 7, p, 8], [2, q, 3, q], [7, q, 8, q]), ...(r() < .5 ? fields([p - 1, q - 1, p + 1, q + 1]) : [])] },
+  // Long and high in the middle, with aisles behind the pillars.
+  nave: r => swap(r, fields([1, 1, 9, 9]).filter(v => { const i = v % N, j = v / N | 0; return !((j === 3 || j === 7) && i % 2 === 0) && !((j < 2 || j > 8) && (i < 2 || i > 8)) }))
+}
 
 function part(k, c, r, q, fires, P) {
   const { b } = k, { x, y, z, H, look, what, o, open, n } = c, at = i => (i - (N - 1) / 2) * C, rock = new Set()
@@ -69,7 +90,9 @@ function part(k, c, r, q, fires, P) {
   const fill = (i, j) => { if (i > 0 && j > 0 && i < N - 1 && j < N - 1) { open.delete(key(i, j)); rock.add(key(i, j)) } }
   const used = (f, u) => c.ring[f].some(([a, e]) => u >= a - 1 && u <= e + 1)
   if (c.came) { c.ring[c.came].push([c.in, c.in + 1]) } if (c.on) c.ring[c.on].push([c.row, c.row + 1])
-  if (what === 'cave' || what === 'nest') {
+  const form = c.form = pick(r, FORMS[what] || ['']), dug = SHAPES[form]
+  if (dug) { const keep = new Set(dug(r)); for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) if (!keep.has(key(i, j))) fill(i, j) }
+  else if (what === 'cave' || what === 'nest') {
     // Corners that were never dug, and pillars that hold it up.
     for (const [i, j, s, t] of [[1, 1, 1, 1], [N - 2, 1, -1, 1], [1, N - 2, 1, -1], [N - 2, N - 2, -1, -1]]) { const d = 1 + (r() * 3 | 0); for (let a = 0; a < d; a++) for (let e = 0; e < d - a; e++) fill(i + a * s, j + e * t) }
     for (const [i, j] of shuffle(r, [[4, 4], [6, 6], [4, 6], [6, 4]]).slice(0, 1 + (r() * 2 | 0))) { fill(i, j); for (const [a, e] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) if (r() < .4) fill(i + a, j + e) }
@@ -81,7 +104,11 @@ function part(k, c, r, q, fires, P) {
   } else if (what === 'bunker') { const t = r() < .5, i = pick(r, [4, 5, 6]); for (let j = 1; j < N - 1; j++) if (![2, 3, 7, 8].includes(j)) t ? fill(j, i) : fill(i, j) }
   // In front of every way in and out there is room.
   for (const [f, u] of [[c.came, c.in], [c.on, c.row]]) if (f) for (let a = 0; a < 2; a++) for (let v = 1; v < 4; v++) { const [i, j] = cell(f, u + a, v); open.add(key(i, j)); rock.delete(key(i, j)) }
+  // All of it hangs together, or else it is one large room.
+  if (dug) { const seen = new Set([open.values().next().value]); for (const v of seen) for (const d of [1, -1, N, -N]) if (open.has(v + d)) seen.add(v + d); if (seen.size < open.size) { for (let i = 1; i < N - 1; i++) for (let j = 1; j < N - 1; j++) open.add(key(i, j)); rock.clear(); c.form = '' } }
   for (const [f, u] of [[c.came, c.in], [c.on, c.row]]) if (f) for (let a = 0; a < 2; a++) { open.add(key(...cell(f, u + a, 0))); for (let v = 0; v < 3; v++) { const [i, j] = cell(f, u + a, v); b.take(x + at(i) - 1, z + at(j) - 1, x + at(i) + 1, z + at(j) + 1, y, y + 3, 'way') } }
+  // The middle of it is where one can stand.
+  { const [i, j] = [...open].map(v => [v % N, v / N | 0]).filter(([i, j]) => i && j && i < N - 1 && j < N - 1).sort((p, q) => Math.hypot(p[0] - 5, p[1] - 5) - Math.hypot(q[0] - 5, q[1] - 5))[0]; k.regions.at(-1).at = k.b.at(x + at(i), z + at(j)).toSpliced(1, 0, y) }
   const free = (f, u) => u > 0 && u < N - 1 && !used(f, u), holes = [], lows = []
   // ---- where they dig through: in, and around a corner
   let digs = 0
