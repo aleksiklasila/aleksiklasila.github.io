@@ -258,8 +258,16 @@ export function mover(m, look, mat) {
   const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.train !== undefined) { g.beast = train(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
+  if (m.keeper) { g.beast = beast({ ...m, r: .13 }, look, mat); g.beast.faces = -m.a; g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'lift') {
+    // The neck of the dragon, with its head at the other end.
+    if (m.neck) {
+      const bar = new Group(), skin = mat({ color: '#7c2f6b' }), put = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 14, 10), k, x, y, z); o.scale.set(a, h, w); bar.add(o) }, n = 6, e = -m.neck
+      for (let i = 0; i <= n; i++) put(.085, 0, -e * m.len * (1 - i / n * 1.7), 0, skin); const y = e * (m.len * .8 + .04)
+      put(.125, 0, y, 0, skin, 1, 1.15, 1); put(.09, .11, y, 0, skin, 1.3, .9, .8); for (const z of [-1, 1]) { put(.03, .07, y + z * .07, .09, mat({ color: '#ffe45e' })); put(.014, .095, y + z * .072, .098, dark); put(.016, .22, y + z * .035, .03, dark); const h = solid(new CylinderGeometry(.004, .024, .13, 7), mat({ color: '#ffb03a' }), -.09, y + z * .06, .12); h.rotation.x = Math.PI / 2; bar.add(h) }
+      g.add(bar); g.rods = [bar]; return g
+    }
     // Teeth, where it is the mouth of something.
     if (m.jaw) { const bar = new Group(); for (let i = 0, n = Math.round(m.len * 2 / .07); i < n; i++) { const t = solid(new CylinderGeometry(.001, .034, .1, 7), pale, 0, (i + .5 - n / 2) * m.len * 2 / n, 0); t.rotation.z = Math.PI / 2; bar.add(t) } bar.add(solid(new CylinderGeometry(.02, .02, m.len * 2, 8), mat({ color: '#d9707c' }), 0, 0, 0)); g.add(bar); g.rods = [bar]; return g }
     // A barrier in two posts.

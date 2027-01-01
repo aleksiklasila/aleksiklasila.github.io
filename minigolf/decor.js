@@ -108,6 +108,24 @@ export function adorn(hole, look, mat, group) {
     } else if (d.kind === 'rails') {
       for (const e of [-.05, .05]) { const t = new Mesh(new TorusGeometry(d.r + e, .006, 5, 60), mat({ color: '#8b8f96' })); t.rotation.x = Math.PI / 2; t.position.y = .004; g.add(t) }
       const n = Math.round(d.r * 50); for (let i = 0; i < n; i++) { const a = i / n * TAU, o = new Mesh(new BoxGeometry(.16, .004, .03), mat({ color: '#5a3d28' })); o.position.set(Math.cos(a) * d.r, .002, Math.sin(a) * d.r); o.rotation.y = -a; g.add(o) }
+    } else if (d.kind === 'goal') {
+      // Red pipes and a net. The opening looks along x.
+      const o = new Group(), red = mat({ color: '#d8332e' }), net = mat({ color: '#f4f8fb', opacity: .45, transparent: true, side: DoubleSide }); o.rotation.y = -d.turn; g.add(o)
+      const rod = (l, x, y, z, rx, rz) => { const t = solid(cyl(.02, .02, l, 10), red, x, y, z); t.rotation.set(rx, 0, rz); o.add(t) }; for (const e of [-1, 1]) { rod(.44, .2, .22, e * d.h, 0, 0); const w = new Mesh(new PlaneGeometry(.44, .4), net); w.position.set(-.02, .2, e * d.h); o.add(w) } rod(d.h * 2 + .04, .2, .44, 0, Math.PI / 2, 0)
+      const w = new Mesh(new PlaneGeometry(d.h * 2, .48), net); w.position.set(-.13, .22, 0); w.rotation.set(0, Math.PI / 2, 0); o.add(w)
+      const line = new Mesh(new PlaneGeometry(.025, d.h * 2), new MeshBasicMaterial({ color: '#d8332e' })); line.rotation.x = -Math.PI / 2; line.position.set(.2, .006, 0); o.add(line)
+    } else if (d.kind === 'dragon') {
+      // Round pieces one after the other, thinner towards the tail, with spikes on them. What one can hit is under them.
+      const skin = mat({ color: '#7c2f6b' }), spike = mat({ color: '#ffb03a', flat: true }); let all = d.body.reduce((n, [, L]) => n + Math.abs(L), 0), done = 0
+      for (const [a0, L] of d.body) { const n = Math.ceil(Math.abs(L) * d.r / .07); for (let i = 0; i <= n; i++) { const a = a0 + L * i / n, u = (done + Math.abs(L) * i / n) / all, r = .135 * (u < .35 ? .8 + u * .8 : 1.08 - (u - .35) * 1.15), x = Math.cos(a) * d.r, z = Math.sin(a) * d.r; g.add(solid(new SphereGeometry(r, 14, 10), skin, x, r * .75, z)); if (i % 2) g.add(solid(cone(r * .3, r * .75, 5), spike, x, r * 1.95, z)) } done += Math.abs(L) }
+      const a = d.front + d.q * (d.o / d.r + .5); for (const e of [-1, 1]) { const f = solid(new SphereGeometry(.13, 12, 8), mat({ color: '#b04a96' }), Math.cos(a) * (d.r + e * .1), .26, Math.sin(a) * (d.r + e * .1)); f.scale.set(1.5, .2, .9); f.rotation.y = -a + e * .6; f.rotation.z = e * .3; g.add(f) }
+      for (let i = 0; i < 12; i++) { const a = i * 2.4, r = .25 + (i % 4) * .04; const c = solid(cyl(.028, .028, .008, 12), mat({ color: '#ffd23f' }), Math.cos(a) * r, .006, Math.sin(a) * r); g.add(c) }
+    } else if (d.kind === 'saucer') {
+      const hull = mat({ color: '#c9d1e6' }), light = new MeshBasicMaterial({ color: '#8dffb0' }), ray = new MeshBasicMaterial({ color: '#8dffb0', transparent: true, opacity: .2, side: DoubleSide, depthWrite: false })
+      const body = solid(new SphereGeometry(.5, 30, 14), hull, 0, 1.4, 0); body.scale.y = .2; const top = solid(new SphereGeometry(.2, 20, 12), mat({ color: '#7fd6ff' }), 0, 1.48, 0); g.add(body, top); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU, o = new Mesh(new SphereGeometry(.03, 8, 6), light); o.position.set(Math.cos(a) * .43, 1.37, Math.sin(a) * .43); g.add(o) }
+      const c = new Mesh(new CylinderGeometry(.13, .24, 1.3, 24, 1, true), ray); c.position.y = .68; g.add(c)
+      // Where it puts down what it took.
+      const t = new Mesh(new TorusGeometry(.14, .012, 6, 28), light); t.rotation.x = Math.PI / 2; t.position.set(d.x1, d.y1 + .008, d.z1); group.add(t)
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))
@@ -153,7 +171,7 @@ export function adorn(hole, look, mat, group) {
   for (const [list, shape, m] of [[trees.wood, cyl(.03, .06, 1, 8), wood()], [trees.cone, cone(1, .24, 9), mat({ color: '#fff' })], [trees.ball, new SphereGeometry(1, 10, 8), mat({ color: '#fff' })]]) if (list.length) group.add(many(shape, m, list))
   for (const g of hole.pipes) if (g.how) {
     // A hole that takes the ball elsewhere glows, or is as black as a barrel.
-    const m = new Mesh(cyl(g.r * .98, g.r * .98, .004, 28), new MeshBasicMaterial({ color: g.how === 'portal' ? g.color : '#120c0a' })); m.position.set(g.x, g.y - .05, g.z); group.add(m)
+    const m = new Mesh(cyl(g.r * .98, g.r * .98, .004, 28), new MeshBasicMaterial({ color: g.how === 'portal' || g.how === 'beam' ? g.color : '#120c0a' })); m.position.set(g.x, g.y - .05, g.z); group.add(m)
   }
 }
 

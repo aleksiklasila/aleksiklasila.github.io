@@ -1029,8 +1029,10 @@ export const MORE = {
       const s = m + (e > 0 ? .5 : .95), far = W / 2 - (e > 0 ? B : .36), way = [.46, .4, .34, .3][d]; b.bar(p, s, e * W / 2, s - .12, e * (W / 2 - far + way), .14) }
     b.bar(p, m + .52, -o / 2, m + .52, o / 2, .2); b.mover(p, m + .03, 0, { kind: 'lift', y: .07, r: .035, len: o / 2 - .04, far: 0, w: 1.05, jaw: true }, 1 + d * .12)
     b.arc(b.r(1, 1.2), q * b.r(60, 95)); b.green({ R: b.r(1.15, 1.35) })
-    const { cup } = b.hole, [x, z] = p.world(m + .8, 0), top = p.h(m, 0) + .62, a = Math.atan2(cup.z - z, cup.x - x), D = Math.hypot(cup.z - z, cup.x - x) - .5, v = 2, T = D / v
-    b.gate(p, m + .3, 0, 'cannon', [x, top, z], a, { time: .7, v, up: (cup.y + BALL - top + b.g / 2 * T * T) / T, land: [x + Math.cos(a) * D, cup.y, z + Math.sin(a) * D], color: '#9fe3ff' })
+    const { cup } = b.hole, [x, z] = p.world(m + .8, 0), c = p.world(m + .3, 0), y = p.h(m, 0), a = Math.atan2(cup.z - z, cup.x - x), D = Math.hypot(cup.z - z, cup.x - x) - .5, n = 12, top = .5 + D * .18
+    // Up through the whale and over in an arc, so that it always comes down by the cup.
+    const path = [[c[0], y - .06, c[1]], [x, y + .1, z]]; for (let i = 0; i <= n; i++) { const u = i / n; path.push([x + Math.cos(a) * D * u, lerp(y + .62, cup.y + BALL, u) + top * 4 * u * (1 - u), z + Math.sin(a) * D * u]) }
+    b.gate(p, m + .3, 0, 'spout', null, a, { time: 1.1 + D * .1, v: .5, path, color: '#9fe3ff' })
     b.hole.deco.push({ kind: 'whale', p: b.hole.patches.indexOf(p), s: m, t: 0, o })
   } },
   moles: { name: 'The moles', make(b) {
@@ -1048,6 +1050,32 @@ export const MORE = {
     for (let i = 0; i < n; i++) b.mover(p, s, 0, { kind: 'walk', y: .1, r: .115, len: 0, far: R, flat: 1, w: 1, f: f - Math.sign(v) * i * step, train: i }, v)
     // A water tower, and a shed: to go past or to bounce off.
     b.post(p, s + b.pick([-1, 1]) * b.r(.1, .4), b.pick([-1, 1]) * b.r(1.08, 1.15), .12); if (d) b.post(p, s - 1.05, b.r(-.3, .3), .09 + d * .01)
+  } },
+  goalie: { name: 'The goalie', make(b) {
+    // A goal on the ice with the cup in it, and someone who keeps it. It looks to a side, so one may come off the boards.
+    const { d } = b, q = b.side(70), X = b.r(1.6, 1.75), Z = b.r(1.1, 1.2); b.tee(b.line(b.r(1.1, 1.4))); b.arc(b.r(.95, 1.2), q * b.r(50, 80)); b.line(.3)
+    const p = b.shape(round(a => { const c = Math.abs(Math.cos(a)) / X, s = Math.abs(Math.sin(a)) / Z; return (c ** 4 + s ** 4) ** -.25 }, 40)), g = b.pick([-1, 1]) * b.r(.1, [.25, .5, .8, 1][d]), s = p.mid + .62, t = g * -.25, u = -Math.cos(g), v = Math.sin(g), at = (f, e) => [s + u * f - v * e, t + v * f + u * e], h = .36
+    // Two sides and a back. f: how far out of it, e: to the side.
+    for (const [a, c] of [[at(.2, h), at(-.24, h)], [at(-.24, h), at(-.24, -h)], [at(-.24, -h), at(.2, -h)]]) b.bar(p, ...a, ...c, .16)
+    b.cup(p, ...at(-.03, 0)); const a = p.a + Math.atan2(v, u), m = at(.32, 0); b.mover(p, ...m, { kind: 'slide', a, y: .1, r: .095, len: [.03, .05, .07, .09][d], far: .25, w: 1.25, keeper: true }, 1 + d * .14)
+    b.hole.deco.push({ kind: 'goal', p: b.hole.patches.indexOf(p), s, t, turn: Math.atan2(v, u), h }); b.zone(p, 'slick', p.L / 2, 0, p.L, p.w, { box: true, whole: true })
+  } },
+  dragon: { name: 'The dragon', make(b) {
+    // It sleeps around the cup. In front one gets in under its neck, when it breathes in. Otherwise all the way around to where its tail ends.
+    const { d } = b, R = b.r(1.75, 1.9), r = .74, q = b.pick([-1, 1]), o = [.3, .27, .24, .22][d], front = Math.PI + q * b.r(-.2, .35), back = front + q * b.r(2.6, 3.1), w = [.62, .54, .46, .4][d], turn = b.side(60); b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.3), turn * b.r(40, 75))
+    const p = b.disc(R), from = front + q * Math.asin(o / r), long = Math.abs(back - front) - Math.asin(o / r) - w / r / 2, far = TAU - Math.abs(back - front) - Math.asin(o / r) - w / r / 2, n = 12
+    // Its body from the neck to the back, and from there on, past the gap, its tail.
+    const body = []; for (const [a0, L] of [[from, long], [back + q * w / r / 2, far]]) { const k = Math.max(2, Math.round(L / .24)); for (let i = 0; i < k; i++) { const a = a0 + q * L * i / k, e = a0 + q * L * (i + 1) / k; b.bar(p, Math.cos(a) * r, Math.sin(a) * r, Math.cos(e) * r, Math.sin(e) * r, .18) } body.push([a0, q * L]) }
+    b.mover(p, Math.cos(front) * r, Math.sin(front) * r, { kind: 'lift', a: p.a + front, y: .08, r: .06, len: o - .03, far: 0, w: 1, neck: q }, .95 + d * .12)
+    b.cup(p, b.r(-.15, .15), b.r(-.15, .15)); b.hole.deco.push({ kind: 'dragon', p: b.hole.patches.indexOf(p), s: 0, t: 0, r, q, front, o, body })
+  } },
+  saucer: { name: 'The saucer', make(b) {
+    // It hovers over a mound. Whoever gets up there is beamed up and put down by the cup. All others have to go the long way around.
+    const { d } = b, R = b.r(1.3, 1.45), q = b.side(100); b.tee(b.line(b.r(1.2, 1.5))); const p = b.disc(R), h = .15 + d * .022; p.bumps.push({ s: 0, t: 0, rs: .78, rt: .78, h, p: .45 }, { s: 0, t: 0, rs: .3, rt: .3, h: -.06 })
+    b.leave(p, q * b.m * b.r(.9, 1.35)); b.line(b.r(.4, .7)); b.arc(b.r(.95, 1.2), q * b.r(70, 100)); const l = b.line(b.r(.9, 1.3)); b.dress(l, .2, l.L - .1, .6 + d * .25, ['mill']); b.green({ R: b.r(1.1, 1.3) })
+    const { cup } = b.hole, y = p.h(0, 0), a = b.at.a + b.r(-.4, .4), x = cup.x - Math.cos(a) * .55, z = cup.z - Math.sin(a) * .55, top = y + 1.15
+    b.gate(p, 0, 0, 'beam', [x, cup.y + BALL, z], a, { r: .19, time: 2.1, v: .55, color: '#8dffb0', path: [[p.x, y + BALL, p.z], [p.x, top, p.z], [x, top, z], [x, cup.y + BALL, z]] })
+    b.hole.deco.push({ kind: 'saucer', p: b.hole.patches.indexOf(p), s: 0, t: 0, x1: x, z1: z, y1: cup.y })
   } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
