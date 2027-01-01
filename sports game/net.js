@@ -7,7 +7,8 @@ export const MOST = 7
 // The relays that PeerJS brings along are gone, see xrscanner/src/room.ts. Two
 // networks that let nothing in would need one here.
 const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
-const PIECE = 12000, SILENCE = 12000
+const PIECE = 12000, SILENCE = 12000, PATIENCE = 60000, GONE = 25000
+const APART = 'The room is there, but these two networks do not reach each other. Try the same Wi-Fi, or a hotspot.'
 
 const letters = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('')
 export const tidy = text => String(text).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)
@@ -71,7 +72,7 @@ export class Room {
     this.on = on
     this.links = new Set()
     this.closed = false
-    this.tries = 0
+    this.lost = 0
     this.met = false
     try { this.token = sessionStorage.sportsgame ??= letters(16) } catch { this.token = letters(16) }
     this.beat = setInterval(() => this.pulse(), 2000)
@@ -86,7 +87,7 @@ export class Room {
     const active = () => !this.closed && this.peer === peer
     peer.on('open', () => {
       if (!active()) return
-      if (this.host) { this.up = true; this.on.ready(this.code) } else this.call()
+      if (this.host) { this.up = true; this.on.ready(this.code) } else if (!this.links.size) this.call()
     })
     peer.on('connection', c => active() && this.host ? this.answer(c) : c.close())
     // The server is only needed for the next one who comes in.
@@ -96,7 +97,7 @@ export class Room {
       if (e.type === 'unavailable-id' && this.host && !this.up) { this.code = letters(5); peer.destroy(); this.open() }
       else if (e.type === 'peer-unavailable') {
         if (this.calling) this.calling.over = true
-        this.again('There is no such room. Is the host still there?')
+        this.again('There is no such room. Is the host still there?', GONE)
       }
       else if (e.type === 'browser-incompatible') this.end('This browser cannot connect to others.')
       else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) && !this.links.size) this.on.state('No connection to the room server. Trying again…')
@@ -136,15 +137,25 @@ export class Room {
       if (this.closed || c.open || this.links.has(link) || link.over) return
       link.over = true
       c.close()
-      this.again('The room is there, but these two networks do not reach each other. Try the same Wi-Fi, or a hotspot.')
+      this.again(APART)
     }, 12000)
   }
 
-  again(text) {
+  // Who was in tries for a while: a phone may only have been in a pocket, and
+  // then the room server has to be found again first. Less long if that server
+  // does not know the host any more.
+  again(text, most = PATIENCE) {
     if (this.closed || this.host) return
-    // The server takes five seconds to say that nobody is there.
-    if (++this.tries > (this.met ? 2 : 0)) return this.end(this.met ? 'The connection to the host is gone.' : text)
-    setTimeout(() => { if (!this.closed && this.peer?.open && !this.links.size) this.call() }, 2000)
+    this.lost ||= performance.now()
+    if (!this.met || performance.now() - this.lost > most) return this.end(this.met ? 'The connection to the host is gone.' : text)
+    clearTimeout(this.next)
+    this.next = setTimeout(() => {
+      // The one that is under way says itself when it fails.
+      if (this.closed || this.links.size || this.calling && !this.calling.over) return
+      if (this.peer?.open) return this.call()
+      if (this.peer?.disconnected && !this.peer.destroyed) try { this.peer.reconnect() } catch { }
+      this.again(text)
+    }, 2000)
   }
 
   // ---- both
@@ -155,7 +166,7 @@ export class Room {
       if (this.closed || link.over) return c.close()
       link.heard = performance.now()
       this.links.add(link)
-      this.tries = 0
+      this.lost = 0
       this.met = true
       link.hurry(got)
       this.on.join(link)
@@ -167,9 +178,13 @@ export class Room {
   }
 
   drop(link) {
+    const was = link.over
     link.over = true
     link.c.close()
-    if (!this.links.delete(link) || this.closed) return
+    const there = this.links.delete(link)
+    if (this.closed) return
+    // Failed before it was there.
+    if (!there) { if (!was && link === this.calling) this.again(APART); return }
     this.on.leave(link)
     if (!this.host) this.again('The connection to the host is gone.')
   }
@@ -188,6 +203,7 @@ export class Room {
   close() {
     this.closed = true
     clearInterval(this.beat)
+    clearTimeout(this.next)
     for (const l of this.links) l.c.close()
     this.links.clear()
     this.peer?.destroy()

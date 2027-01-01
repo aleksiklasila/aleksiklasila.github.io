@@ -750,5 +750,7 @@ if (new URLSearchParams(location.search).has('test')) window.sports = { get sess
 // An invite: one look at the names, then in.
 function invited() { let c = tidy(location.hash.slice(1)); try { if (!valid(c)) c = tidy(sessionStorage.sportsroom ?? '') } catch { } if (!valid(c) || party) return; history.replaceState(null, '', location.pathname + location.search); code = c; door = 'join'; leaveGames(); home(); open('menu') }
 addEventListener('hashchange', invited)
+// A room ends with the page of its host. A guest who loads it again comes back.
+addEventListener('pagehide', () => { if (party?.host) party.room.tell({ t: 'bye' }) })
 home(); open('menu'); invited()
 requestAnimationFrame(t => { then = t; frame(t) })

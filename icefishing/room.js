@@ -4,7 +4,8 @@ const Room = (() => {
     const PREFIX = 'icefish-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PROTOCOL = 1;
     // Two networks that let nothing in would need a relay here, and there is none.
     const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
-    const PIECE = 12000, SILENCE = 12000, PATIENCE = 90000;
+    const PIECE = 12000, SILENCE = 12000, PATIENCE = 90000, GONE = 40000;
+    const APART = 'The room is there, but these two networks do not reach each other. Try the same Wi-Fi, or a hotspot.';
     const letters = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('');
 
     // One data channel. Long messages go in pieces, some browsers need that.
@@ -68,7 +69,7 @@ const Room = (() => {
             peer.on('error', e => {
                 if (!active()) return;
                 if (e.type === 'unavailable-id' && this.host && !this.up) { this.code = letters(5); peer.destroy(); this.open(); return; }
-                if (e.type === 'peer-unavailable') { if (this.calling) this.calling.over = true; this.again('There is no such room. Is the host still there?'); }
+                if (e.type === 'peer-unavailable') { if (this.calling) this.calling.over = true; this.again('There is no such room. Is the host still there?', GONE); }
                 else if (e.type === 'browser-incompatible') this.end('This browser cannot connect to others.');
                 else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type) && !this.links.size) this.on.state('The room server does not answer. Trying again...');
                 if (peer.destroyed) this.retry(peer);
@@ -108,17 +109,19 @@ const Room = (() => {
                 if (this.closed || c.open || this.links.has(link) || link.over) return;
                 link.over = true;
                 c.close();
-                this.again('The room is there, but these two networks do not reach each other. Try the same Wi-Fi, or a hotspot.');
+                this.again(APART);
             }, 12000);
         }
         // Who was in tries for a while: a phone may only have been in a pocket
-        again(text) {
+        // Less long if the room server does not know the host any more
+        again(text, most = PATIENCE) {
             if (this.closed || this.host) return;
             this.lost ||= performance.now();
-            if (!this.met || performance.now() - this.lost > PATIENCE) { this.end(this.met ? 'The connection to the host is gone.' : text); return; }
+            if (!this.met || performance.now() - this.lost > most) { this.end(this.met ? 'The connection to the host is gone.' : text); return; }
             clearTimeout(this.next);
             this.next = setTimeout(() => {
-                if (this.closed || this.links.size) return;
+                // The one that is under way says itself when it fails
+                if (this.closed || this.links.size || this.calling && !this.calling.over) return;
                 if (this.peer?.open) this.call();
                 else if (this.peer?.disconnected && !this.peer.destroyed) { try { this.peer.reconnect(); } catch { } this.again(text); }
                 else this.again(text);
@@ -141,9 +144,13 @@ const Room = (() => {
             c.on('error', () => this.drop(link));
         }
         drop(link) {
+            const was = link.over;
             link.over = true;
             link.c.close();
-            if (!this.links.delete(link) || this.closed) return;
+            const there = this.links.delete(link);
+            if (this.closed) return;
+            // Failed before it was there
+            if (!there) { if (!was && link === this.calling) this.again(APART); return; }
             this.on.leave(link);
             if (!this.host) this.again('The connection to the host is gone.');
         }
