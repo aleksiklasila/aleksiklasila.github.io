@@ -388,18 +388,19 @@ export class Game {
   live(w) {
     const i = w.in
     if (w.dead) {
+      w.far?.()
       i.jump = i.rope = 0
       if (!this.over && !w.out && --w.dead === 0) this.spawn(w)
       return
     }
     if (w.safe) w.safe--
     if (w.hurt) w.hurt--
-    if (w.hop) w.hop--
     for (const k of TIMED) if (w[k]) w[k]--
     if (w.flash) w.flash--
     if (w.struck) w.struck--
-    this.steer(w)
-    this.burrow(w)
+    // Somebody in a room goes by their own steps, which may come unevenly.
+    if (w.far) w.far()
+    else this.stride(w)
 
     for (const s of w.slots) {
       // Twice as fast with the crate for that.
@@ -409,6 +410,12 @@ export class Game {
     }
     if (i.fire && !this.over) this.fire(w)
     for (const c of this.crates) if (Math.abs(c.x - w.x) < 7 && Math.abs(c.y - w.y) < 8) this.take(w, c)
+  }
+
+  stride(w) {
+    if (w.hop) w.hop--
+    this.steer(w)
+    this.burrow(w)
   }
 
   // All that moves a worm. A guest in a room does this for itself as well.

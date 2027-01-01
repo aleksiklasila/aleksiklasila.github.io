@@ -11,7 +11,7 @@ import { icon } from './icons.js'
 import { Editor } from './editor.js'
 import { encode, decode, kept, keep } from './level.js'
 import { Room, tidy, valid } from './net.js'
-import { Mirror, welcome, news as changes, take, feed, rest, joined, EVERY, PRESS } from './sync.js'
+import { Mirror, welcome, news as changes, take, feed, rest, joined, arrive as settled, EVERY, PRESS } from './sync.js'
 import { qr, qrPath } from './qr.js'
 import { Tv } from './tv.js'
 import { tv, phone, maybe, plays, touched } from './wire.js'
@@ -551,17 +551,18 @@ function frame(now) {
       owed -= STEP
       if (me) steer()
       if (state === 'pause' && !others()) break
-      if (me && room) before()
       game.step()
       if (me && room) after()
-      if (me) for (const p of panes) p.follow()
+      if (me) { game.veil?.(1); for (const p of panes) p.follow(); game.veil?.(-1) }
       else solo.view.follow(game.worms[0], .03)
       if (game.over && ++ended === 100) show('over')
     }
     react()
   }
   if (me) hud()
+  game.veil?.(1)
   for (const p of panes) p.view.draw(p.worm)
+  game.veil?.(-1)
   if (panes.length === 3 && game.tick % 6 === 0) panes[0].view.chart(null, $('panes').lastChild.getContext('2d'))
 }
 
@@ -854,7 +855,7 @@ let asked = 0, hostArms = arms()
 let room = null, away = false, silent = 0
 const guests = () => room?.host ? [...room.links].filter(l => l.info) : []
 const others = () => !!room && (!room.host || guests().length > 0) && !!me
-const settle = (l, w) => { l.worm = w; l.queue.length = 0; l.ack = 0; l.kit = ''; seats.set(l.token, w) }
+const settle = (l, w) => { settled(l, w); w.far = () => feed(l, game); seats.set(l.token, w) }
 const address = () => `${location.href.split('#')[0]}#${room.code}`
 
 function host() {
@@ -867,6 +868,7 @@ function host() {
       if (!l.info) return
       if (l.worm && me) {
         game.leave(l.worm)
+        l.worm.far = null
         news(`${l.info.name} left`)
         // A bot that made room comes back.
         const b = game.worms.find(w => w.bot && w.gone && (game.mode !== 'lives' || w.lives > 0))
@@ -875,7 +877,7 @@ function host() {
       lobby()
     },
     message(l, m) {
-      if (m.t === 'i') { if (l.worm) take(l, m.q) } else if (m.t === 'me') meet(l, m)
+      if (m.t === 'i') { if (l.worm && game) take(l, m, game) } else if (m.t === 'me') meet(l, m)
     },
     ended: text => { room = null; game.log = null; together(text); lobby() }
   })
@@ -974,7 +976,7 @@ function join(code) {
           if (asked !== m.teams || String([theirs.bonus, '/', theirs.banned]) !== String([hostArms.bonus, '/', hostArms.banned])) { asked = m.teams; hostArms = theirs; goals() }
           party(m.list, m.playing ? 'Joining…' : `The host starts the round. ${String(m.text).slice(0, 200)}`)
           if (!m.playing && me) { demo(); show('menu') }
-        } else if (m.t === 'start') { game = new Mirror(m); enter([game.me]) } else if (m.t === 's' && me) game.apply(m)
+        } else if (m.t === 'start') { game = new Mirror(m); enter([game.me]) } else if ((m.t === 's' || m.t === 'o') && me) game.apply(m)
       } catch { room.end('Something went wrong with the round. Join again.') }
     },
     ended: text => leave(text)
@@ -996,8 +998,7 @@ function leave(text = '') {
   note(text)
 }
 
-// Around each step of the round.
-function before() { for (const l of guests()) if (l.worm) feed(l) }
+// After each step of the round.
 let hush = 0
 function after() {
   if (room.host) {
@@ -1006,7 +1007,7 @@ function after() {
     else if (!links.length && game.log) game.log = null
     return
   }
-  if (game.out.length > 1) { const q = game.out.splice(0); room.tell({ t: 'i', q: q.slice(-12) }) }
+  if (game.seq % 2 === 0) { const text = JSON.stringify(game.pack()); for (const l of room.links) l.quick(text) }
   if ((away || performance.now() - silent > 3000) && ++hush % 120 === 1) news(away ? 'The host is away for a moment' : 'Waiting for the host…')
 }
 
