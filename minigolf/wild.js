@@ -983,6 +983,28 @@ export const MORE = {
     for (let i = 0; i < l.length; i++) { if (i && Math.abs(l[i][1]) < W / 2 - .02 && l[i][0] < L) b.bar(p, ...l[i - 1], ...l[i]); if (Math.abs(l[i][1]) < W / 2 - .1 && l[i][0] < L - .1) b.post(p, ...l[i], .06) }
     b.cup(p, ...at(-h * .2, 0))
   } },
+  key: { name: 'The key', make(b) {
+    // Around the eye of a big key, down its shaft, and in between its teeth.
+    const { d } = b, h = [.5, .45, .41, .38][d], R = b.r(1.08, 1.16), c = .95, e = c + Math.sqrt(R * R - h * h), E = e + b.r(1.75, 1.9), T = h + b.r(.5, .58), k = b.r(.68, .74), q = b.maybe(.5) ? 1 : -1, far = d > 1 || b.maybe(.5), v = [.62, .58, .52, .46][d]; b.w = Math.min(b.w, 1.3); start(b)
+    const rim = o => Array.from({ length: 19 }, (_, i) => { const u = Math.PI - .6, a = u - (u - Math.asin(h / R)) * i / 18; return [c + Math.cos(a) * R, o * Math.sin(a) * R] })
+    const p = b.shape([[-.3, Math.sin(.6) * R], ...rim(1), [E - k * 2 - .22, h], [E - k * 2 - .22, T], [E - k - .22, T], [E - k - .22, h], [E - k, h], [E - k, T], [E, T], [E, v - h], [E - v, -h], ...rim(-1).reverse(), [-.3, -Math.sin(.6) * R]].map(([s, t]) => [s, t * q])), r = [.26, .29, .32, .35][d], y = q * b.m * b.r(.12, .2)
+    for (let j = 0; j < 12; j++) b.bar(p, p.mid + c + Math.cos(j / 12 * TAU) * r, y + Math.sin(j / 12 * TAU) * r, p.mid + c + Math.cos((j + 1) / 12 * TAU) * r, y + Math.sin((j + 1) / 12 * TAU) * r)
+    b.cup(p, p.mid + E - k / 2 - (far ? 0 : k + .22), b.t(q * (T - .38)))
+  } },
+  fish: { name: 'The fish', make(b) {
+    // In at the mouth, past the eye, through the narrow part, and into one of the tail fins.
+    const { d } = b, A = b.r(1.25, 1.4), B = b.r(.82, .92), h = [.38, .34, .31, .28][d], c = A * .8, q = b.maybe(.5) ? 1 : -1, F = b.r(.95, 1.08); b.w = Math.min(b.w, 1.05); start(b)
+    const g = Math.asin(h / B), e = c + Math.cos(g) * A, half = [...Array.from({ length: 23 }, (_, i) => { const u = Math.PI - .55, a = u - (u - g) * i / 22; return [c + Math.cos(a) * A, Math.sin(a) * B] }), [e + .12, h], [e + .62, F], [e + 1.12, F + .06], [e + .92, .3], [e + .86, 0]]
+    const p = b.shape([...half, ...half.slice(0, -1).reverse().map(([s, t]) => [s, -t])]); b.cup(p, p.mid + e + .76, b.t(q * (F - .34)))
+    b.post(p, p.mid + c - A * .35, b.t(q * B * .38), .1); if (d) b.post(p, p.mid + c + A * .3, b.t(-q * B * .12), .1 + d * .015); if (d > 2) b.post(p, p.mid + c + A * .1, b.t(-q * B * .6), .09)
+  } },
+  fir: { name: 'The fir tree', make(b) {
+    // In at the trunk and up through the branches, which get narrower, to the very top. Balls hang in the tree.
+    const { d } = b, h = [.4, .36, .32, .29][d], n = 3, l = b.r(.88, .98), W = [1.05, .88, .7], half = [[-.3, .55], [0, .55]], q = b.maybe(.5) ? 1 : -1; b.w = Math.min(b.w, 1.05); start(b)
+    for (let i = 0; i < n; i++) half.push([i * l, W[i]], [(i + 1) * l + (i === n - 1 ? .15 : 0), i === n - 1 ? .16 : h])
+    const p = b.shape([...half, ...half.slice().reverse().map(([s, t]) => [s, -t])]), o = p.mid; b.cup(p, o + n * l - .22, 0)
+    b.post(p, o + l * .55, b.t(q * .1), .11 + d * .01); b.post(p, o + l * 1.5, b.t(-q * b.r(.12, .2)), .1 + d * .01); if (d > 1) b.post(p, o + l * .3, b.t(-q * .6), .09)
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.
