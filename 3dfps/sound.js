@@ -93,7 +93,7 @@ function wire(c) {
   o[0].connect(low); o[1].connect(low); low.connect(hum).connect(soft)
 }
 // The pitch of the wind, how much of it, and how much runs somewhere.
-const AIR = { yard: [520, .024, 0], rig: [560, .04, .002], bridge: [640, .04, 0], dune: [760, .026, 0], missile: [950, .022, 0], lock: [420, .014, .003], ice: [900, .042, 0], house: [500, .022, 0], street: [480, .02, 0], tunnel: [380, .02, .005], cube: [360, .015, .007], ferry: [420, .022, .006] }
+const AIR = { yard: [520, .024, 0], rig: [560, .04, .002], bridge: [640, .04, 0], dune: [760, .026, 0], missile: [950, .022, 0], lock: [420, .014, .003], park: [700, .02, 0], apex: [620, .046, 0], ice: [900, .042, 0], house: [500, .022, 0], street: [480, .02, 0], tunnel: [380, .02, .005], cube: [360, .015, .007], ferry: [420, .022, .006] }
 let place = null
 export function mix(playing, site) {
   place = playing && site || null
@@ -128,7 +128,7 @@ export function feel(w) {
   breeze()
   if (sound.on && ctx.state === 'running') live()
 }
-const BARE = { yard: 'dirt', rig: 'metal', bridge: 'metal', dune: 'dirt', missile: 'dirt', ice: 'snow', house: 'wood', ferry: 'metal', cube: 'metal' }
+const BARE = { yard: 'dirt', rig: 'metal', bridge: 'metal', dune: 'dirt', missile: 'dirt', park: 'dirt', ice: 'snow', house: 'wood', ferry: 'metal', cube: 'metal' }
 // What someone stands on, and what a bullet has met.
 export function ground(p) {
   if (!solid) return 'stone'

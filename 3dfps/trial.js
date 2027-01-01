@@ -3,13 +3,16 @@
 import { World } from './physics.js'
 import { Nav } from './nav.js'
 import { shut, has, GRACE } from './stage.js'
+import { lift } from './doors.js'
 
 // Ways for all of a map, with every gate open.
 export function ways(map) {
   const world = map.world ??= new World(map)
   for (const g of map.gates) for (const b of g.boxes) b.off = true
   map.starts = [[], [map.regions[0].at], []]
+  lift(map, true)
   const nav = map.nav = new Nav(world, map)
+  lift(map, false)
   // The middle of a part is where one can stand.
   for (const r of map.regions) { const v = spotIn(nav, r); if (v >= 0) r.at = [nav.x[v], nav.y[v], nav.z[v]] }
   map.starts = [[], [map.regions[0].at], [map.regions[0].at]]

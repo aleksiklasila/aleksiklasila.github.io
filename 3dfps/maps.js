@@ -1,6 +1,7 @@
 // The places to fight at. A map is its place and a seed, and nothing else: with
 // the same two every phone builds the same one. Seeds that are good to play are
 // found while somebody plays, see find.js.
+import { script } from './script.js'
 import { dice } from './shared.js'
 import { World } from './physics.js'
 import { Nav } from './nav.js'
@@ -15,6 +16,8 @@ import { tunnel, TUNNELS } from './tunnel.js'
 import { cube, CUBES } from './cube.js'
 import { ferry, SHIPS } from './ferry.js'
 import { shutter, ROOMS } from './shutter.js'
+import { tower, TOWERS } from './tower.js'
+import { park, PARKS } from './park.js'
 import { hollow, HOLLOWS } from './hollow.js'
 import { lift } from './doors.js'
 import { ways, trial } from './trial.js'
@@ -28,12 +31,14 @@ export const SITES = {
   missile: { name: 'Silo Wood', size: 'Medium', make: silo, plans: SILOS, about: 'Bunkers in the woods, with roofs, tunnels and a missile in the middle' },
   lock: { name: 'Shutter Room', size: 'Small', make: shutter, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
   ice: { name: 'White Hollow', size: 'Large', make: hollow, plans: HOLLOWS, about: 'A tower in the snow, seen from everywhere. Huts and hills beside it, a tunnel below' },
+  park: { name: 'Green Park', size: 'Large', make: park, plans: PARKS, about: 'Hills, hollows and water, and little else to hide behind. The city is right outside the fence' },
+  apex: { name: 'Top Floor', size: 'Medium', make: tower, plans: TOWERS, about: 'The highest floor of a tower, and its roof. Glass all around, and a long way down' },
   // For a survival, see horde.js: these have stages.
-  house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
-  street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
-  tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Hall after hall under the ground, and a lift into something older' },
-  cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'Twenty rooms, each with something of its own. Behind the last one is the outer wall' },
-  ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
+  house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house until help arrives. The cellar and the attic open up on the way' },
+  street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'One long road through the city to the helicopter, with all of them behind you' },
+  tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Deep down in the dark, and the only way is up: caves, mines, drains, and then daylight' },
+  cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'The same room again and again. Some of them kill. Find the outer wall' },
+  ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'The ship goes down. From the engines up to the lifeboat, with the water at your heels' }
 }
 // The places that a mode is played at.
 export const sitesFor = mode => Object.keys(SITES).filter(k => !!SITES[k].horde === (mode === 'horde'))
@@ -58,6 +63,7 @@ export function build(site, seed, kind = planOf(site, seed)) {
   const m = SITES[site].make(dice(Math.imul(seed, 2654435761)), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
   // A survival opens bit by bit: there a shortcut would lead past its gates.
   if (!SITES[site].horde) more.extras = extras(b, dice(seed ^ 0x2545f491), site, more)
+  else more.script = script(site, seed, more)
   return { site, seed, kind, find: SITES[site].plans[kind]?.find, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.bare && { bare: b.bare }, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 

@@ -235,6 +235,7 @@ export class Beast {
   }
   claw() { this.swing = 1; this.side = !this.side }
   roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
+  enters(how, d) { this.comes = how === 'drop' ? d : 0; if (how !== 'drop') this.howl = 1 }
   far(yes) { const g = shape(this.form, yes ? FAR : NEAR); if (this.body.geometry !== g) this.body.geometry = g }
 
   show(p, dt) {
@@ -243,7 +244,8 @@ export class Beast {
     this.swing = Math.max(0, this.swing - dt * 1.9); this.howl = Math.max(0, this.howl - dt * 1.2)
     const turn = this.was === undefined ? 0 : Math.atan2(Math.sin(p.yaw - this.was), Math.cos(p.yaw - this.was)) / Math.max(dt, .001); this.was = p.yaw
     this.turn += (Math.max(-3, Math.min(3, turn)) - this.turn) * Math.min(1, dt * 6)
-    this.air += ((p.ground || f ? 0 : 1) - this.air) * Math.min(1, dt * 9)
+    if (this.comes > 0) this.comes -= dt
+    this.air += ((p.ground && !(this.comes > 0) || f ? 0 : 1) - this.air) * Math.min(1, dt * 9)
     // Under a ceiling, or on the way down from it. The dead do not stay up there.
     const S = this.p.size || 1
     this.flip += ((p.climbs ? 1 : 0) - this.flip) * Math.min(1, dt * (p.climbs ? 7 : 11)); this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 9)

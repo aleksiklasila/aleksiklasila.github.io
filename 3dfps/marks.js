@@ -13,6 +13,7 @@ export function marks(f) {
     if (o.away) l.push({ id: 'h' + o.team, kind: 'home', x: o.home.x, y: o.home.y, z: o.home.z, color, quiet: true })
     return l
   })
+  if (f.rules?.horde) return f.stage?.n > 20 && f.map.exit ? [{ id: 'exit', kind: 'exit', x: f.map.exit.at[0], y: f.map.exit.at[1], z: f.map.exit.at[2], r: f.map.exit.r, color: time() ? '#8affb0' : '#ffffff', text: 'Out' }] : []
   if (f.tags) return f.tags.map(o => ({ id: 't' + o.id, kind: 'tag', x: o.x, y: o.y, z: o.z, color: TEAMS[o.team].color, small: true }))
   if (f.hills) { const o = f.hill, n = f.then, t = f.holds === 1 || f.holds === 2 ? f.holds : 0, l = [{ id: `z${o.name}${t}`, kind: 'hill', x: o.x, y: o.y, z: o.z, color: t ? TEAMS[t].color : f.holds === 3 && time() ? '#ffffff' : '#ffd54a', text: 'Hold' }]; if (f.moves < SOON) l.push({ id: 'n' + n.name, kind: 'soon', x: n.x, y: n.y, z: n.z, color: '#ffffff', text: 'Next' }); return l }
   // Who has it changes how it looks, so that is part of what it is called.
@@ -34,13 +35,13 @@ export class Marks {
       m.still = Float32Array.from(g.attributes.position.array)
       m.add(pole, top, m.cloth)
     }
-    if (o.kind === 'site' || o.kind === 'home' || o.kind === 'flag' || o.kind === 'point' || o.kind === 'hill' || o.kind === 'soon') {
-      const [r1, r2] = { site: [1.72, 1.9], point: [3.02, 3.2], hill: [WIDE - .2, WIDE], soon: [WIDE - .1, WIDE] }[o.kind] || [.8, .92], r = new Mesh(new RingGeometry(r1, r2, 48), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .75, depthWrite: false }))
+    if (o.kind === 'site' || o.kind === 'home' || o.kind === 'flag' || o.kind === 'point' || o.kind === 'hill' || o.kind === 'soon' || o.kind === 'exit') {
+      const [r1, r2] = { site: [1.72, 1.9], point: [3.02, 3.2], hill: [WIDE - .2, WIDE], soon: [WIDE - .1, WIDE], exit: [(o.r || 2) - .15, o.r || 2] }[o.kind] || [.8, .92], r = new Mesh(new RingGeometry(r1, r2, 48), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .75, depthWrite: false }))
       r.rotation.x = -Math.PI / 2; r.position.y = .03; r.renderOrder = 2
       m.ring = r; m.add(r)
     }
     // A wall of light around the place that counts, as high as someone.
-    if (o.kind === 'hill') { const w = new Mesh(new CylinderGeometry(WIDE, WIDE, 1.5, 48, 1, true), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .13, depthWrite: false, side: 2 })); w.position.y = .75; w.renderOrder = 3; m.wall = w; m.add(w) }
+    if (o.kind === 'hill' || o.kind === 'exit') { const R = o.r || WIDE, w = new Mesh(new CylinderGeometry(R, R, o.r ? 2.6 : 1.5, 48, 1, true), new MeshBasicMaterial({ color: o.color, transparent: true, opacity: .13, depthWrite: false, side: 2 })); w.position.y = .75; w.renderOrder = 3; m.wall = w; m.add(w) }
     // Two plates on a chain, turning.
     if (o.kind === 'tag') {
       const t = new Group(), plate = (x, z, a) => { const q = new Mesh(new CylinderGeometry(.13, .13, .025, 14), look(o.color, .55)), n = new Mesh(new CylinderGeometry(.03, .03, .03, 8), look('#1b1d1e', 0)); q.scale.z = 1.5; q.rotation.set(Math.PI / 2, 0, a, 'ZXY'); n.position.z = -.075; q.add(n); q.position.set(x, 0, z); t.add(q) }

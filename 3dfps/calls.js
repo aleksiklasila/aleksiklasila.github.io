@@ -3,7 +3,7 @@
 import { ZEDS, formOf } from './zeds.js'
 import { caught } from './brief.js'
 
-const HOW = { heat: 'burnt', gas: 'stayed outside too long', sea: 'drowned', nade: 'blew up', fall: 'fell' }
+const HOW = { heat: 'burnt', gas: 'stayed outside too long', sea: 'drowned', nade: 'blew up', fall: 'fell', wire: 'cut by the wire', spikes: 'run through', train: 'met the train', hook: 'hit by the hook', steam: 'boiled', blade: 'cut in two' }
 // How someone fell, or '' when it is not one of these.
 export const how = (f, e) => { const by = f.find(e.by), c = caught(f, e); return c ? c : e.w === 'claw' ? `torn down by ${by?.zed ? (ZEDS[by.zed].boss ? by.name : `a ${by.name.toLowerCase()}`) : 'the dead'}` : f.rules.horde ? HOW[e.w] || '' : '' }
 export const named = (g, kind) => kind === 'boss' ? g.map.boss : ZEDS[kind]?.name || ''
@@ -15,12 +15,18 @@ export function called(g, e, { all, play, own }) {
   if (e.e === 'round') {
     play('round', e.boss ? 1 : .7)
     if (e.boss) play('roar', .8)
-    all(s => s.hud.call(`Round ${e.n}`))
+    // Where that is on the way out, if there is one: see mark in the maps.
+    const at = g.map.mark?.(g.stage.n)
+    all(s => s.hud.call(at || e.odd ? `Round ${e.n} · ${e.odd || at}` : `Round ${e.n}`))
   } else if (e.e === 'stage') {
     play('over', .5)
+    if (e.out) { play('round', 1); all(s => s.hud.call(g.map.exit.text)) }
+    if (g.map.shifts) { play('lift', 1.4); play('thud', 1.6) }
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
+  else if (e.e === 'hush') { play('click', 1.6, e); play('thud', .6, e) }
   else if (e.e === 'claw') play('claw', .8, p)
+  else if (e.e === 'enter') play(e.how === 'drop' ? 'thud' : e.how === 'rise' ? 'hit-dirt' : 'step-wood', e.how === 'drop' ? .7 : 1.1, e)
   else if (e.e === 'quake') { play('thud', 2, e); play('boom', .5, e) }
   else if (e.e === 'slam') { play('thud', 1.2, p); play('roar', .8, p) }
   else if (e.e === 'roar') play(ZEDS[p?.zed]?.boss ? 'roar' : VOICE[p?.zed] || 'roar', 1.5, p)
@@ -45,4 +51,4 @@ export function moans(g, ears, play) {
   const l = g.soldiers.filter(p => p.zed && p.alive && ears.some(e => Math.hypot(p.x - e.x, p.z - e.z) < 22))
   if (l.length) { const p = l[Math.random() * l.length | 0]; play(VOICE[p.zed === 'boss' ? { rex: 'raptor', queen: 'spider', king: 'crab' }[formOf(p.zed, p.look)] || 'hulk' : p.zed] || 'groan', p.size > 1.2 ? 1.2 : .7, p) }
 }
-export const ended = (g, team) => g.over.team === team ? ['You made it', `All ${g.goal} rounds`] : [`Overrun in round ${g.round}`, '']
+export const ended = (g, team) => g.over.team === team ? [g.map.ends || 'You made it', `All ${g.goal} rounds`] : [`Overrun in round ${g.round}`, '']

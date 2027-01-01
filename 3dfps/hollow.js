@@ -13,6 +13,7 @@
 import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
 import { open, ends } from './lots.js'
+import { banks } from './land.js'
 import { cover, pick, between, weigh, fir, PROPS } from './props.js'
 
 const STEP = 2.9, RUN = 12 * .36, DEEP = -3, SNOW = '#ffffff', WOODS = ['#a07c54', '#8f6f4e', '#a5583f', '#6f7f78']
@@ -69,13 +70,17 @@ export function hollow(r, q, plan) {
   })
   b.slab(-L, -W - .4, L, W + .4, 0, .5, 'snow', SNOW, F.holes)
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3.1, 1.25] : [1.25, 3.1]; b.rock(x, 0, z, w * 2.3, 4.2, d * 2.5, 'rock', '#b9c4cc'); b.box(x - w * .9, 0, z - d * .8, x + w * .9, 2.6, z + d * .8); cap(b, x, z, w * 1.7, d * 1.5, 3.55) } })
+  // Snow that the wind has left.
+  const deep = between(r, .9, 1.9), many = 4 + (r() * 4 | 0)
+  F.half(() => banks(b, { n: many, h: [deep * .8, deep * 1.15], R: [deep * 1.2 + .9, deep * 1.4 + 1.9], X: [R + 2.4, L - 9], Z: W - 1.6, m: 'snow', c: SNOW }))
   F.half(() => {
-    const l = [['drift', 4], ['boulder', 3], ['logs', 3], ['sled', 2], ['crates', 2], ['bags', 2]]
+    const l = [['drift', 2], ['boulder', 3], ['logs', 3], ['sled', 2], ['crates', 2], ['bags', 2]]
     cover(b, R + 2, -W + .4, E, W - .4, { l, per: 62, gap: 1.6, most: 9, edge: false })
     cover(b, L - 9.2, -W + .3, L - 4.6, W - .3, { l: [['sled', 4], ['crates', 3], ['logs', 2], ['drift', 2]], per: 40, gap: 1.5, most: 5, sure: true })
   })
   round(b, F)
-  return { b, sea: -30, dry: true, draw: .3, drowned: -20, hub: R, plan: { turn: true, middle: { name: K.middle, m: R } }, starts: F.starts, indoors: .3, levels: [DEEP, 0, STEP, STEP * 2], long: L, wide: W + .5, middle: { name: K.middle, x: 7, z: 8 } }
+  b.bare = .42
+  return { b, sea: -30, dry: true, hilly: true, draw: .3, drowned: -20, hub: R, plan: { turn: true, middle: { name: K.middle, m: R } }, starts: F.starts, indoors: .3, levels: [DEEP, 0, STEP, STEP * 2], long: L, wide: W + .5, middle: { name: K.middle, x: 7, z: 8 } }
 }
 
 // Snow that lies on something.
@@ -196,7 +201,7 @@ function tunnel(b, F, R, climbs) {
 // ================ to the sides
 function lot(b, F, x1, x2, za, zb, v, wood, once, mid) {
   const z1 = Math.min(za, zb), z2 = Math.max(za, zb), w = x2 - x1, d = z2 - z1, X = (x1 + x2) / 2, Z = (z1 + z2) / 2, { r } = b
-  const kind = weigh(r, [['hut', once.has('hut') ? 3 : 7], ['hill', once.has('hill') ? 3 : 7], ['woods', 3], ['arch', once.has('arch') ? 1 : 3]])
+  const kind = weigh(r, [['hut', once.has('hut') ? 3 : 7], ['hill', once.has('hill') ? 3 : 7], ['woods', 2], ['arch', once.has('arch') ? 1 : 3], ['wreck', once.has('wreck') || w < 9.4 ? 0 : 5], ['camp', once.has('camp') ? 1 : 4], ['pond', once.has('pond') ? 0 : 3]])
   once.add(kind)
   if (kind === 'hut') {
     const a = Math.min(w - 1.2, between(r, 7, 8.6)), e = Math.min(d - 2.4, between(r, 5.4, 6.8)), x = X + between(r, -1, 1) * Math.max(0, (w - a) / 2 - .6), z = Z + between(r, -1, 1) * Math.max(0, (d - e) / 2 - .8)
@@ -208,7 +213,11 @@ function lot(b, F, x1, x2, za, zb, v, wood, once, mid) {
   } else if (kind === 'arch') {
     const l = Math.min(w - 1.5, between(r, 5.5, 7)), z = Z + between(r, -1, 1) * Math.max(0, d / 2 - 3.4)
     arch(b, X, z, l, v); trees(b, x1, z1, x2, z2, 2)
-  } else trees(b, x1, z1, x2, z2, 5)
+  } else if (kind === 'wreck') {
+    wreck(b, X, Z + between(r, -1, 1) * Math.max(0, d / 2 - 4), w - 1); trees(b, x1, z1, x2, z2, 1)
+  } else if (kind === 'camp') { camp(b, X, Z + between(r, -1, 1) * Math.max(0, d / 2 - 4.2)); trees(b, x1, z1, x2, z2, 2) }
+  else if (kind === 'pond') { pond(b, X, Z, Math.min(w - 1.4, 9), Math.min(d - 1.6, 9)); trees(b, x1, z1, x2, z2, 2) }
+  else trees(b, x1, z1, x2, z2, 5)
   b.spot(X, 0, z1 + .4); b.spot(X, 0, z2 - .4)
 }
 // Trunks stop bullets, boughs do not.
@@ -253,6 +262,48 @@ function hill(b, x, z, w, d) {
   if (r() < .6) PROPS.bags[3](b, b.q, x, top, z + (r() < .5 ? -1 : 1) * (v - .5), false)
   b.spot(x, top, z); b.nest(x + u - 1.4, top, z); b.nest(x - u + 1.4, top, z)
   for (let i = 0; i < 3; i++) { const a = b.q() < .5 ? -1 : 1, X = x + a * (w / 2 - .4), Z = z + between(b.q, -.7, .7) * d / 2; b.look(X - .7, 0, Z - .6, X + .7, .55, Z + .6, 'rock', '#b9c4cc', { rock: 1 + (b.q() * 1e6 | 0) }) }
+}
+// A plane that did not make it over the mountains: broken in two, with a way through
+// each part and between them.
+function wreck(b, x, z, l) {
+  const { r, q } = b, R = 1.62, Y = 1.2, c = pick(q, ['#c9ced0', '#d8d2c2']), band = pick(q, ['#b5483a', '#3f6b8c', '#d0a02c']), gap = between(r, 1.5, 2), a = x - l / 2, e = x + l / 2, m = a + (l - 2.4) * between(r, .42, .58), turn = r() < .5 ? 1 : -1, slip = between(r, .3, .8)
+  const hull = (u1, u2, v) => {
+    b.shell(u1, Y, v, u2, Y, v, R, 0, 1, 'panel', c, { sides: 22 }); b.shell(u1, Y, v, u2, Y, v, R - .09, 0, 1, 'panel', '#8f989a', { sides: 22, inner: true })
+    for (const s of [-1, 1]) { b.box(u1, 0, v + s * (R - .12) - .14, u2, 2, v + s * (R - .12) + .14); b.look(u1, Y - .42, v + s * (R + .005) - .03, u2, Y - .2, v + s * (R + .005) + .03, 'paint', band); for (let u = u1 + .5; u < u2 - .4; u += .95) b.look(u, Y + .18, v + s * (R + .01) - .03, u + .42, Y + .55, v + s * (R + .01) + .03, 'dark', '#22303a') }
+    b.box(u1, 2.42, v - R * .8, u2, Y + R, v + R * .8); b.box(u1 + .04, 0, v - 1.2, u2 - .04, .22, v + 1.2, 'grate', '#9aa0a2')
+    for (let u = u1; u < u2 + .1; u += (u2 - u1) / 2) for (let i = 0; i < 10; i++) { const p = i / 10 * Math.PI, t = (i + 1) / 10 * Math.PI, k = R - .05; b.beam(u, Y + Math.sin(p) * k, v + Math.cos(p) * k, u, Y + Math.sin(t) * k, v + Math.cos(t) * k, .09, GRAY) }
+    for (let u = u1 + .9; u < u2 - .7; u += 1.5) if (r() < .55) { const s = r() < .5 ? -1 : 1; b.box(u - .25, .22, v + s * .95 - .35, u + .25, .72, v + s * .95 + .35, 'cloth', '#4f6672'); b.box(u + .15, .72, v + s * .95 - .35, u + .28, 1.25, v + s * .95 + .35, 'cloth', '#4f6672') }
+    b.spot((u1 + u2) / 2, .22, v)
+  }
+  b.take(a, z - 2.6, e, z + 2.6, 0, 4, 'house'); b.take(a - 1.5, z - 1, e + .6, z + 1.2, 0, 2, 'way'); b.take(m, z - 4, m + gap, z + 4, 0, 2, 'way')
+  hull(a, m, z); hull(m + gap, e - 1.2, z + turn * slip)
+  // Its tail, in the air, and a wing that lies beside it.
+  const t = e - 1.2, v = z + turn * slip; b.hull([[t - 2.4, Y + R - .1, v - .1], [t, Y + R - .1, v - .1], [t + .5, Y + R + 2.5, v - .05], [t - .6, Y + R + 2.5, v - .05]], [[t - 2.4, Y + R - .1, v + .1], [t, Y + R - .1, v + .1], [t + .5, Y + R + 2.5, v + .05], [t - .6, Y + R + 2.5, v + .05]], 'paint', band)
+  const wz = z - turn * 2.9; b.hull([[a + .6, 0, wz - .5], [a + 4.4, 0, wz - .8], [a + 4.4, 0, wz + .8], [a + .6, 0, wz + .5]], [[a + .6, .55, wz - .3], [a + 4.4, .95, wz - .5], [a + 4.4, .95, wz + .5], [a + .6, .55, wz + .3]], 'panel', c); b.box(a + .8, 0, wz - .55, a + 4.3, .75, wz + .55); b.take(a + .5, wz - .8, a + 4.5, wz + .8, 0, 1)
+  b.tube(a + 2.2, .9, wz, a + 3.6, 1, wz, .42, 'steel', DARK, { sides: 12, r2: .34 }); cap(b, a + (m - a) / 2, z, (m - a) * .9, 2, Y + R - .28); b.spot(m + gap / 2, 0, z)
+  for (const u of [a, e - 1.2]) b.look(u - 1, -.25, z - R - .5, u + 1, .5, z - R + .5, 'snow', SNOW, { rock: 1 + (q() * 1e6 | 0) })
+}
+// Tents around a fire.
+function camp(b, x, z) {
+  const { r, q } = b, n = 3, c = pick(q, ['#c9752e', '#b5483a', '#5f7f4f', '#3f6b8c'])
+  for (let i = 0; i < n; i++) {
+    const [u, v] = [[-2.9, -1.5], [2.9, -.9], [.2, 2.9]][i], X = x + u + between(r, -.3, .3), Z = z + v + between(r, -.3, .3), t = i === 2, w = t ? 1.5 : 1.05, d = t ? 1.05 : 1.5, k = i % 2 ? c : '#d8cfb4'
+    if (!b.free(X - w, Z - d, X + w, Z + d, 0, 2, .9)) continue
+    b.take(X - w, Z - d, X + w, Z + d, 0, 1.6); b.box(X - w * .8, 0, Z - d * .8, X + w * .8, 1.05, Z + d * .8)
+    const p = (s, y, o) => t ? [X + o * w, y, Z + s * d] : [X + s * w, y, Z + o * d]
+    for (const s of [-1, 1]) b.hull([p(s, 0, -1), p(s, 0, 1), p(0, 1.55, .9), p(0, 1.55, -.9)], [p(s * .9, 0, -1), p(s * .9, 0, 1), p(0, 1.48, .9), p(0, 1.48, -.9)], 'cloth', k)
+    b.hull([p(-.85, 0, -.93), p(.85, 0, -.93), p(0, 1.45, -.86)], [p(-.85, 0, -.9), p(.85, 0, -.9), p(0, 1.45, -.83)], 'cloth', '#3a3f3f'); b.hull([p(-.85, 0, .93), p(.85, 0, .93), p(0, 1.45, .86)], [p(-.85, 0, .9), p(.85, 0, .9), p(0, 1.45, .83)], 'cloth', k)
+  }
+  for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283; b.look(x + Math.cos(a) * .62 - .16, 0, z + Math.sin(a) * .62 - .16, x + Math.cos(a) * .62 + .16, .24, z + Math.sin(a) * .62 + .16, 'rock', '#8f989a') }
+  for (let i = 0; i < 4; i++) { const a = i * 1.57 + .4; b.beam(x + Math.cos(a) * .5, .06, z + Math.sin(a) * .5, x, .55, z, .1, '#4a3a2c', .1, 'planks') } b.look(x - .22, .05, z - .22, x + .22, .3, z + .22, 'glow', '#ff9a3c'); b.lamp(x, .9, z, 1.1); b.box(x - .4, 0, z - .4, x + .4, .35, z + .4, null, '', { step: true }); b.take(x - .8, z - .8, x + .8, z + .8, 0, 1)
+  b.tube(x - 1.7, .2, z + 1.25, x - .3, .2, z + 1.6, .2, 'planks', '#7d6146', { sides: 8 }); b.spot(x + 1.5, 0, z + .8)
+}
+// Water under ice, with the snow pushed off it to all sides, and a hole for fishing.
+function pond(b, x, z, w, d) {
+  const { r, q } = b, n = 20, at = (k, y) => Array.from({ length: n }, (_, i) => { const a = i / n * 6.283; return [x + Math.cos(a) * w / 2 * k, y, z + Math.sin(a) * d / 2 * k] })
+  b.hull(at(.99, .004), at(1, .014), 'glass', '#9cc4d6'); b.look(x - .45, .01, z - .45, x + .45, .024, z + .45, 'dark', '#12303c'); b.box(x + .8, 0, z - .2, x + 1.2, .42, z + .2, 'planks', '#8a6a4a')
+  for (let i = 0; i < 9; i++) { const a = (i + r() * .5) / 9 * 6.283, X = x + Math.cos(a) * w * .5, Z = z + Math.sin(a) * d * .5, s = between(r, 1.5, 2.3), h = between(r, .8, 1.35); if (r() < .3 || !b.free(X - s / 2, Z - s / 2, X + s / 2, Z + s / 2, 0, 2, .3)) continue; b.rock(X, -.1, Z, s, h, s, 'snow', SNOW); b.take(X - s / 2, Z - s / 2, X + s / 2, Z + s / 2, 0, h) }
+  b.take(x - w * .36, z - d * .36, x + w * .36, z + d * .36, 0, 2, 'way'); b.spot(x, 0, z + 1)
 }
 // A shelter of bent sheets, open at both ends, half under the snow.
 function arch(b, x, z, l, v) {

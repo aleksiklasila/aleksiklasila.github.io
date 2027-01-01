@@ -107,7 +107,8 @@ function tube(h, b, ink) {
   const at = h.n, slope = (b.r - b.r2) / (len || 1), wide = Math.max(1, .1 / Math.max(b.r, .01))
   // cap: both ends, none, or only the 'end'. A 'disc' is an end and nothing else.
   if (b.cap !== 'disc') for (let j = 0; j <= rows; j++) for (let i = 0; i <= n; i++) {
-    const a = i / n * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
+    // One with four sides lies along the walls, as what it stands on does.
+    const a = (i / n + (n === 4 ? .125 : 0)) * Math.PI * 2, p = Math.cos(a), q = Math.sin(a), in_ = b.jag && !j && i % 2, k = in_ ? b.jag : j / rows, r = (b.r + (b.r2 - b.r) * k) * (in_ ? .68 : 1), c = b.jag ? ink.map(v => v * (j ? .62 : in_ ? .45 : 1.25)) : ink
     const e = [0, 1, 2].map(m => s[m] * p + t[m] * q), o = [0, 1, 2].map(m => b.a[m] + d[m] * k)
     h.corner(o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, ...unit(e.map((v, m) => v + u[m] * slope)), i / n * Math.max(1, Math.round(b.r * 6.28)), k * len, c, o[0] + e[0] * r, o[1] + e[1] * r, o[2] + e[2] * r, b.cap && !b.jag ? [9, 9, b.cap === true ? k * len * wide : 9, (1 - k) * len * wide] : null)
   }
@@ -122,6 +123,14 @@ function tube(h, b, ink) {
       if (i) w > 0 ? h.idx.push(m, m + i + 1, m + i) : h.idx.push(m, m + i, m + i + 1)
     }
   }
+}
+
+// Ground: rows of points, smooth all over. inks: a color for each of them.
+function field(h, b, c) {
+  const { field: l, inks } = b, at = h.n, w = l[0].length, p = (j, i) => l[Math.max(0, Math.min(l.length - 1, j))][Math.max(0, Math.min(w - 1, i))]
+  const turned = cross(sub(p(1, 0), p(0, 0)), sub(p(0, 1), p(0, 0)))[1] < 0
+  l.forEach((row, j) => row.forEach((o, i) => { let n = unit(cross(sub(p(j + 1, i), p(j - 1, i)), sub(p(j, i + 1), p(j, i - 1)))); if (n[1] < 0) n = n.map(v => -v); h.corner(...o, ...n, o[0], -o[2], inks ? inks[j][i] : c, o[0] + n[0], o[1] + n[1], o[2] + n[2]) }))
+  for (let j = 0; j + 1 < l.length; j++) for (let i = 0; i + 1 < w; i++) { const a = at + j * w + i, e = a + 1, f = a + w, g = f + 1; turned ? h.idx.push(a, e, f, e, g, f) : h.idx.push(a, f, e, e, f, g) }
 }
 
 // A lump inside its box: a round one with corners cut at random. Its edges
@@ -228,7 +237,7 @@ function sack(h, b, c) {
 
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
-  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull && !l.sack))
+  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull && !l.sack && !l.field))
   for (const l of map.looks) {
     const h = out[l.gate === undefined ? l.m : `${l.m}#${l.gate}`] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
@@ -237,6 +246,7 @@ export function shapes(map, world) {
     else if (l.shell) shell(h, l, c)
     else if (l.hull) hull(h, l, c)
     else if (l.sack) sack(h, l, c)
+    else if (l.field) field(h, l, c)
     else box(h, l, c, world, moved.get(l))
   }
   return out

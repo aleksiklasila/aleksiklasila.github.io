@@ -21,7 +21,7 @@ export function extras(b, r, site, { long, wide }) {
   const planks = r() * 4 | 0, ladders = r() * 3 | 0, posts = Math.max(0, r() * 4 - 1 | 0), out = { planks: 0, ladders: 0, posts: 0 }, m = OF[site] || ['planks', '#b99a6c']
   if (!planks && !ladders && !posts) return out
   let world = new World({ solids: b.solids, ladders: [], sea: 0 })
-  const roofs = b.solids.filter(o => o.m && !o.thin && !o.step && o.gate === undefined && o.y2 > LOW && o.y2 < HIGH && o.x2 - o.x1 > 1.6 && o.z2 - o.z1 > 1.6)
+  const roofs = b.solids.filter(o => o.m && !o.thin && !o.step && !o.land && o.gate === undefined && o.y2 > LOW && o.y2 < HIGH && o.x2 - o.x1 > 1.6 && o.z2 - o.z1 > 1.6)
   let looks = b.looks.map(seen), edges = new Map()
   // What stands along an edge, by each of its parts.
   const learn = () => { edges = new Map(); for (const e of b.rails) for (const o of [...e.solids, ...e.looks]) edges.set(o, e) }

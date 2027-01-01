@@ -461,7 +461,7 @@ export class Game extends Field {
     this.say({ e: 'hurt', p: p.id, by: by.id, d: Math.round(Math.min(had, sum)), hp: Math.max(0, Math.ceil(p.hp)), head })
     if (p.hp <= 0) this.fall(p, by, w, head)
   }
-  drown(p) { if (p.alive) { this.say({ e: 'splash', x: p.x, z: p.z }); this.fall(p, p, 'sea', false) } }
+  drown(p) { if (p.alive && this.map.dry) this.fall(p, p, 'fall', false); else if (p.alive) { this.say({ e: 'splash', x: p.x, z: p.z }); this.fall(p, p, 'sea', false) } }
 
   // What it is for the count of both.
   falls(p, by, head) {

@@ -1,4 +1,5 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
+import { twist } from './script.js'
 import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
 import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
@@ -18,11 +19,11 @@ import { Undead, ready, infected } from './undead.js'
 import { Beast, beast, breed } from './beasts.js'
 import { formOf } from './zeds.js'
 import { Eyes } from './eyes.js'
-import { shut, hot } from './stage.js'
+import { shut, hot, goes } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Ink, lined } from './ink.js'
+import { Ink, lined, LIVES, MURK } from './ink.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 const NOISE = `
@@ -38,6 +39,17 @@ const SHADES = 44
 // How long the fallen are there, and how fast they go.
 const LIES = .65, FADES = .22
 const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
+
+// What one sees where one of them comes out: earth, or dust where it lands.
+function fxOf(fx, d, dt, map, sea) {
+  if (sea > d.y - .1) { if (Math.random() < dt * 26) fx.ripple(d.x + Math.random() - .5, sea, d.z + Math.random() - .5); return }
+  const rnd = (a, b) => a + Math.random() * (b - a), v = rnd(.16, .3), wet = map.site === 'ferry'
+  if (d.how === 'rise' && Math.random() < dt * 40) {
+    for (let i = 0; i < 2; i++) fx.dot({ x: d.x + rnd(-.45, .45), y: d.y + .05, z: d.z + rnd(-.45, .45), vx: rnd(-1.4, 1.4), vy: rnd(1.4, 4), vz: rnd(-1.4, 1.4), r: v, g: v * (wet ? 1.3 : .8), b: v * (wet ? 1.5 : .62), size: rnd(.03, .09), life: rnd(.4, .8), fall: 11 })
+    if (Math.random() < .4) fx.dot({ x: d.x + rnd(-.5, .5), y: d.y + .1, z: d.z + rnd(-.5, .5), vy: rnd(.2, .7), r: .34, g: .3, b: .26, a: .5, size: rnd(.25, .5), grow: .7, life: rnd(.7, 1.4), drag: 1 })
+  }
+  if (d.how === 'drop' && d.t >= d.d && !d.hit) { d.hit = true; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; fx.dot({ x: d.x, y: d.y + .08, z: d.z, vx: Math.cos(a) * 3, vy: rnd(.1, .6), vz: Math.sin(a) * 3, r: .4, g: .38, b: .36, a: .5, size: .2, grow: .9, life: rnd(.4, .8), drag: 3.5 }) } }
+}
 
 export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
@@ -196,6 +208,7 @@ export class View {
     return this.loading = this.raise(map)
   }
   async raise(map) {
+    this.digs = []
     const turn = this.turn = (this.turn || 0) + 1
     const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
     const first = !this.stage
@@ -257,8 +270,11 @@ export class View {
     }
     const s = f?.stage
     for (const o of this.gated || []) {
+      const h = o.g.trap
+      if (s && h?.axis) { const at = goes(h, s.t); if (at !== null) for (const m of o.list) m.position[h.axis] = at - h.mid }
+      else if (s && h?.as === 'steam' && hot(h, s.n, s.t + 1)) this.fx.steam(h, hot(h, s.n, s.t))
       // Sparks before the fire, for who looks where they walk.
-      if (s && o.g.trap && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
+      else if (s && h && !h.as && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
       const on = s ? s.state[o.g.id] : shut(o.g, 1, 99)
       if (!!on === !!o.on) continue
       o.on = on
@@ -278,10 +294,17 @@ export class View {
     this.eyes.look.uniforms.much.value = dark(m)
     a.wet.value = m.wet; a.lamps.value = m.lamps; a.cloud.value = m.clouds
     Object.assign(this.scene.fog, { near: m.far[0], far: m.far[1] })
-    this.scene.fog.color.set(m.haze)
+    // Mist has a color of its own, a little of the sky.
+    this.murkInk = new Color(m.haze); if (map.murk) this.murkInk.lerp(new Color(m.above).multiplyScalar(.09), .55)
+    this.scene.fog.color.copy(this.murkInk); this.fogInk = this.scene.fog.color
+    // What is drawn by ink.js takes it as it is on the screen.
+    if (map.murk) for (const c of ['r', 'g', 'b']) this.fogInk[c] = this.fogInk[c] < .0031 ? this.fogInk[c] * 12.92 : 1.055 * this.fogInk[c] ** .4167 - .055
+    this.fogInk = this.fogInk.clone()
     s.color.set(m.glow); s.intensity = m.power
     s.position.copy(a.sun.value).multiplyScalar(130)
     this.dome_.color.set(m.above); this.dome_.groundColor.set(m.below); this.dome_.intensity = m.fill
+    this.ink.lights.lampInk.value.setRGB(...m.lampInk || [1, .82, .58]); this.halo.uniforms.ink.value.setRGB(...m.lampInk || [1, .76, .42])
+    this.ink.torch.torchInk.value.setRGB(1, .93, .78).multiplyScalar(m.torch || 0)
     for (const c of this.cams) c.weather(m)
     // The shadows get as sharp as the map allows.
     const cam = s.shadow.camera, v = this.v
@@ -292,9 +315,11 @@ export class View {
     Object.assign(cam, { left: b[0], bottom: b[1], right: b[2], top: b[3], near: 10, far: 260 })
     cam.updateProjectionMatrix()
     this.renderer.shadowMap.needsUpdate = true
+    this.lit_ = true
     this.paint()
     this.drops.visible = !!m.fall
-    this.drops.material.uniforms.snow.value = m.fall === 'snow' ? 1 : 0
+    const drop = this.drops.material.uniforms, white = m.fall === 'snow'
+    drop.snow.value = white ? 1 : 0; drop.go.value.set(...m.wind || (white ? [.9, -1.7, .5] : [1.4, -17, .8])); drop.ink.value.set(m.flecks || '#ffffff')
   }
 
   softMap() {
@@ -343,9 +368,11 @@ export class View {
     this.renderer.toneMapping = tone
     }
     this.skyMap = target.texture
-    const dome = this.dome = new Mesh(new SphereGeometry(1100, 48, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture } },
+    const dome = this.dome = new Mesh(new SphereGeometry(1100, 48, 24), new ShaderMaterial({ side: BackSide, depthWrite: false, uniforms: { map: { value: target.texture }, fogInk: this.ink.fog.fogInk, fogAt: this.ink.fog.fogAt, murkAt: this.ink.fog.murkAt },
       vertexShader: 'varying vec2 at; void main() { at = vec2(uv.x + .75, uv.y * 2. - 1.); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec2 at; uniform sampler2D map; void main() { gl_FragColor = vec4(textureLod(map, vec2(at.x, sqrt(max(at.y, 0.))), 0.).rgb, 1.); }' }))
+      fragmentShader: `varying vec2 at; uniform sampler2D map; uniform vec3 fogInk, fogAt; uniform vec4 murkAt; void main() { gl_FragColor = vec4(textureLod(map, vec2(at.x, sqrt(max(at.y, 0.))), 0.).rgb, 1.);
+        // It goes into the mist low down, and all of it where the mist is thick.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogInk, murkAt.w * max(1. - smoothstep(0., .3, at.y), clamp(1.05 - fogAt.y / 100., .2, .8))); }` }))
     // Last of what is not transparent: most of it is behind the map.
     dome.renderOrder = 3
     dome.frustumCulled = false
@@ -353,16 +380,18 @@ export class View {
   }
 
   sea() {
-    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools } },
+    const water = new ShaderMaterial({ uniforms: { ...this.air, ...this.ink.fog, pools: { value: this.ink.pools }, gloom: this.gloom = { value: 1 } },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t, gloom; uniform vec3 haze, fogInk, fogAt; uniform sampler2D pools; ${MURK} float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
         float f = .03 + .97 * pow(1. - max(dot(n, v), 0.), 5.); vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
-        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
+        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c * gloom, 1.); \n#include <colorspace_fragment>\n
+        // Where there is mist the sea goes into it, like all else.
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, fogInk, murkAt.w * max(smoothstep(fogAt.x, fogAt.y, far), murk(p))); }` })
     const m = new Mesh(new PlaneGeometry(2400, 2400), water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
@@ -377,15 +406,15 @@ export class View {
     for (let i = 0; i < n; i++) { const o = [Math.random(), Math.random(), Math.random()]; for (let k = 0; k < 4; k++) p.set(o, (i * 4 + k) * 3); c.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3) }
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('corner', new BufferAttribute(c, 2)); g.setIndex(idx)
     const { t, over, box, has, haze } = this.air
-    const m = this.drops = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t, over, box, has, haze, snow: { value: 0 } },
-      vertexShader: `attribute vec2 corner; uniform float t, snow, has; uniform highp sampler2D over; uniform vec3 box; varying float a; varying vec2 at;
-        void main() { vec3 size = snow > .5 ? vec3(26., 16., 26.) : vec3(24., 18., 24.), go = snow > .5 ? vec3(.9, -1.7, .5) : vec3(1.4, -17., .8), s = position * size; float f = .8 + fract(position.x * 91.) * .4;
+    const m = this.drops = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t, over, box, has, haze, snow: { value: 0 }, go: { value: new Vector3() }, ink: { value: new Color() } },
+      vertexShader: `attribute vec2 corner; uniform float t, snow, has; uniform highp sampler2D over; uniform vec3 box, go; varying float a; varying vec2 at;
+        void main() { vec3 size = snow > .5 ? vec3(26., 16., 26.) : vec3(24., 18., 24.), s = position * size; float f = .8 + fract(position.x * 91.) * .4;
           vec3 p = s + go * t * f; if (snow > .5) p.xz += sin(t * 1.3 + position.y * 40.) * .35; p = cameraPosition + mod(p - cameraPosition, size) - size * .5;
           vec2 u = p.xz / box.xy; float roof = has > .5 && max(abs(u.x), abs(u.y)) < 1. ? 59. - textureLod(over, vec2(u.x, -u.y) * .5 + .5, 0.).r * 100. : -99.;
           vec3 v = p - cameraPosition; float d = length(v); vec3 x = normalize(cross(v, vec3(0., 1., 0.)));
           if (snow > .5) { vec3 y = normalize(cross(x, v)); p += (x * corner.x + y * (corner.y * 2. - 1.)) * .022; } else p += x * corner.x * .006 - go * corner.y * .035;
           a = (p.y < roof + .1 ? 0. : 1.) * smoothstep(12., 7., d) * smoothstep(.4, 1.6, d); at = vec2(corner.x, corner.y * 2. - 1.); gl_Position = a > 0. ? projectionMatrix * viewMatrix * vec4(p, 1.) : vec4(2., 2., 2., 1.); }`,
-      fragmentShader: 'uniform float snow; uniform vec3 haze; varying float a; varying vec2 at; void main() { float k = snow > .5 ? smoothstep(1., .3, length(at)) * .9 : .34 * (1. - abs(at.x)); gl_FragColor = vec4(mix(haze, vec3(1.), .5), a * k); }' }))
+      fragmentShader: 'uniform float snow; uniform vec3 haze, ink; varying float a; varying vec2 at; void main() { float k = snow > .5 ? smoothstep(1., .3, length(at)) * .9 : .34 * (1. - abs(at.x)); gl_FragColor = vec4(mix(haze, ink, .5), a * k); }' }))
     m.frustumCulled = false
     m.renderOrder = 6
     this.scene.add(m)
@@ -410,18 +439,18 @@ export class View {
     }
     if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
-    const away = new Group(), haze = new Color(this.mood.haze), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps } },
+    const away = new Group(), haze = this.murkInk.clone(), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(map.site === 'apex' ? .62 : .8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps }, deep: { value: map.murk ? 24 : map.site === 'apex' ? 30 : 13 }, mistInk: { value: this.scene.fog.color }, thick: { value: map.murk ? 1 : .62 }, rise: { value: map.site === 'apex' ? 62 : 0 } },
       vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
       // A side in the sun and one that is not, paler at its foot, and rows of windows on
       // a town: some of them lit at night.
-      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform float town, lamps;
+      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform vec3 mistInk; uniform float town, lamps, deep, thick, rise;
         void main() { vec3 n = normalize(cross(dFdx(at), dFdy(at))), c = ink * (dot(n, sunAt) > .12 ? 1.13 : n.y > .6 ? 1.05 : .84);
           if (town > .5 && abs(n.y) < .5) {
             float u = dot(at.xz, vec2(-n.z, n.x)); vec2 g = vec2(u / 3.6, at.y / 3.9), i = floor(g), k = fract(g), e = fwidth(g); float r = fract(sin(dot(i, vec2(12.99, 78.23))) * 43758.5);
             float w = smoothstep(.24 - e.x, .24 + e.x, k.x) * smoothstep(.8 + e.x, .8 - e.x, k.x) * smoothstep(.3 - e.y, .3 + e.y, k.y) * smoothstep(.78 + e.y, .78 - e.y, k.y) * smoothstep(1.1, .5, max(e.x, e.y));
             c = mix(c, r < min(lamps, 1.) * .12 ? vec3(1., .72, .34) * .8 : c * .74, w);
           }
-          gl_FragColor = vec4(mix(c, haze, .62 * exp(-max(at.y, 0.) / 13.)), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` })
+          float low = thick * exp(-max(at.y + rise, 0.) / deep); gl_FragColor = vec4(mix(c, haze, low), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n if (thick > .9) gl_FragColor.rgb = mix(gl_FragColor.rgb, mistInk, min(1., low * 1.15)); }` })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
     if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
     else if (map.site === 'rig') {
@@ -457,6 +486,10 @@ export class View {
       // Table mountains in the haze.
       const r = dice(map.seed + 5)
       for (let i = 0; i < 22; i++) { const a = (i + r() * .7) / 22 * 6.283, d = 300 + r() * 160, h = 26 + r() * 46, w = 34 + r() * 60, m = new Mesh(new CylinderGeometry(w * .72, w * 1.25, h, 9), gray); m.scale.z = .6 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 2, Math.cos(a) * d); away.add(m); if (r() < .5) { const t = new Mesh(new CylinderGeometry(w * .3, w * .5, h * .5, 8), gray); t.position.set(m.position.x, h * 1.2, m.position.z); away.add(t) } }
+    } else if (map.site === 'apex') {
+      // Other towers, seen from as high as they are, and the streets far below them.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 150; i++) { const a = r() * 6.283, d = 62 + 330 * Math.sqrt(r()), w = 16 + r() * 16, e = 16 + r() * 14, h = 40 + r() * 75 + (r() < .22 ? r() * 70 : 0), l = [[0, h / 2, 0, w, h, e], [0, h + .5, 0, w + 1.2, 1, e + 1.2]], k = r(); if (k < .3) l.push([0, h + 6, 0, w * .6, 12, e * .6], [0, h + 20, 0, .7, 18, .7]); else if (k < .6) l.push([w * .2, h + 2.5, 2, 5, 4, 6], [-w * .25, h + 4, -2, .5, 8, .5]); far(Math.sin(a) * d, Math.cos(a) * d, l, -110).rotation.y = r() < .7 ? 0 : r() }
     } else {
       for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2, w = 18 + 14 * Math.abs(Math.sin(i * 9)), k = Math.abs(Math.sin(i * 5.3 + map.seed)), l = [[0, h / 2, 0, w, h, 18], [0, h + .5, 0, w + 1.2, 1, 19.2]]
         // No two roofs alike: steps, a tank on legs, a mast, a hut.
@@ -715,7 +748,12 @@ export class View {
     this.time += dt
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
-    this.changes(f)
+    for (const l of this.map.leaks || []) if (f?.stage && f.stage.n >= l[5] && f.stage.n <= l[6] && f.stage.water < l[1] && this.cams.some(c => Math.hypot(c.camera.position.x - l[0], c.camera.position.z - l[2]) < 22 && Math.abs(c.camera.position.y - l[1]) < 4)) this.fx.leak(l, dt, l[7])
+    // What burns, near to where one is. The fifth: gone from that round on.
+    for (const [x, y, z, big, n] of this.map.fires || []) if (!(f?.stage?.n > n) && this.cams.some(c => Math.hypot(c.camera.position.x - x, c.camera.position.z - z) < 48)) this.fx.burn(x, y, z, big, dt)
+    this.changes(f); this.turns(f, dt); this.closes(f, dt)
+    if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
+    if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map, f?.stage?.water ?? -99); return d.t < d.d + .1 })
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
@@ -725,6 +763,7 @@ export class View {
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
+      this.hold(c)
       if (f) this.seen(f, c.me, c.camera, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
       // Only the first moves on what flies, all others just look at it.
       this.fx.frame(i ? 0 : dt, c.camera.position)
@@ -738,6 +777,54 @@ export class View {
   }
 
   // Something happened in the field.
+  // In some rounds the lights go out, or the fog comes in: see script.js.
+  turns(f, dt) {
+    const o = f?.stage && f.map === this.map ? twist(this.map, f.stage.n) : null, to = (a, b) => a + Math.max(-dt * .5, Math.min(dt * .5, b - a)), dim = to(this.dim || 0, o?.dim || 0), mist = to(this.mist || 0, o?.mist || 0)
+    if (dim === this.dim && mist === this.mist && !this.lit_) return
+    this.dim = dim; this.mist = mist; this.lit_ = false
+    // They flicker before they are gone.
+    const m = this.mood, e = dim > 0 && dim < 1 && Math.sin(this.time * 41) * Math.sin(this.time * 17) > .1 ? dim * .4 : dim
+    this.air.lamps.value = m.lamps * (1 - e * .94); this.dome_.intensity = m.fill * (1 - e * .55); this.sun.intensity = m.power * (1 - e * .4)
+    if (this.bright) this.bright.color.set('#fff3d2').multiplyScalar(1 - e * .86)
+    this.gloom.value = 1 - e * .72
+    // Fog is lighter than the night behind it, and hides the sky as well.
+    Object.assign(this.scene.fog, { near: m.far[0] + (Math.min(.5, m.far[0]) - m.far[0]) * mist, far: m.far[1] + (Math.min(17, m.far[1]) - m.far[1]) * mist })
+    const gray = this.ink_ ??= new Color(), a = this.air
+    gray.set(m.above).multiplyScalar(.4 + .15 * Math.min(1, m.low[1] * 3))
+    this.scene.fog.color.copy(this.fogInk).lerp(gray, mist)
+    a.skyLow.value.setRGB(...m.low).lerp(gray, mist * .9); a.skyTop.value.setRGB(...m.top).lerp(gray, mist * .75)
+  }
+  // The dark mist around what one can live in: it takes what is lost, and gives way
+  // where a part opens. map.murk: from how far off, and where it is thick.
+  closes(f, dt) {
+    const { lived, off, murkAt, murkT } = this.ink.fog, m = this.map.murk
+    murkT.value = this.time
+    if (!m || !f?.stage || f.map !== this.map) { murkAt.value[3] = 0; return }
+    const first = this.murky !== this.map, same = (a, c) => a && a.x1 === c.x1 && a.z1 === c.z1 && a.x2 === c.x2 && a.z2 === c.z2
+    if (first) { this.murky = this.map; this.lives_ = Array(LIVES).fill(null); off.value.fill(99) }
+    const l = this.lives_, now = f.stage.regions().filter((o, i, a) => a.findIndex(q => same(q, o)) === i).slice(-LIVES)
+    for (const o of now) if (!l.some(q => same(q, o))) {
+      const i = l.includes(null) ? l.indexOf(null) : off.value.indexOf(Math.max(...off.value))
+      l[i] = o; lived.value.set([o.x1, o.z1, o.x2, o.z2], i * 4); off.value[i] = first ? 0 : m[1]
+    }
+    l.forEach((q, i) => { if (!q) return; off.value[i] = now.some(o => same(o, q)) ? Math.max(0, off.value[i] - dt * 6) : off.value[i] + dt * 1.6; if (off.value[i] > m[1] + 20) { l[i] = null; off.value[i] = 99 } })
+    murkAt.value.set([m[0], m[1], m[2] || 15, 1])
+    // Banks of it drift by, where it begins.
+    if (this.map.site === 'house' && Math.random() < dt * 9) {
+      const o = l.find(q => q && off.value[l.indexOf(q)] < 1), a = Math.random() * 6.283, w = m[0] + 2 + Math.random() * 6, c = this.scene.fog.color, k = 1.05 + Math.random() * .3
+      if (o) this.fx.dot({ x: (o.x1 + o.x2) / 2 + Math.cos(a) * ((o.x2 - o.x1) / 2 * 1.2 + w), y: .5 + Math.random() * 1.6, z: (o.z1 + o.z2) / 2 + Math.sin(a) * ((o.z2 - o.z1) / 2 * 1.2 + w), vx: Math.cos(a + 1.6) * .5, vz: Math.sin(a + 1.6) * .5, r: c.r * k, g: c.g * k, b: c.b * k, a: .3, size: 1.6 + Math.random() * 1.4, grow: .25, life: 5 + Math.random() * 3 })
+    }
+  }
+  // The light goes where one looks, a little late, and now and then it fails for a moment.
+  hold(c) {
+    const { torchAt, torchTo, torchInk } = this.ink.torch, much = Math.max(this.mood.torch || 0, this.dim * 1.15 || 0)
+    if (!much) { torchInk.value.setRGB(0, 0, 0); return }
+    const t = this.time, v = this.v.set(0, 0, -1).applyQuaternion(c.camera.quaternion), to = c.torch ??= v.clone()
+    to.lerp(v, Math.min(1, .28 + (to.distanceTo(v) > .5 ? 1 : 0))).normalize()
+    const off = Math.sin(t * .37) * Math.sin(t * .21 + 1) > .9 ? (Math.sin(t * 47) > 0 ? .25 : .9) : 1
+    torchTo.value.copy(to); torchAt.value.set(.18, -.14, 0).applyQuaternion(c.camera.quaternion).add(c.camera.position)
+    torchInk.value.setRGB(1, .93, .78).multiplyScalar(much * off * (c.me && !c.me.alive ? .5 : 1))
+  }
   event(f, e) {
     const fx = this.fx
     if (e.e === 'shot') {
@@ -764,8 +851,10 @@ export class View {
     } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
     else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
     else if (e.e === 'roar') this.people.get(e.p)?.roar?.(e.act)
+    else if (e.e === 'enter') { this.people.get(e.p)?.enters?.(e.how, e.d); this.digs.push({ ...e, t: 0 }) }
     else if (e.e === 'quake') { fx.quake(e.x, e.y, e.z); for (const c of this.cams) if (c.me) c.shake = Math.max(c.shake, .09 / (1 + Math.hypot(c.me.x - e.x, c.me.z - e.z) * .15)) }
     else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid === 2 ? 2.7 : e.acid ? 1.1 : .9, e.acid === 2 ? [.6, .62, .66] : e.acid ? [.2, .36, .03] : [.05, .04, .06], e.acid === 2 ? 2 : 1); if (e.acid) fx.acid(e.x, e.y, e.z, e.acid === 2); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'stage' && this.map.shifts) { this.moves = 3.2; }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

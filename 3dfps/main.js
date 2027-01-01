@@ -529,7 +529,7 @@ function frame(now) {
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
   if (set.speed) speed(ms, performance.now() - began)
 }
-view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on) play('fire', 1, at) }
+view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on && !g.trap.axis) play(g.trap.as === 'spikes' ? 'stab' : 'fire', 1, at) }
 // Steps of everyone, by how far they went.
 let beat = 0
 function sounds(g) {
@@ -545,7 +545,7 @@ function sounds(g) {
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step-' + ground(p), p.here ? .28 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) g.stage?.water > p.y + .04 ? (play('wade', p.here ? .4 : .5, p.here ? null : p), view.fx.ripple(p.x, g.stage.water, p.z)) : play('step-' + ground(p), p.here ? .28 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 

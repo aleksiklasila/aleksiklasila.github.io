@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { run } from '../doors.js'
 import { SITES, MANY, sitesFor, build, prepare, settle, judge, codeOf, mapOf, planOf } from '../maps.js'
 import { find } from '../find.js'
+import { Game } from '../sim.js'
 import { sum } from '../shared.js'
 import { seeds } from './good.mjs'
 
@@ -110,5 +111,22 @@ test('each place has a sky for every time of day it offers, and any other word m
     for (const t of timesOf(site)) assert.ok(moodOf(site, seed, t)?.name, `${site} ${t}`)
     for (const t of [undefined, 'undefined', 'constructor', 'noon']) assert.equal(moodOf(site, seed, t), moodOf(site, seed, 'any'))
     if (timesOf(site).includes('day') && timesOf(site).includes('night')) assert.ok(dark(moodOf(site, seed, 'night')) > dark(moodOf(site, seed, 'day')))
+  }
+})
+
+test('the top floor is open to all sides, and nobody splashes at the foot of it', () => {
+  const map = prepare('apex', seeds('apex')[0]), g = new Game({ map, mode: 'ffa' }), p = g.add({ name: 'A', kit: ['mako', 'stub'] }), told = []
+  p.link = {}; g.me = null; const say = g.say.bind(g); g.say = e => { told.push(e); return say(e) }
+  Object.assign(p, { alive: true, back: 0, safe: 0, x: map.long + 20, y: -21, z: 0 }); g.drown(p)
+  assert.equal(p.alive, false); assert.ok(!told.some(e => e.e === 'splash')); assert.ok(told.some(e => e.w === 'fall'))
+  // The same hole on both sides: turned around, every floor lies on another one.
+  for (const s of seeds('apex', 4)) { const { world, long } = prepare('apex', s); for (let x = 1; x < long; x += 2) for (let z = -12; z < 12; z += 2) assert.equal(world.under(x + .5, .1, z + .5, .05) > -1, world.under(-x - .5, .1, -z - .5, .05) > -1, `seed ${s}: ${x} ${z}`) }
+})
+
+test('one can walk up every hill and through all the water of a park', () => {
+  for (const kind of Object.keys(SITES.park.plans)) {
+    const map = build('park', seeds('park', 1, kind)[0]), { nav } = judge(map); let on = 0, all = 0
+    for (let v = 0; v < nav.n; v++) if (Math.abs(nav.x[v]) < map.long - 1) { all++; if (nav.main[v]) on++ }
+    assert.ok(on / all > .93, `${kind}: ${(on / all).toFixed(2)}`)
   }
 })

@@ -13,19 +13,40 @@
 import { Build, DARK, GRAY } from './build.js'
 import { open, ends } from './lots.js'
 import { cover, pick, between, PROPS } from './props.js'
+import './tower.js'
+import './hollow.js'
 
 const UP = 3.5, H = 7.6, LOW = 2.6, DEEP = -3, RUN = 14 * .36, TEAMS = { 1: '#a8483c', [-1]: '#3f6f9a' }
 export const ROOMS = {
   twin: { name: 'Two shutters', middle: 'Wall' }, lock: { name: 'Lock', middle: 'Lock' },
   cross: { name: 'Crossing', middle: 'Crossing' }, drain: { name: 'Drain', middle: 'Wall' }
 }
-// What it was built for: only how it looks.
+// What it was built for: its walls, its light, and what stands in the rooms. big: what
+// decides how one crosses them.
+const STORE = { big: ['container', 'vat', 'desk', 'stack'], l: [['crates', 3], ['barrels', 3], ['crate', 3], ['machine', 1], ['pallets', 2], ['block', 2]], home: [['crate', 2], ['barrels', 2]], sky: 'lit' }
 const LOOKS = [
-  { wall: ['concrete', '#b3b6b0'], low: ['concrete', '#8f958f'], floor: ['concrete', '#a4a7a2'], up: ['grate', '#c9ced0'], beam: '#5a6468' },
-  { wall: ['panel', '#c3c8c4'], low: ['panel', '#7f8f94'], floor: ['plate', '#a9afb0'], up: ['plate', '#9aa3a6'], beam: '#4a5860' },
-  { wall: ['brick', '#b8a596'], low: ['brick', '#8d6f60'], floor: ['concrete', '#a59f94'], up: ['planks', '#a08764'], beam: '#6a4a3a' },
-  { wall: ['panel', '#bdc0ae'], low: ['corr', '#77876f'], floor: ['concrete', '#a0a298'], up: ['grate', '#c9ced0'], beam: '#59604c' }
+  { ...STORE, wall: ['concrete', '#b3b6b0'], low: ['concrete', '#8f958f'], floor: ['concrete', '#a4a7a2'], up: ['grate', '#c9ced0'], beam: '#5a6468' },
+  { ...STORE, wall: ['panel', '#bdc0ae'], low: ['corr', '#77876f'], floor: ['concrete', '#a0a298'], up: ['grate', '#c9ced0'], beam: '#59604c' },
+  // Where they repair cars.
+  { big: ['lifted', 'lifted', 'vat'], l: [['car', 4], ['tyres', 3], ['bench', 2], ['barrels', 2], ['cubes', 1], ['fork', 1]], home: [['tyres', 2], ['barrels', 2]], sky: 'lit', wall: ['brick', '#b8a596'], low: ['brick', '#8d6f60'], floor: ['concrete', '#a59f94'], up: ['planks', '#a08764'], beam: '#6a4a3a' },
+  // Rows of computers, and the cold air they need.
+  { big: ['rows', 'rows', 'desk'], l: [['racks', 6], ['console', 2], ['cooler', 2], ['crate', 1]], home: [['racks', 2], ['crate', 2]], sky: 'hum', wall: ['panel', '#8d99a3'], low: ['panel', '#4f5d69'], floor: ['plate', '#8e979c'], up: ['grate', '#aeb8be'], beam: '#35424c' },
+  // Baths, long closed.
+  { big: ['basin'], l: [['lockers', 3], ['planter', 2], ['lounger', 3], ['block', 1], ['palm', 1]], home: [['lockers', 2], ['planter', 2]], sky: 'bath', wall: ['panel', '#cfe0dc'], low: ['panel', '#5f9a9c'], floor: ['panel', '#bccfca'], up: ['plate', '#a9b8b6'], beam: '#4f7478' },
+  // Where food was kept cold, and something still does.
+  { big: ['container', 'shelves', 'shelves'], l: [['shelf', 3], ['crates', 3], ['drift', 2], ['pallets', 2], ['cooler', 2], ['crate', 2]], home: [['crates', 2], ['crate', 2]], sky: 'chill', cold: true, wall: ['panel', '#d5dee3'], low: ['panel', '#a9bcc6'], floor: ['plate', '#c3ced3'], up: ['plate', '#aab9c1'], beam: '#6c818d' }
 ]
+Object.assign(PROPS, {
+  // A cabinet of computers, its lights never all the same.
+  racks: [2.6, .95, 2.15, (b, q, x, y, z, t, s = 1) => {
+    const p = (u1, y1, v1, u2, y2, v2, ...m) => t ? b.look(x + v1, y + y1, z + u1, x + v2, y + y2, z + u2, ...m) : b.look(x + u1, y + y1, z + v1, x + u2, y + y2, z + v2, ...m)
+    t ? b.box(x - .42, y, z - 1.25, x + .42, y + 2.1, z + 1.25, 'steel', '#2e363c') : b.box(x - 1.25, y, z - .42, x + 1.25, y + 2.1, z + .42, 'steel', '#2e363c')
+    for (const u of [-.83, 0, .83]) for (const v of [-1, 1]) {
+      const a = Math.min(v * .42, v * .44), e = Math.max(v * .42, v * .44); p(u - .37, .12, a, u + .37, 2, e, 'vent', '#4a565e')
+      for (let h = .25; h < 1.9; h += .2) if (q() < .6) { const k = u - .3 + q() * .45; p(k, h, Math.min(v * .42, v * .46), k + .05 + q() * .1, h + .04, Math.max(v * .42, v * .46), 'glow', pick(q, ['#7fe0b0', '#7fe0b0', '#8fc8ff', '#ffb35a'])) }
+    }
+  }]
+})
 
 export function shutter(r, q, plan) {
   const b = new Build(r, q), F = open(b, [23.5, 26.5], [11.4, 13.6], true), { LONG, SIDE: W } = F, I = pick(q, LOOKS), lock = plan === 'lock', cross = plan === 'cross', drain = plan === 'drain'
@@ -97,7 +118,7 @@ export function shutter(r, q, plan) {
   })
   b.slab(-LONG, -W - .4, LONG, W + .4, 0, .4, ...I.floor, F.holes)
   shell(b, F, I, LONG, W, T)
-  return { b, sea: -30, drowned: -20, inside: true, hub: T + .2, off, rooms: [[off - LONG * .6, 0, 0], [off, UP, 0], [off + LONG * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how: ups[1].how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: LONG, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
+  return { b, sea: -30, drowned: -20, inside: true, sky: I.sky, hub: T + .2, off, rooms: [[off - LONG * .6, 0, 0], [off, UP, 0], [off + LONG * .6, 0, 0]], plan: { turn: true, middle: { name: ROOMS[plan].middle, m: T }, how: ups[1].how }, starts: F.starts, indoors: 1.01, levels: drain ? [DEEP, 0, UP] : [0, UP], long: LONG, wide: W + .5, middle: { name: ROOMS[plan].middle, x: 5, z: 7 } }
 }
 
 function block(b, I, x1, z1, x2, z2) {
@@ -145,26 +166,33 @@ function room(b, F, I, T, L, W, H, col, passes, { how, zs, sides, drain }) {
   const px = between(r, X0 + 1.4, X1 - .6), pz = between(r, 3, W * .55)
   for (const v of [-1, 1]) { const z = v * pz + (v < 0 ? between(r, -.8, .8) : 0); if (!b.free(px - .7, z - .7, px + .7, z + .7, 0, 3, .4)) continue; b.box(px - .45, 0, z - .45, px + .45, H, z + .45, ...I.wall); b.look(px - .5, 0, z - .5, px + .5, 1.1, z + .5, 'hazard'); b.look(px - .55, H - .5, z - .55, px + .55, H, z + .55, 'steel', I.beam); b.take(px - .5, z - .5, px + .5, z + .5, 0, 5) }
   // One large thing, that decides how one crosses the room.
-  const big = pick(r, ['container', 'vat', 'desk', 'stack'])
+  const big = pick(r, I.big)
   for (let i = 0; i < 24; i++) {
-    const t = r() < .5, l = big === 'desk' ? 2 : 3.1, d = big === 'vat' ? 1.5 : 1.3, w = t ? d : l, e = t ? l : d, x = between(r, X0 + w, Math.max(X0 + w, X1 - w + 1)), z = between(r, -W + e + .1, W - e - .1)
+    const t = r() < .5, l = big === 'desk' ? 2 : 3.1, d = big === 'basin' ? 2 : big === 'rows' || big === 'shelves' ? 1.9 : big === 'vat' ? 1.5 : 1.3, w = t ? d : l, e = t ? l : d, x = between(r, X0 + w, Math.max(X0 + w, X1 - w + 1)), z = between(r, -W + e + .1, W - e - .1)
     if (!b.free(x - w, z - e, x + w, z + e, 0, 3, 1.3)) continue
     b.take(x - w, z - e, x + w, z + e, 0, 3)
     const p = (a, y1, c, f, y2, g, ...m) => t ? b.box(x + c, y1, z + a, x + g, y2, z + f, ...m) : b.box(x + a, y1, z + c, x + f, y2, z + g, ...m)
     if (big === 'container') b.container(x, 0, z, t ? 'z' : 'x', col, r() < .5)
     else if (big === 'stack') { p(-3, 0, -1.1, 0, 1.25, 1.1, 'crate', '#a88255'); p(.1, 0, -1.2, 2.9, 2.4, 1.2, 'crate', '#8f9a94'); p(-2.6, 1.25, -.9, -1, 2.2, .9, 'crate', '#b08a5c') }
+    // A car up in the air, with room to pass under it.
+    else if (big === 'lifted') { for (const u of [-1.5, 1.5]) { p(u - .16, 0, -1.28, u + .16, 2.9, -1, 'steel', '#c9a22c'); p(u - .16, 0, 1, u + .16, 2.9, 1.28, 'steel', '#c9a22c'); p(u - .1, 1.85, -1.1, u + .1, 2, 1.1, 'steel', DARK) } PROPS.car[3](b, q, x, 2, z, t); p(1.9, 0, -.5, 2.9, .95, .5, 'panel', col) }
+    // Two rows with a way between.
+    else if (big === 'rows' || big === 'shelves') { for (const v of [-1.4, 1.4]) for (const u of [-1.5, 1.5]) if (r() < .85) PROPS[big === 'rows' ? 'racks' : 'shelf'][3](b, q, x + (t ? v : u), 0, z + (t ? u : v), t) }
+    // Water with a wall around it.
+    else if (big === 'basin') { p(-3, 0, -1.9, 3, .95, 1.9, 'panel', '#dfeae6'); const k = (y1, y2, o, m, c) => t ? b.look(x - 1.9 + o, y1, z - 3 + o, x + 1.9 - o, y2, z + 3 - o, m, c) : b.look(x - 3 + o, y1, z - 1.9 + o, x + 3 - o, y2, z + 1.9 - o, m, c); k(.95, 1.03, -.06, 'panel', '#5f9a9c'); k(1.03, 1.045, .3, 'glass', '#6fc0cc'); b.spot(x, 1.05, z) }
     else if (big === 'desk') { p(-1.9, 0, -1.1, 1.9, 1.05, 1.1, 'panel', '#6f7d80'); for (const u of [-1.3, 0, 1.3]) { p(u - .5, 1.05, -.5, u + .5, 1.7, -.3, 'panel', '#3f494e') } }
     else { b.tube(x + (t ? 0 : -2.8), 1.3, z + (t ? -2.8 : 0), x + (t ? 0 : 2.8), 1.3, z + (t ? 2.8 : 0), 1.2, 'paint', col, { solid: true, sides: 18 }); for (const u of [-1.9, 1.9]) p(u - .2, 0, -1, u + .2, .6, 1, 'steel', DARK) }
     b.spot(x + (t ? 2.2 : 0), 0, z + (t ? 0 : 2.2)); break
   }
   ends(b, f => f(b.fx > 0 ? 1 : -1), { LONG: L, SIDE: W, starts: F.starts, high: (x, z, along) => { const [w, d] = along === 'x' ? [2.6, .7] : [.7, 2.6]; if (!b.free(x - w, z - d, x + w, z + d, 0, 3, .8)) return; b.box(x - w, 0, z - d, x + w, 2.7, z + d, ...I.low); b.look(x - w - .05, 2.7, z - d - .05, x + w + .05, 2.86, z + d + .05, 'steel', col); b.look(x - w - .02, 0, z - d - .02, x + w + .02, .3, z + d + .02, 'hazard') } })
-  cover(b, X0, -W + .1, X1, W - .1, { l: [['crates', 3], ['barrels', 3], ['crate', 3], ['machine', 1], ['pallets', 2], ['block', 2]], per: 17, gap: 1.35, most: 7 })
-  cover(b, L - 6.4, -W + .2, L - 4.4, W - .2, { l: [['crate', 2], ['barrels', 2]], per: 30, gap: 1.5, most: 2, sure: true })
+  cover(b, X0, -W + .1, X1, W - .1, { l: I.l, per: 17, gap: 1.35, most: 7 })
+  cover(b, L - 6.4, -W + .2, L - 4.4, W - .2, { l: I.home, per: 30, gap: 1.5, most: 2, sure: true })
   for (const z of [-W + 2.4, 0, W - 3.4]) { b.spot(X0 + 1, 0, z); b.spot(X1, 0, z) }
   // Along the walls: pipes, cables, boxes with switches.
   for (const v of [-1, 1]) {
     for (const [y, k, c] of [[5.7, .16, '#8c5a44'], [6.1, .11, '#b9b7a6']]) b.tube(T, y, v * (W - .3), L, y, v * (W - .3), k, 'paint', c, { sides: 8, cap: false })
     b.look(T, .9, v * W - (v > 0 ? .02 : 0), L, 1.5, v * W + (v > 0 ? 0 : .02), 'paint', col)
+    if (I.cold) for (let x = T + 1; x < L - 1; x += between(q, 1.6, 4)) b.look(x, -.05, v * W - .5, x + between(q, 1, 2.2), between(q, .12, .4), v * W + .5, 'snow', '#ffffff', { rock: 1 + (q() * 1e6 | 0) })
     for (let x = T + 3.4; x < L - 1; x += 5.2) { b.look(x - .16, 0, v * (W - .14) - .14, x + .16, H, v * (W - .14) + .14, 'steel', I.beam); if (q() < .5) { b.look(x + 1, 1.7, v * (W - .1) - .1, x + 1.9, 2.8, v * (W - .1) + .1, 'panel', '#8f9a94'); b.look(x + 1.15, 2.3, v * (W - .22) - .02, x + 1.75, 2.65, v * (W - .22) + .02, 'vent', GRAY) } }
   }
   // Beams under the roof, and the light.

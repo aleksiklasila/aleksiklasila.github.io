@@ -11,6 +11,9 @@ import { clamp, lerp, ahead, turn, yawTo } from './shared.js'
 let brass = null
 const shell = () => brass ??= new Clay().rod(0, 0, 0, .0056, .036, '#c9973e', { sides: 8 }).done()
 
+// How far a ship leans over, more with every round, and it rolls in the sea.
+const heel = (view, f) => view.map.heels && f.stage ? view.map.heels * (.012 + Math.min(.075, f.stage.n * .0055)) + Math.sin(view.time * .55) * .018 : 0
+
 export class Cam {
   constructor(view) {
     this.view = view
@@ -200,7 +203,7 @@ export class Cam {
         const low = lerp(p.olow ?? p.low, p.low, k), kx = lerp(p.okx ?? p.kx, p.kx, k), ky = lerp(p.oky ?? p.ky, p.ky, k)
         zoom = lerp(1, w.zoom, a)
         cam.position.set(x, y + eye({ low }) - p.lift + Math.sin(this.bob * 2) * .014 * m, z)
-        cam.rotation.set(look.pitch + ky + (Math.random() - .5) * this.shake, look.yaw + kx + (Math.random() - .5) * this.shake, 0, 'YXZ')
+        cam.rotation.set(look.pitch + ky + (Math.random() - .5) * this.shake, look.yaw + kx + (Math.random() - .5) * this.shake, heel(view, f) * Math.sin(look.yaw), 'YXZ')
         this.over = this.gone = 0
         this.gunner(f, p, dt, { x: turn(this.lastYaw ?? look.yaw, look.yaw), y: look.pitch - (this.lastPitch ?? look.pitch) })
         this.lastYaw = look.yaw; this.lastPitch = look.pitch

@@ -188,11 +188,18 @@ export class Undead extends Soldier {
   gaze(put) { const e = this.head.matrixWorld.elements, c = KINDS[this.p.zed].eyes; put(e, -.031, .157, -.115, c); put(e, .031, .157, -.115, c) }
   claw() { this.swing = 1; this.side = !this.side }
   roar(act) { this.howl = 1; this.act = act; this.acts = 0 }
+  // It comes out of something: how, and for how long.
+  enters(how, d) { this.comes = { how, t: 0, d } }
   show(p, dt) {
     this.swing = Math.max(0, this.swing - dt * 1.7)
     this.howl = Math.max(0, this.howl - dt * 1.2)
     this.fast = (this.fast || 0) + ((Math.hypot(p.vx, p.vz) > 3 ? 1 : 0) - (this.fast || 0)) * Math.min(1, dt * 5)
-    super.show({ ...pose(this, p, dt), pitch: 0 }, dt)
+    const c = this.comes
+    if (c && ((c.t += dt) > c.d + .35 || !p.alive)) this.comes = null
+    // Some lie there as if nothing could wake them.
+    const lies = p.low > .5 && this.p.zed === 'walker' && !p.vx && !p.vz
+    if (lies && !this.lay) { this.lay = true; this.down = 1 }
+    super.show({ ...pose(this, p, dt), pitch: 0, ...lies && { alive: false, low: 0 } }, dt)
   }
   carry(p, dt, f) {
     const s = this.swing, t = this.phase, o = this.odd, up = 1 - f, h = Math.sin(this.howl * Math.PI) * up, r = this.fast, k = KINDS[p.zed || this.p.zed], big = this.p.size > 1.3, both = big || k.strong, wave = Math.sin(t), slow = this.p.zed === 'walker' ? 1 - r : 0
@@ -214,6 +221,21 @@ export class Undead extends Soldier {
       a.rotation.set(x * up + f * (i ? 2.5 : .5), way * (on && hit ? -.35 * hit : 0) * up, way * (z * up + f * (i ? .3 : .75)))
       b.rotation.set(y * up + f * (i ? .5 : .9), 0, 0)
     })
+    // Out of the ground hand over hand, over an edge, or down with all four away from it.
+    if (this.comes) {
+      const { how, t: at, d } = this.comes, k = Math.min(1, at / .12) * (1 - Math.max(0, Math.min(1, (at - d) / .35))) * up
+      if (how === 'drop') {
+        const land = at > d ? 1 : 0
+        this.chest.rotation.x = mix(this.chest.rotation.x, land ? -.75 : -.3, k); this.head.rotation.x = mix(this.head.rotation.x, .6, k); this.hips.position.y -= land * .34 * k
+        this.arms.forEach(([a, b], i) => { a.rotation.set(mix(a.rotation.x, land ? .7 : 2.3, k), 0, mix(a.rotation.z, (i ? 1 : -1) * (land ? .5 : .9), k)); b.rotation.x = mix(b.rotation.x, .5, k) })
+        this.legs.forEach(([a, b], i) => { a.rotation.x = mix(a.rotation.x, land ? 1.3 : i ? .9 : .2, k); b.rotation.x = mix(b.rotation.x, land ? -1.7 : -1, k) })
+      } else {
+        const r = Math.sin(at * (how === 'rise' ? 7 : 9))
+        this.chest.rotation.x = mix(this.chest.rotation.x, -.55, k); this.chest.rotation.z += r * .16 * k; this.head.rotation.x = mix(this.head.rotation.x, .75, k)
+        this.arms.forEach(([a, b], i) => { const w = (i ? r : -r) * .5 + .5; a.rotation.set(mix(a.rotation.x, 1.35 + w * 1.25, k), 0, mix(a.rotation.z, (i ? 1 : -1) * .28, k)); b.rotation.x = mix(b.rotation.x, 1.1 - w * .9, k) })
+        this.legs.forEach(([a, b], i) => { const w = (i ? -r : r) * .5 + .5; a.rotation.x = mix(a.rotation.x, .3 + w * .9, k); b.rotation.x = mix(b.rotation.x, -.5 - w * .9, k) })
+      }
+    }
     // One leg only follows.
     if (slow && this.lame !== 2) { const [a, b, c] = this.legs[o > .5 ? 1 : 0]; a.rotation.x = mix(a.rotation.x, a.rotation.x * .45 - .12, slow * up); b.rotation.x = mix(b.rotation.x, -.12, slow * .8 * up); c.rotation.y = (o > .5 ? -.5 : .5) * slow * up } else for (const l of this.legs) l[2].rotation.y = 0
   }

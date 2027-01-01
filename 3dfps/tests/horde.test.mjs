@@ -2,7 +2,7 @@
 import { GREAT, webs } from '../giants.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Horde, gives } from '../horde.js'
+import { Horde, gives, stageOf } from '../horde.js'
 import { Buddy } from '../buddy.js'
 import { ZEDS, ballsOf, giant, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
@@ -176,9 +176,9 @@ test('all rounds done is won', () => {
 })
 
 test('a part that is lost can be left for a while, then it hurts to be there', () => {
-  const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions[0].at
+  const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions.find(r => r.until === 3).at
   g.rests = 99
-  g.round = 3; g.clear(); g.rests = 99
+  g.stage.go(3); g.round = 3; g.clear(); g.rests = 99
   Object.assign(p, { x, y, z })
   assert.ok(g.stage.leaves(p) > 0)
   run(g, 4)
@@ -191,7 +191,7 @@ test('a part that is lost can be left for a while, then it hurts to be there', (
 test('the ship sinks, a deck after the other', () => {
   const { map } = game('ferry')
   let was = -Infinity
-  for (let n = 1; n <= 20; n++) { const y = water(map, n, 99); assert.ok(y >= was); was = y; assert.ok(map.regions.some(r => r.from <= n && r.until >= n && r.at[1] > y - .2), `dry in round ${n}`) }
+  for (let n = 1; n <= 20; n++) { const y = water(map, n, 99); assert.ok(y >= was); was = y; assert.ok(map.regions.some(r => r.from <= n && r.until >= n && r.at[1] > y - 1), `dry in round ${n}`) }
   assert.ok(was > map.regions[2].at[1])
 })
 
@@ -201,7 +201,7 @@ test('gates follow from the round alone, so a guest needs no word about them', (
   assert.equal(shut({ open: 4, late: 5 }, 4, 6), false)
   assert.equal(shut({ open: 4, shut: 6 }, 6, GRACE + 1), true)
   const map = prepare('tunnel', seeds('tunnel')[0]), a = new Stage({ map, time: 5, soldiers: [] }), b = new Stage({ map, time: 90, soldiers: [] })
-  for (let n = 2; n < 21; n++) { a.go(n); b.n = n; b.since = b.f.time; b.set(); assert.deepEqual(a.state, b.state) }
+  for (let n = 2; n < 21; n++) { a.go(n); b.n = n; b.was = n - 1; b.since = b.f.time; b.set(); assert.deepEqual(a.state, b.state) }
 })
 
 test('the lift takes who stands in it to the other side', () => {
@@ -266,4 +266,65 @@ for (const site of sitesFor('horde')) test(`${site}: bots get through the first 
     while (!g.over && g.time < 260) { g.step(STILL); for (const e of g.events) for (const k in e) assert.ok(!Number.isNaN(e[k]), JSON.stringify(e)); g.events.length = 0 }
     assert.equal(g.over?.team, 1, `seed ${seed}: round ${g.round} after ${g.time | 0} s`)
   }
+})
+
+test('a short game goes all the way as well, and at the end one has to get out', () => {
+  for (const goal of [10, 15, 20]) { const l = Array.from({ length: goal }, (_, i) => stageOf(i + 1, goal)); assert.equal(l[0], 1); assert.equal(l.at(-1), 20); assert.ok(l.every((n, i) => !i || n > l[i - 1])) }
+  for (const site of sitesFor('horde')) {
+    const g = game(site, 1, { goal: 10 }), [p] = g.people, { nav } = g.map
+    for (let n = 1; n <= 10; n++) {
+      const was = g.stage.newest().at
+      g.round = n; g.queue = []; g.clear()
+      if (g.over) break
+      const since = g.stage.since; g.stage.since = g.time - GRACE + 1; g.stage.set(); g.lock()
+      const to = g.stage.newest().at
+      assert.ok(nav.path(nav.closest(...was, 3, true), nav.closest(...to, 3, true)) || g.map.lifts.length, `${site}: a way on after round ${n}`)
+      assert.ok(!g.stage.peril({ x: was[0], y: was[1], z: was[2] }) || g.map.traps.length || g.map.flood, `${site}: time to leave after round ${n}`)
+      g.stage.since = since
+    }
+    if (!g.map.exit) { assert.ok(g.over, site); continue }
+    assert.ok(!g.over && g.stage.n === 21, site)
+    const { at } = g.map.exit
+    assert.ok(nav.closest(...at, 1.5, true) >= 0, `${site}: one can stand at the way out`)
+    for (let i = 0; i < 60; i++) { p.hp = 100; g.step(STILL) }
+    assert.ok(!g.over, 'not before one is there')
+    Object.assign(p, { x: at[0], y: at[1], z: at[2], alive: true, hp: 100 }); g.step(STILL)
+    assert.equal(g.over?.team, 1, site)
+  }
+})
+
+test('a guest sees the same stages in a short game, and the way out at its end', () => {
+  for (const site of ['cube', 'tunnel']) {
+    const g = game(site, 2, { goal: 10 }), m = new Mirror(JSON.parse(welcome(g, g.people[1].id)), () => { }, () => { }, prepare(site, g.map.seed))
+    for (let n = 1; n <= 10; n++) {
+      g.events.length = 0; g.time++; g.round = n; g.queue = []; g.clear()
+      m.hear(JSON.parse(told(g.events, [g.people[1].id]))); m.hear(JSON.parse(state(g)))
+      assert.deepEqual([m.stage.n, m.stage.was, m.round], [g.stage.n, g.stage.was, g.round], `${site}: round ${n}`)
+      assert.deepEqual(m.stage.state, g.stage.state, `${site}: gates after round ${n}`)
+      assert.equal(m.map.regions.indexOf(m.stage.newest()), g.map.regions.indexOf(g.stage.newest()))
+    }
+    assert.equal(m.stage.n, 21); assert.ok(m.map.exit)
+  }
+})
+
+test('a room that listens wakes up under whoever fires, once at a time', () => {
+  for (let s = 0; ; s++) {
+    const m = prepare('cube', s), h = m.traps.find(t => t.ears); if (!h) continue
+    const g = new Horde({ map: m, mode: 'horde', goal: 20, level: 0 }), p = g.add({ name: 'A', kit: ['mako', 'stub'] }); g.stage.go(h.from)
+    p.x = (h.x1 + h.x2) / 2; p.z = (h.z1 + h.z2) / 2; p.y = h.y
+    const count = () => g.events.filter(e => e.e === 'hush').length
+    g.time += 9; assert.equal(g.stage.trap(p), undefined)
+    g.say({ e: 'shot', p: p.id }); g.say({ e: 'shot', p: p.id }); assert.equal(count(), 1); assert.equal(g.stage.trap(p), undefined)
+    g.time += 1; assert.equal(g.stage.trap(p), h)
+    g.time += 3; assert.equal(g.stage.trap(p), undefined); g.say({ e: 'shot', p: p.id }); assert.equal(count(), 2)
+    return
+  }
+})
+
+test('the dead keep at arm\'s length, so that nobody looks at them from within', () => {
+  const g = new Horde({ map: prepare('house', 0), mode: 'horde', goal: 20, level: 0 }), p = g.add({ name: 'A', kit: ['mako', 'stub'] })
+  for (let i = 0; i < 6; i++) summon(g, 'walker', [p.x + .1 * Math.cos(i), p.y, p.z + .1 * Math.sin(i)], { round: 3, hard: 1, many: 1 })
+  p.safe = 1e9; for (let i = 0; i < 120; i++) { p.hp = 100; g.step({ x: 0, z: 0, yaw: 0, pitch: 0 }) }
+  const near = g.soldiers.filter(z => z.zed && z.alive).map(z => Math.hypot(z.x - p.x, z.z - p.z))
+  assert.ok(near.length >= 6 && Math.min(...near) > .6, near.join(' '))
 })

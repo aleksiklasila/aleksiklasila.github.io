@@ -125,6 +125,14 @@ export class Fx {
     for (let i = 0; i < 3; i++) this.dot({ x: rnd(x1 + .2, x2 - .2), y: y + .1, z: rnd(z1 + .2, z2 - .2), vx: rnd(-.3, .3), vy: rnd(2, 4.2), vz: rnd(-.3, .3), r: 1, g: rnd(.24, .4), b: .06, size: rnd(.26, .46), grow: -.4, life: rnd(.35, .65), art: FLAME })
     if (Math.random() < .12) this.dot({ x: rnd(x1, x2), y: y + 1.7, z: rnd(z1, z2), vy: 1.1, r: .2, g: .19, b: .21, size: .25, grow: .4, life: 1.1, art: PUFF })
   }
+  steam({ x1, z1, x2, z2, y }, on) {
+    if (Math.random() < (on ? .9 : .25)) this.dot({ x: rnd(x1, x2), y: y + .1, z: rnd(z1, z2), vx: rnd(-.3, .3), vy: on ? rnd(3, 6) : rnd(.5, 1.2), vz: rnd(-.3, .3), r: .78, g: .82, b: .84, a: on ? .5 : .25, size: rnd(.14, .3), grow: 1.1, life: on ? rnd(.4, .7) : .6, drag: 2 })
+  }
+  // Water through a hole in the side: out of the wall, and down.
+  leak([x, y, z, dx, dz], dt, low) {
+    for (let i = 0; i < 2; i++) if (Math.random() < dt * 60) this.dot({ x, y: y + rnd(-.05, .05), z, vx: dx * rnd(2.4, 3.6) + rnd(-.25, .25), vy: rnd(-.2, .7), vz: dz * rnd(2.4, 3.6) + rnd(-.25, .25), r: .62, g: .78, b: .84, a: .7, size: rnd(.04, .1), grow: .08, life: Math.min(.95, .25 + Math.sqrt(Math.max(.01, y - low) / 7)), fall: 11, art: DROP })
+  }
+  ripple(x, y, z) { for (let i = 0; i < 6; i++) this.dot({ x: x + rnd(-.2, .2), y: y + .03, z: z + rnd(-.2, .2), vx: rnd(-1.3, 1.3), vy: rnd(1, 2.6), vz: rnd(-1.3, 1.3), r: .7, g: .84, b: .9, size: rnd(.03, .08), life: rnd(.25, .5), fall: 10, art: DROP }) }
   acid(x, y, z, web) {
     const ink = web ? () => { const v = rnd(.78, .96); return { r: v, g: v, b: v } } : () => ({ r: rnd(.35, .5), g: rnd(.75, .95), b: .1 })
     for (let i = 0; i < 22; i++) this.dot({ x, y: y + .3, z, vx: rnd(-5, 5), vy: rnd(0, 5), vz: rnd(-5, 5), ...ink(), size: rnd(.06, .18), grow: -.08, life: rnd(.4, .9), fall: 8, drag: 1.2, art: web ? STAR : DROP, spin: rnd(-4, 4) })
@@ -134,6 +142,12 @@ export class Fx {
   quake(x, y, z) {
     for (let i = 0; i < 34; i++) { const a = (i + rnd(0, .6)) / 34 * 6.283, s = Math.sin(a), c = Math.cos(a), v = rnd(.5, .62); this.dot({ x: x + s * .6, y: y + .12, z: z + c * .6, vx: s * 10.5, vy: rnd(0, .3), vz: c * 10.5, r: v, g: v * .93, b: v * .82, size: rnd(.12, .2), grow: .3, life: .8, art: PUFF, spin: rnd(-3, 3) }) }
     for (let i = 0; i < 12; i++) this.dot({ x, y: y + .1, z, vx: rnd(-5, 5), vy: rnd(3, 7), vz: rnd(-5, 5), r: .3, g: .27, b: .24, size: rnd(.04, .1), life: rnd(.5, .9), fall: 14, art: DROP })
+  }
+  // A fire that goes on, with its smoke and sparks.
+  burn(x, y, z, big, dt) {
+    if (Math.random() < dt * 13) this.dot({ x: x + rnd(-.5, .5) * big, y: y + rnd(0, .2), z: z + rnd(-.5, .5) * big, vx: rnd(-.2, .4), vy: rnd(1, 2.3) * big ** .5, vz: rnd(-.3, .3), r: 1, g: rnd(.26, .42), b: .06, size: rnd(.3, .55) * big, grow: -.35 * big, life: rnd(.5, .9), art: FLAME })
+    if (Math.random() < dt * 2.4) this.dot({ x, y: y + 1.5 * big, z, vx: rnd(.2, .9), vy: rnd(1.4, 2.2), vz: rnd(-.2, .2), r: .17, g: .16, b: .18, size: .5 * big, grow: .7, life: rnd(1.8, 2.8), art: PUFF })
+    if (Math.random() < dt * 4) this.dot({ x: x + rnd(-.4, .4), y: y + .6, z: z + rnd(-.4, .4), vx: rnd(-.4, 1), vy: rnd(1.8, 3.6), vz: rnd(-.5, .5), r: 1, g: .66, b: .26, size: rnd(.015, .035), life: rnd(.7, 1.6), glow: 1 })
   }
   splash(x, y, z) { for (let i = 0; i < 26; i++) this.dot({ x: x + rnd(-.6, .6), y, z: z + rnd(-.6, .6), vx: rnd(-2, 2), vy: rnd(3, 11), vz: rnd(-2, 2), r: .8, g: .92, b: .97, size: rnd(.08, .3), grow: .1, life: rnd(.6, 1.2), fall: 10, art: DROP }) }
   flare(x, y, z, dt) {
