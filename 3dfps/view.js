@@ -372,16 +372,16 @@ export class View {
   }
 
   sea() {
-    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools } },
+    const water = new ShaderMaterial({ uniforms: { ...this.air, pools: { value: this.ink.pools }, gloom: this.gloom = { value: 1 } },
       vertexShader: 'varying vec3 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp float; varying vec3 p; uniform float t; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
+      fragmentShader: `precision highp float; varying vec3 p; uniform float t, gloom; uniform vec3 haze; uniform sampler2D pools; float noise(vec2 p) { return texture2D(pools, p * .03125).g; } ${SKY}
       float wave(vec2 q) { return noise(q * .16 + t * vec2(.22, .13)) * 1.7 + noise(q * .43 - t * vec2(.2, .34)) * .8 + noise(q * 1.25 + t * vec2(.5, -.3)) * .3; }
       void main() { vec3 v = cameraPosition - p; float far = length(v); v /= far; vec2 q = p.xz; float e = .25 + far * .006, h = wave(q);
         vec3 n = normalize(vec3((h - wave(q + vec2(e, 0.))) / e, 1.5 + far * .012, (h - wave(q + vec2(0., e))) / e));
         float f = .03 + .97 * pow(1. - max(dot(n, v), 0.), 5.); vec3 r = reflect(-v, n); r.y = abs(r.y);
         vec3 deep = mix(vec3(.012, .085, .12), vec3(.03, .20, .23), smoothstep(1., 2.3, h)); deep *= .35 + skyLow; vec3 c = mix(deep, sky(r) * .85, clamp(f, 0., .85));
         c += glow * pow(max(dot(r, sun), 0.), 220.) * 2.4; c = mix(c, vec3(.75, .84, .86), smoothstep(2.12, 2.6, h) * .4 * smoothstep(220., 20., far));
-        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c, 1.); \n#include <colorspace_fragment>\n }` })
+        c = mix(c, haze, smoothstep(120., 900., far)); gl_FragColor = vec4(c * gloom, 1.); \n#include <colorspace_fragment>\n }` })
     const m = new Mesh(new PlaneGeometry(2400, 2400), water)
     m.rotation.x = -Math.PI / 2
     m.renderOrder = 2
@@ -772,7 +772,13 @@ export class View {
     const m = this.mood, e = dim > 0 && dim < 1 && Math.sin(this.time * 41) * Math.sin(this.time * 17) > .1 ? dim * .4 : dim
     this.air.lamps.value = m.lamps * (1 - e * .94); this.dome_.intensity = m.fill * (1 - e * .55); this.sun.intensity = m.power * (1 - e * .4)
     if (this.bright) this.bright.color.set('#fff3d2').multiplyScalar(1 - e * .86)
-    Object.assign(this.scene.fog, { near: m.far[0] + (Math.min(3, m.far[0]) - m.far[0]) * mist, far: m.far[1] + (Math.min(24, m.far[1]) - m.far[1]) * mist })
+    this.gloom.value = 1 - e * .72
+    // Fog is lighter than the night behind it, and hides the sky as well.
+    Object.assign(this.scene.fog, { near: m.far[0] + (Math.min(.5, m.far[0]) - m.far[0]) * mist, far: m.far[1] + (Math.min(17, m.far[1]) - m.far[1]) * mist })
+    const gray = this.ink_ ??= new Color(), a = this.air
+    gray.set(m.above).multiplyScalar(.4 + .15 * Math.min(1, m.low[1] * 3))
+    this.scene.fog.color.set(m.haze).lerp(gray, mist)
+    a.skyLow.value.setRGB(...m.low).lerp(gray, mist * .9); a.skyTop.value.setRGB(...m.top).lerp(gray, mist * .75)
   }
   // The light goes where one looks, a little late, and now and then it fails for a moment.
   hold(c) {
