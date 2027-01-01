@@ -41,16 +41,16 @@ test('the length one asks for is what one gets', () => {
 })
 test('a code brings a course back, and nothing else gets through', () => {
   for (const p of SPOTS) for (const l of LEVELS.keys()) for (const n of LONGS.keys()) assert.ok(pool(p, l, n).length <= 64)
-  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = fresh({ place, level: 4, count, long }); assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))); assert.equal(plan(c).length, count) }
-  for (const bad of ['', null, 'G', 'G60A', 'X10A', 'G10ABCDE', 'G105ABC', 'G111ZZZZZZZZZZZZZZ', '<b>', {}]) assert.equal(courseOf(bad), null)
+  for (const place of [...SPOTS, TOUR]) for (const count of LENGTHS) for (let long = 0; long <= MIXED; long++) { const c = fresh({ place, level: 2, count, long }); assert.deepEqual(courseOf(codeOf(c)), c); assert.deepEqual(plan(c), plan(courseOf(codeOf(c)))); assert.equal(plan(c).length, count) }
+  for (const bad of ['', null, 'G', 'G40A', 'G410ABCDE', 'X10A', 'G10ABCDE', 'G105ABC', 'G111ZZZZZZZZZZZZZZ', '<b>', {}]) assert.equal(courseOf(bad), null)
 })
 test('a course has as many holes as it should, of many kinds', () => {
-  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 5, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); if (place === TOUR) assert.ok(new Set(l.map(h => h.kind)).size > 15) }
+  for (const place of [...SPOTS, TOUR]) for (let seed = 0; seed < 30; seed++) { const l = plan({ place, level: seed % 3, count: 18, long: seed % 5, seed }); assert.equal(l.length, 18); if (place === TOUR) assert.ok(new Set(l.map(h => h.kind)).size > 15) }
   const h = make(plan({ place: 'winter', level: 1, count: 3, long: 1, seed: 5 })[0]); assert.ok(h.par && h.name && h.tee)
 })
 test('the roughest ones defend their cup, and leave a way to it', () => {
   let sentries = 0, other = 0
-  for (const p of SPOTS) for (const long of LONGS.keys()) for (const { tier, seed, par } of pool(p, 4, long).filter(h => h.tier > 3).slice(0, 6)) {
+  for (const p of SPOTS) for (const long of LONGS.keys()) for (const { tier, seed, par } of pool(p, 2, long).filter(h => h.tier > 3).slice(0, 6)) {
     const h = build(p, tier, seed, long), near = m => Math.hypot(m.x - h.cup.x, m.z - h.cup.z)
     assert.ok(new Flow(h).dist(h.tee.x, h.tee.y, h.tee.z) < 99); assert.ok(par <= 9)
     if (h.movers.some(m => m.flat && near(m) < .01)) sentries++; else other++
@@ -58,7 +58,7 @@ test('the roughest ones defend their cup, and leave a way to it', () => {
   assert.ok(sentries && other)
 })
 test('every hole comes once before any comes again', () => {
-  for (const [place, level, long, count] of [['garden', 0, 1, 9], ['volcano', 0, 3, 9], ['winter', 4, 0, 9], ['canyon', 4, 2, 3], ['garden', 2, 0, 18], ['garden', 4, 1, 1]]) {
+  for (const [place, level, long, count] of [['garden', 0, 1, 9], ['volcano', 0, 3, 9], ['winter', 2, 0, 9], ['canyon', 2, 2, 3], ['garden', 1, 0, 18], ['garden', 2, 1, 1]]) {
     const r = new Records(), all = pool(place, level, long).length, c = { place, level, count: count === 1 ? 9 : count, long }, got = new Set()
     // With 1 one gives up on the first hole each time.
     for (let n = 0; n < all;) for (const h of plan(fresh(c, r)).slice(0, count)) { if (n < all) { assert.ok(!got.has(idOf(h)), `${place} ${level} ${n} of ${all}`); got.add(idOf(h)) } r.met(h, holes(h.place, h.level, h.long)); n++ }
@@ -67,7 +67,7 @@ test('every hole comes once before any comes again', () => {
 })
 test('then they are shuffled by halves: another order, and nothing comes back soon', () => {
   for (const [place, long, part] of [['winter', 0, 1], ['volcano', 3, 9], ['garden', 1, 9]]) {
-    const level = long === 3 ? 0 : 4, l = holes(place, level, long), n = l.length, r = new Records(), all = [], last = {}
+    const level = long === 3 ? 0 : 2, l = holes(place, level, long), n = l.length, r = new Records(), all = [], last = {}
     // Alone the first hole of each round, or whole ones.
     while (all.length < n * 4) for (const h of plan(fresh({ place, level, count: 9, long }, r)).slice(0, part)) {
       const id = idOf(h); if (id in last) assert.ok(all.length - last[id] >= n / 2 - 1 - part, `${place} ${all.length - last[id]} of ${n}`)
@@ -77,7 +77,7 @@ test('then they are shuffled by halves: another order, and nothing comes back so
   }
 })
 test('a tour and mixed lengths do not repeat either, and a round has different ideas', () => {
-  const r = new Records(), got = new Set(); for (let i = 0; i < 20; i++) for (const h of plan(fresh({ place: TOUR, level: 3, count: 18, long: MIXED }, r))) { assert.ok(!got.has(idOf(h))); got.add(idOf(h)); r.met(h, holes(h.place, h.level, h.long)) }
+  const r = new Records(), got = new Set(); for (let i = 0; i < 20; i++) for (const h of plan(fresh({ place: TOUR, level: 2, count: 18, long: MIXED }, r))) { assert.ok(!got.has(idOf(h))); got.add(idOf(h)); r.met(h, holes(h.place, h.level, h.long)) }
   for (let i = 0; i < 20; i++) assert.equal(new Set(plan(fresh({ place: 'garden', level: 1, count: 9, long: 1 })).map(h => h.kind)).size, 9)
 })
 test('no hole opens far more rounds than others', () => {
@@ -96,7 +96,7 @@ test('one can try each kind, at its own place', () => {
   assert.equal(one('garden', 2, 0, 'gatehouse')?.place ?? 'fort', 'fort')
 })
 test('full force straight ahead does not get one far', () => {
-  for (const p of SPOTS) for (const l of [2, 4]) for (const long of [0, 1]) for (const h of holes(p, l, long).filter((_, i) => i % 12 === 5)) assert.ok(careless(make(h)) > 2, `${p} ${l} ${long} ${h.kind} ${h.seed}`)
+  for (const p of SPOTS) for (const l of [1, 2]) for (const long of [0, 1]) for (const h of holes(p, l, long).filter((_, i) => i % 12 === 5)) assert.ok(careless(make(h)) > 2, `${p} ${l} ${long} ${h.kind} ${h.seed}`)
 })
 test('what a hole is named after is there', () => {
   const has = { wells: h => h.patches.some(p => p.zones.some(z => z.type === 'well')), loop: h => h.tracks.length, mill: h => h.movers.some(m => m.kind === 'mill'), horseshoe: h => h.patches.some(p => p.bumps.length > 8), pinball: h => h.posts.length > 2 }

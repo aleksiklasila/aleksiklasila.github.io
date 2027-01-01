@@ -2,7 +2,7 @@
 // that is shorter and can go wrong. Sizes, turns and what stands around come
 // from the seed. The same place, difficulty and seed always give the same hole.
 // One always sees what a thing does before the ball gets there. Some luck is fine,
-// a surprise is not. Expert has the same things, with less room and less time.
+// a surprise is not. Hard has the same things, with less room and less time.
 import { WALL, RAD, TAU, dice, clamp, lerp, BALL } from './shared.js'
 import { Hole, Patch, period, track, reach } from './field.js'
 import { MORE, WAYS, SPICE, outline, hills } from './wild.js'
@@ -12,9 +12,7 @@ import { MORE, WAYS, SPICE, outline, hills } from './wild.js'
 export const LEVELS = [
   { name: 'Easy', about: 'Few strokes, and a miss costs little' },
   { name: 'Medium', about: 'Asks for a plan, and now and then for a good stroke' },
-  { name: 'Hard', about: 'Narrow ways, open edges, and misses that cost strokes' },
-  { name: 'Expert', about: 'Guarded cups, tilted lanes and hardly a wall to lean on' },
-  { name: 'Impossible', about: 'Can be done, as the computer has shown. Good luck' }
+  { name: 'Hard', about: 'Guarded cups, open edges, and misses that cost strokes' }
 ]
 // How rough a hole is made: w: how wide the lanes, gate: how wide a way
 // through, things: how many in the way, pace: how fast they move, open: how

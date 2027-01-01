@@ -69,7 +69,7 @@ export function codeOf(c) {
   return LETTERS[spots.indexOf(c.place)] + (c.level + 1) + LENGTHS.indexOf(c.count) + c.long + list.reduce((v, [n, i]) => c.long === MIXED ? v * 256n + BigInt(i * 4 + n) : v * 64n + BigInt(i), 1n).toString(36).toUpperCase()
 }
 export function courseOf(code) {
-  const m = /^([GCWVHFOT])([1-5])([0-2])([0-4])([0-9A-Z]{4,30})$/.exec(String(code || '').replace(/\s/g, '').toUpperCase())
+  const m = /^([GCWVHFOT])([1-3])([0-2])([0-4])([0-9A-Z]{4,30})$/.exec(String(code || '').replace(/\s/g, '').toUpperCase())
   if (!m) return null
   const c = { place: spots[LETTERS.indexOf(m[1])], level: m[2] - 1, count: LENGTHS[m[3]], long: +m[4] }, mixed = c.long === MIXED, one = mixed ? 256n : 64n, list = []
   let v = [...m[5]].reduce((a, d) => a * 36n + BigInt(parseInt(d, 36)), 0n)
@@ -87,4 +87,4 @@ export function one(place, level, long, kind, not, deck = NEW) {
   }
   return null
 }
-export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level })
+export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level, tier: h.tier })

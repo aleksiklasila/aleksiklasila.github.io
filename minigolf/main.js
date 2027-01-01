@@ -29,6 +29,8 @@ const FIRST = { ...PREFS, place: 'garden', level: 0, count: 9, long: 1, people: 
 let set = { ...FIRST }
 try { set = { ...FIRST, ...JSON.parse(localStorage.minigolf || '{}') } } catch { }
 if (![...SPOTS, TOUR].includes(set.place)) set.place = 'garden'
+// There were five levels once: Hard is what the last two were, and the two before are Medium.
+if (!set.three) { set.level = [0, 1, 1, 2, 2][set.level] ?? 0; set.three = true }
 if (!LEVELS[set.level]) set.level = 0
 if (set.whole) set.turns = 'whole'
 delete set.whole
@@ -40,7 +42,7 @@ if (!LENGTHS.includes(set.count)) set.count = 9
 if (![...LONGS.keys(), MIXED].includes(set.long)) set.long = 1
 set.people = clamp(set.people | 0, 0, 6); set.bots = clamp(set.bots | 0, 0, 3)
 // The first version of records with levels: older ones were for other holes.
-for (const k of Object.keys(set.best)) if (!k.startsWith('v4 ')) delete set.best[k]
+for (const k of Object.keys(set.best)) if (!k.startsWith('v5 ')) delete set.best[k]
 let records = new Records()
 try { records = new Records(JSON.parse(localStorage.minigolfHoles2 || 'null')) } catch { }
 const keepRecords = () => { try { localStorage.minigolfHoles2 = JSON.stringify(records) } catch { } }
@@ -342,7 +344,7 @@ function skip() {
 }
 function totals() {
   if (!fair()) return
-  const key = `v4 ${course.place} ${course.level} ${course.count} ${course.long}`
+  const key = `v5 ${course.place} ${course.level} ${course.count} ${course.long}`
   round.players.forEach((p, i) => { if (!p.bot && !(set.best[key] <= round.total(i))) { round.record = set.best[key] !== undefined; set.best[key] = round.total(i) } })
   save()
 }
@@ -518,7 +520,7 @@ function home() {
   page = 'home'
   const change = o => { const place = set.place; Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; save(); home(); if (set.place !== place || 'long' in o) showcase() }
   const count = (label, k, min, max) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'step' }, ...[-1, 0, 1].map(d => d ? Object.assign(button(d < 0 ? '−' : '+', () => change({ [k]: clamp(set[k] + d, min, max) })), { ariaLabel: `${d < 0 ? 'Fewer' : 'More'}: ${label}` }) : el('b', {}, String(set[k])))))
-  const best = set.best[`v4 ${set.place} ${set.level} ${set.count} ${set.long}`]
+  const best = set.best[`v5 ${set.place} ${set.level} ${set.count} ${set.long}`]
   draw(
     pick('Place', [...SPOTS.map(k => [k, PLACES[k].name]), [TOUR, 'Tour']], set.place, place => change({ place })),
     el('div', { className: 'row' }, pick('Difficulty', LEVELS.map((l, i) => [i, l.name]), set.level, level => change({ level })), el('p', { className: 'about' }, LEVELS[set.level].about)),

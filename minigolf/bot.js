@@ -11,7 +11,7 @@ export class Flow {
     // Platforms are where one gets on, and hops tell where they go.
     hole.at()
     // Finer where the ways through are narrow.
-    const gap = hole.level > 3 ? .15 : .24, nodes = this.nodes = [], cell = this.cell = new Map()
+    const gap = (hole.tier ?? hole.level) > 3 ? .15 : .24, nodes = this.nodes = [], cell = this.cell = new Map()
     for (const p of hole.patches) {
       const put = (s, t) => {
         if (!p.inside(s, t, -.03)) return
@@ -66,7 +66,7 @@ const bell = rnd => (rnd() + rnd() + rnd() + rnd() - 2) * 1.75
 
 export class Mind {
   // off: how far it misses by, in radians and in parts of the power.
-  constructor(hole, rnd = Math.random, off = { a: .02, p: .035 }, flow = new Flow(hole)) { Object.assign(this, { hole, rnd, off, flow }); this.ghost = new Ball(hole, 0, 0, 0) }
+  constructor(hole, rnd = Math.random, off = { a: .02, p: .035 }, flow = new Flow(hole)) { Object.assign(this, { hole, rnd, off, flow }); this.ghost = new Ball(hole, 0, 0, 0); this.ghost.rough = true }
   try(from, a, p, t) {
     const b = roll(this.ghost.put(from.x, from.y, from.z), a, speedOf(p), t)
     if (b.state === 'in') return 0
@@ -105,7 +105,7 @@ export class Mind {
 // Someone who plays now and then, and someone who plays well.
 const SOME = { a: .036, p: .1 }, GOOD = { a: .015, p: .035 }
 // Plays a hole some times: how many strokes it took, and how often it was out.
-function games(hole, off, rounds, tries, limit, rnd, flow, ...check) {
+function games(hole, off, rounds, tries, limit, rnd, flow, must, ...check) {
   const { tee } = hole, mind = new Mind(hole, rnd, off, flow), all = []
   let outs = 0, first = null
   for (let i = 0; i < rounds; i++) {
@@ -119,17 +119,19 @@ function games(hole, off, rounds, tries, limit, rnd, flow, ...check) {
       if (b.state === 'out') { n++; outs++; b.put(from.x, from.y, from.z) }
     }
     all.push(b.state === 'in' ? n : limit + 2)
+    // Once is enough to know that it cannot be done.
+    if (must && b.state !== 'in') break
   }
-  return { mean: all.reduce((a, b) => a + b) / rounds, worst: Math.max(...all), least: Math.min(...all), outs: outs / rounds, mind }
+  return { mean: all.reduce((a, b) => a + b) / all.length, worst: Math.max(...all), least: Math.min(...all), outs: outs / all.length, mind }
 }
 // Says how a hole is. hard: the strokes it takes someone, with all that misses
 // cost, and once more those that someone good would not have needed.
 // quick: about ten times as fast. It says less surely how hard a hole is, but as
 // surely that it can be done.
 export function judge(hole, quick = false, rnd = dice(hole.seed * 31 + 7)) {
-  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0) + (hole.level > 3 ? 6 : 0)
+  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0) + ((hole.tier ?? hole.level) > 3 ? 6 : 0)
   if (way >= 99) return { bad: 'no way to the cup' }
-  const good = quick ? games(hole, GOOD, 2, 28, limit, rnd, flow, 4, 3) : games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow)
+  const good = quick ? games(hole, GOOD, 2, 28, limit, rnd, flow, true, 4, 3) : games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow, true)
   if (good.worst > limit) return { bad: 'not done' }
   const par = clamp(Math.round(good.mean + .2), 2, 9)
   // Whether it can be done with one stroke, and how likely by chance.
@@ -138,7 +140,7 @@ export function judge(hole, quick = false, rnd = dice(hole.seed * 31 + 7)) {
   for (let i = 0; i < N; i++) { const k = i % 3, a = k ? tee.a + bell(rnd) * (k === 1 ? .25 : .06) : rnd() * TAU; roll(ghost.put(tee.x, tee.y, tee.z), a, speedOf(.2 + rnd() * .8), rnd() * hole.period * 3); if (ghost.state === 'in') aces++ }
   if (!quick && aces === 0 && good.least >= par && par < 5) return { bad: 'no way under par' }
   if (aces / N > .3) return { bad: 'too easy' }
-  const some = quick ? games(hole, SOME, 4, 12, limit, rnd, flow, 3, 2) : games(hole, SOME, hole.long > 1 ? 6 : 8, 45, limit, rnd, flow)
+  const some = quick ? games(hole, SOME, 4, 12, limit, rnd, flow, false, 3, 2) : games(hole, SOME, hole.long > 1 ? 6 : 8, 45, limit, rnd, flow, false)
   return { way, par, good: good.mean, some: some.mean, outs: some.outs, aces: aces / N, hard: some.mean * 2 - good.mean, bad: '' }
 }
 

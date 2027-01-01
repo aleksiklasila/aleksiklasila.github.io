@@ -13,9 +13,10 @@ export class Patch {
   // [s, t], the inside to the left, with s from 0 to L and t up to w / 2. x, z: where it starts (for a disc: the
   // middle), a: its heading, L: how long, w: how wide, R: radius, q: 1 when an
   // arc turns to the left, -1 to the right.
+  // Told one by one, and not in one go: the engine is much quicker to look them up then.
+  kind = ''; x = 0; z = 0; a = 0; L = 0; w = 0; R = 0; q = 1; keys = null; bank = 0; bumps = []; voids = []; walls = []; zones = []; opens = null; thin = false; bare = false; under = false; timed = null; stack = false; high = undefined; level = false; mx = 0; mz = 0; pts = null; move = null; link = false; ox = 0; oy = 0; oz = 0; tip = 0; nod = 0; vx = 0; vy = 0; vz = 0; vt = 0; vn = 0; x1 = 0; x2 = 0; z1 = 0; z2 = 0; c = 1; n = 0
   constructor(o) {
-    // All of them have the same fields, as that is quicker to look up.
-    Object.assign(this, { kind: '', x: 0, z: 0, a: 0, L: 0, w: 0, R: 0, q: 1, keys: null, bank: 0, bumps: [], voids: [], walls: [], zones: [], opens: null, thin: false, bare: false, under: false, timed: null, stack: false, high: undefined, level: false, mx: 0, mz: 0, pts: null, move: null, link: false, ox: 0, oy: 0, oz: 0, tip: 0, nod: 0, vx: 0, vy: 0, vz: 0, vt: 0, vn: 0, x1: 0, x2: 0, z1: 0, z2: 0, c: 1, n: 0 }, o)
+    Object.assign(this, o)
     this.c = Math.cos(this.a); this.n = Math.sin(this.a)
     this.keys ||= [[0, 0], [this.L, 0]]
     if (this.kind === 'arc') { this.mx = this.x - this.n * this.q * this.R; this.mz = this.z + this.c * this.q * this.R }
@@ -203,6 +204,8 @@ export class Hole {
           if (g > w.b - w.a) g = g - (w.b - w.a) < TAU - g ? w.b - w.a : 0
           ws = w.cs + Math.cos(w.a + g) * w.at; wt = w.ct + Math.sin(w.a + g) * w.at
         }
+        // Too far already as seen from the piece. An arc is bent, so there it has to be worked out.
+        if (p.kind !== 'arc' && (s - ws) * (s - ws) + (t - wt) * (t - wt) > r * r * 1.0001) continue
         const q = p.world(ws, wt), dx = x - q[0], dz = z - q[1]
         if (dx * dx + dz * dz > r * r) continue
         const h = p.h(ws, wt)

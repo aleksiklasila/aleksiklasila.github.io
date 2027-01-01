@@ -32,7 +32,8 @@ export class Ball {
 
   // One step. t: the time that moving things go by. says(what, how much).
   step(t, says) {
-    const { hole, f } = this, dt = STEP
+    // rough: for strokes that are only tried out, a slow ball takes two steps in one.
+    const { hole, f } = this, dt = this.dt = this.rough && !this.pipe && !hole.tracks.length && this.vx * this.vx + this.vy * this.vy + this.vz * this.vz < 9 ? STEP * 2 : STEP
     this.time += dt
     if (this.pipe) return this.travel(says)
     hole.time = this.still ? NaN : t
@@ -255,6 +256,6 @@ export function loose(a, all) { a.pass = new Set(all.filter(b => b !== a && len(
 // A whole stroke at once, from a time on.
 export function roll(ball, a, v, t, says) {
   ball.strike(a, v)
-  while (ball.state === 'rolls') { ball.step(t, says); t += STEP }
+  while (ball.state === 'rolls') { ball.step(t, says); t += ball.dt }
   return ball
 }
