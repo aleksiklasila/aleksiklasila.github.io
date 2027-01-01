@@ -29,11 +29,11 @@ const only = (...l) => Object.fromEntries(l.join(' ').split(' ').map(k => [k, 1]
 export const PLACES = {
   garden: {
     name: 'Garden', turns: { roundabout: 1.4, mound: 1.4, bend: 1, corner: .3, sweeper: .4, hairpin: .4, funnel: 0 }, about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
-    kinds: only('biarritz butterfly meadow orchard crown leaf pond lane pen swirl dogleg swerves furrows bank gates kidneys redan ridge creek snail needle', 'mill parade split hurdle seesaw uturn stones overpass')
+    kinds: only('biarritz butterfly meadow orchard crown leaf pond lane pen swirl dogleg swerves furrows bank gates kidneys redan ridge creek snail needle', 'mill moles parade split hurdle seesaw uturn stones overpass')
   },
   canyon: {
     name: 'Canyon', turns: { fall: 1.5, wash: 1.5, hairpin: 1.6, fold: 1.4, bend: .5, corner: .2, esses: .4, funnel: 0, plaza: .8 }, about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
-    kinds: only('rim barchan riverbed quarry boot pass coaster saddle dunes valley plinko crevice wave snake terrace ridge middle slant swerves pillar alps summit plateau', 'cart loop cascade switchback rail leap ropes')
+    kinds: only('rim barchan riverbed quarry boot pass coaster saddle dunes valley plinko crevice wave snake terrace ridge middle slant swerves pillar alps summit plateau', 'cart loop railway cascade switchback rail leap ropes')
   },
   winter: {
     name: 'Winter', turns: { drift: 1.6, chute: 1.1, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: 0, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
@@ -45,7 +45,7 @@ export const PLACES = {
   },
   harbor: {
     name: 'Harbor', turns: { dock: 1.5, mast: 1.5, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .45, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
-    kinds: only('funnel swell lane camber pond fish berth helm bottle bank anchor offwall step alley breakwater gates zigzag slant log spine islands crossing tightrope', 'beacon pipes cannon deck raft bridge barrels pier')
+    kinds: only('funnel swell lane camber pond fish berth helm bottle bank anchor offwall step alley breakwater gates zigzag slant log spine islands crossing tightrope', 'beacon pipes whale cannon deck raft bridge barrels pier')
   },
   fort: {
     name: 'Castle', turns: { yard: 1.5, bastion: 1.5, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: 0, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
@@ -80,7 +80,7 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway'.split(' '))
 const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten', 'anchor', 'flame', 'butterfly', 'satellite'])
 
 class Builder {

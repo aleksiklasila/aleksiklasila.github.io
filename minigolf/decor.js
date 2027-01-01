@@ -93,6 +93,24 @@ export function adorn(hole, look, mat, group) {
       // On a post, that is what one can hit.
       const c = mat({ color: d.dark ? '#33303a' : '#f3ecdc' }); g.add(solid(cyl(.105, .112, .06, 16), c, 0, .03, 0), solid(cyl(.06, .1, .3, 14), c, 0, .19, 0))
       if (d.how === 0) g.add(solid(new SphereGeometry(.07, 14, 10), c, 0, .4, 0)); else if (d.how === 1) { g.add(solid(cyl(.095, .08, .1, 14), c, 0, .38, 0)); for (let i = 0; i < 4; i++) g.add(solid(new BoxGeometry(.045, .045, .045), c, Math.cos(i * TAU / 4) * .07, .45, Math.sin(i * TAU / 4) * .07)) } else g.add(solid(cone(.075, .17, 12), c, 0, .42, 0), solid(new SphereGeometry(.024, 8, 6), c, 0, .52, 0))
+    } else if (d.kind === 'whale') {
+      // The nose is at s. What one can hit is under it, so it only has to look like it.
+      const skin = mat({ color: '#2f6f9f' }), pale = mat({ color: '#dcebf2' }), ball = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 26, 18), k, x, y, z); o.scale.set(a, h, w); g.add(o); return o }
+      const back = new Mesh(new SphereGeometry(.62, 30, 14, 0, TAU, 0, Math.PI / 2), skin); back.scale.set(1.2, .62, .96); back.position.set(.66, .2, 0); back.castShadow = true; g.add(back)
+      for (const e of [-1, 1]) {
+        // The sides of the mouth, the eyes, the fins and the tail.
+        g.add(solid(new BoxGeometry(.5, .2, .56 - d.o / 2), pale, .3, .1, e * (d.o / 2 + (.56 - d.o / 2) / 2)))
+        ball(.055, .2, .34, e * .47, pale); ball(.03, .17, .35, e * .51, mat({ color: '#10202b' }))
+        const t = ball(.24, 1.72, .3, e * .2, skin, .6, .18, 1.1); t.rotation.y = e * .6
+      }
+      const tail = solid(cone(.3, .95, 16), skin, 1.38, .16, 0); tail.rotation.z = -Math.PI / 2 + .12; g.add(tail)
+      const jet = mat({ color: '#d9f3ff' }); g.add(solid(cyl(.05, .035, .22, 10), jet, .8, .66, 0)); for (let i = 0; i < 6; i++) ball(.045, .8 + Math.cos(i) * .09, .78 + (i % 2) * .03, Math.sin(i) * .09, jet)
+    } else if (d.kind === 'rails') {
+      for (const e of [-.05, .05]) { const t = new Mesh(new TorusGeometry(d.r + e, .006, 5, 60), mat({ color: '#8b8f96' })); t.rotation.x = Math.PI / 2; t.position.y = .004; g.add(t) }
+      const n = Math.round(d.r * 50); for (let i = 0; i < n; i++) { const a = i / n * TAU, o = new Mesh(new BoxGeometry(.16, .004, .03), mat({ color: '#5a3d28' })); o.position.set(Math.cos(a) * d.r, .002, Math.sin(a) * d.r); o.rotation.y = -a; g.add(o) }
+    } else if (d.kind === 'molehill') {
+      const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
+      if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))
     } else if (d.kind === 'dome') {
       // Blocks of ice with a round roof. The walls are there already.
       const ice = mat({ color: '#e9f5fb', flat: true }), roof = new Mesh(new SphereGeometry(d.r + .03, 18, 6, 0, TAU, 0, Math.PI / 2), ice); roof.scale.y = .8; roof.position.y = .2; roof.castShadow = roof.receiveShadow = true; g.add(roof)

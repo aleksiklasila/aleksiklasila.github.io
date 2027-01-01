@@ -1021,6 +1021,34 @@ export const MORE = {
     const p = b.shape([...half, ...half.slice().reverse().map(([s, t]) => [s, -t])]), o = p.mid; b.cup(p, o + n * l - .22, 0)
     b.post(p, o + l * .55, b.t(q * .1), .11 + d * .01); b.post(p, o + l * 1.5, b.t(-q * b.r(.12, .2)), .1 + d * .01); if (d > 1) b.post(p, o + l * .3, b.t(-q * .6), .09)
   } },
+  whale: { name: 'The whale', make(b) {
+    // It opens and shuts its mouth. Who gets in is blown out at the top, over to the cup. Who does not has to go around it, past the fins.
+    const { d } = b, W = Math.max(2.35, b.w + .9), o = [.5, .44, .38, .34][d], m = b.r(1.25, 1.5), L = m + 1.75, q = b.side(80), B = .56; b.tee(b.line(b.r(1.1, 1.4))); const p = b.line(L, { w: W })
+    for (const e of [-1, 1]) { const l = [[m, o / 2], [m + .06, .4], [m + .5, B], [m + .95, .36], [m + 1.35, .02]]; for (let i = 0; i < 4; i++) b.bar(p, l[i][0], e * l[i][1], l[i + 1][0], e * l[i + 1][1], .2); b.bar(p, m, e * o / 2, m + .5, e * o / 2, .2)
+      // The fins: in the ways beside it, one further back than the other.
+      const s = m + (e > 0 ? .5 : .95), far = W / 2 - (e > 0 ? B : .36), way = [.46, .4, .34, .3][d]; b.bar(p, s, e * W / 2, s - .12, e * (W / 2 - far + way), .14) }
+    b.bar(p, m + .52, -o / 2, m + .52, o / 2, .2); b.mover(p, m + .03, 0, { kind: 'lift', y: .07, r: .035, len: o / 2 - .04, far: 0, w: 1.05, jaw: true }, 1 + d * .12)
+    b.arc(b.r(1, 1.2), q * b.r(60, 95)); b.green({ R: b.r(1.15, 1.35) })
+    const { cup } = b.hole, [x, z] = p.world(m + .8, 0), top = p.h(m, 0) + .62, a = Math.atan2(cup.z - z, cup.x - x), D = Math.hypot(cup.z - z, cup.x - x) - .5, v = 2, T = D / v
+    b.gate(p, m + .3, 0, 'cannon', [x, top, z], a, { time: .7, v, up: (cup.y + BALL - top + b.g / 2 * T * T) / T, land: [x + Math.cos(a) * D, cup.y, z + Math.sin(a) * D], color: '#9fe3ff' })
+    b.hole.deco.push({ kind: 'whale', p: b.hole.patches.indexOf(p), s: m, t: 0, o })
+  } },
+  moles: { name: 'The moles', make(b) {
+    // Three holes, and moles that look out of them in turn. Where none is the ball drops in, and comes out again by the cup. Past them it is a longer way, through the gap in the hedge.
+    const { d } = b, W = Math.max(2.05, b.w + .7), m = b.r(1.3, 1.6), q = b.side(90), g = [.56, .48, .4, .34][d], f = b.r(0, TAU), v = .95 + d * .15; b.tee(b.line(b.r(1.1, 1.4))); const p = b.line(m + 1.15, { w: W }), at = [-1, 0, 1].map(k => [m + (k ? .1 : -.08), k * W * .31])
+    b.bar(p, m + .55, q * b.m * W / 2, m + .55, -q * b.m * (W / 2 - g), .2); b.arc(b.r(1, 1.25), q * b.r(75, 110)); const l = b.line(b.r(.5, .8)); if (d > 1) b.post(l, l.L / 2, 0, .1); b.green({ R: b.r(1.15, 1.35), t: b.r(-.2, .2) })
+    const { cup } = b.hole, a = l.a + b.r(-.3, .3), y = cup.y, x = cup.x - Math.cos(a) * .62, z = cup.z - Math.sin(a) * .62
+    at.forEach(([s, t], i) => { b.mover(p, s, t, { kind: 'pop', y: 0, r: .1, len: .02, far: 0, w: 1, f: f + i * TAU / 3, mole: true }, v); b.gate(p, s, t, 'hole', [x, y + BALL, z], a, { r: .15, time: .7, v: [.55, .7, .8, .9][d] }); b.hole.deco.push({ kind: 'molehill', p: b.hole.patches.indexOf(p), s, t, r: .15 }) })
+    b.hole.deco.push({ kind: 'molehill', x, z, y, a, r: .15, out: true })
+  } },
+  railway: { name: 'The little railway', make(b) {
+    // A train goes around the cup, and its cars leave one gap. The rails are no wall: only the train is.
+    const { d } = b, R = [.62, .66, .7, .74][d], n = 4 + d, q = b.side(80), v = (.62 + d * .1) * b.pick([-1, 1]), f = b.r(0, TAU), step = .3 / R; b.tee(b.line(b.r(1.2, 1.5))); b.arc(b.r(1, 1.3), q * b.r(50, 90)); b.line(b.r(.3, .6))
+    const p = b.shape(round(a => 1.5 + .1 * Math.cos(a * 3 + f), 44)), s = p.mid; b.cup(p, s, 0); b.hole.deco.push({ kind: 'rails', p: b.hole.patches.indexOf(p), s, t: 0, r: R })
+    for (let i = 0; i < n; i++) b.mover(p, s, 0, { kind: 'walk', y: .1, r: .115, len: 0, far: R, flat: 1, w: 1, f: f - Math.sign(v) * i * step, train: i }, v)
+    // A water tower, and a shed: to go past or to bounce off.
+    b.post(p, s + b.pick([-1, 1]) * b.r(.1, .4), b.pick([-1, 1]) * b.r(1.08, 1.15), .12); if (d) b.post(p, s - 1.05, b.r(-.3, .3), .09 + d * .01)
+  } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
     const { d } = b, W = Math.max(1, b.w), R = [1.15, 1.05, .98, .92][d], h = .5; b.shift(h); b.tee(b.line(b.r(1.2, 1.5)))
