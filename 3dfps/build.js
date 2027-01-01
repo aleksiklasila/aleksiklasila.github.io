@@ -224,7 +224,15 @@ export class Build {
   beam(ax, ay, az, bx, by, bz, w, c = GRAY, h = w, m = 'paint') { const [x1, z1] = this.at(ax, az), [x2, z2] = this.at(bx, bz); this.looks.push({ beam: true, a: [x1, ay, z1], b: [x2, by, z2], w, h, m, c }) }
 
   // A railing. Bullets go through, one can jump over it.
-  rail(x1, z1, x2, z2, y, c = this.bar) {
+  rail(x1, z1, x2, z2, y, c = this.bar) { this.edge(x1, z1, x2, z2, y, (...a) => this.bars(...a, c)) }
+  // Remembers what stands along an edge, so that a gap can still be cut into it:
+  // see extras.js.
+  edge(x1, z1, x2, z2, y, make) {
+    const n = this.solids.length, k = this.looks.length, [a, b, c, d] = this.area(x1, z1, x2, z2)
+    make(x1, z1, x2, z2, y)
+    this.rails.push({ x1: a, z1: b, x2: c, z2: d, y, make, solids: this.solids.slice(n), looks: this.looks.slice(k) })
+  }
+  bars(x1, z1, x2, z2, y, c) {
     const len = Math.hypot(x2 - x1, z2 - z1), n = Math.max(1, Math.round(len / 2))
     this.box(Math.min(x1, x2) - .04, y, Math.min(z1, z2) - .04, Math.max(x1, x2) + .04, y + 1.05, Math.max(z1, z2) + .04, null, '', { thin: true, rail: true })
     for (const h of [.55, 1.05]) this.beam(x1, y + h, z1, x2, y + h, z2, .06, c)
@@ -242,11 +250,11 @@ export class Build {
   }
   // A low wall that stops bullets.
   parapet(high, c) {
-    return (x1, z1, x2, z2, y) => {
-      const t = .14
-      this.box(Math.min(x1, x2) - (x1 === x2 ? t : 0), y, Math.min(z1, z2) - (z1 === z2 ? t : 0), Math.max(x1, x2) + (x1 === x2 ? t : 0), y + high, Math.max(z1, z2) + (z1 === z2 ? t : 0), this.wash, c)
-      this.look(Math.min(x1, x2) - t - .03, y + high, Math.min(z1, z2) - t - .03, Math.max(x1, x2) + t + .03, y + high + .06, Math.max(z1, z2) + t + .03, ...(this.wash === 'panel' ? ['steel', DARK] : [this.wash, c]))
-    }
+    const { wash } = this, t = .14
+    return (...a) => this.edge(...a, (x1, z1, x2, z2, y) => {
+      this.box(Math.min(x1, x2) - (x1 === x2 ? t : 0), y, Math.min(z1, z2) - (z1 === z2 ? t : 0), Math.max(x1, x2) + (x1 === x2 ? t : 0), y + high, Math.max(z1, z2) + (z1 === z2 ? t : 0), wash, c)
+      this.look(Math.min(x1, x2) - t - .03, y + high, Math.min(z1, z2) - t - .03, Math.max(x1, x2) + t + .03, y + high + .06, Math.max(z1, z2) + t + .03, ...(wash === 'panel' ? ['steel', DARK] : [wash, c]))
+    })
   }
 
   // (x, z) is where one hangs, dir the way one looks while climbing.

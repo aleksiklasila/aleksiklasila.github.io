@@ -1,7 +1,8 @@
 import { MOST, ranking } from './sim.js'
 import { open as openMatch } from './modes.js'
 import { briefed, doing, ticks } from './brief.js'
-import { SITES, sitesFor, prepare, settle, another, planOf, codeOf, mapOf } from './maps.js'
+import { SITES, sitesFor, prepare, settle, planOf, codeOf, mapOf } from './maps.js'
+import { Shelf } from './shelf.js'
 import { TIMES, timesOf } from './mood.js'
 import { Brain, NAMES, botKit } from './bot.js'
 import { Buddy } from './buddy.js'
@@ -28,7 +29,7 @@ const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag)
 // ---- settings
 
 const FIRST = {
-  mode: 'tdm', site: 'any', time: 'any', goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, healing: HEALS_AS, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
+  mode: 'tdm', site: 'any', time: 'any', no: [], goal: { ...Object.fromEntries(Object.entries(MODES).map(([k, m]) => [k, m.goal])), horde: 20 }, arms: 'all', best: {}, mates: 1, count: 10, level: 1, healing: HEALS_AS, team: 0, kit: ['mako', 'stub'], name: '', look: Math.random() * 8 | 0,
   sens: 1, adsSens: 1, mouse: 1, curve: true, assist: 2, shooting: 'button', aim: 'tap', sights: false, release: true, sprint: true, stick: 'floating', reach: 1, hand: 'right', fire2: true, opacity: .7, layout: {},
   gyro: 'off', gyroSens: 1, tiltInvert: false, invert: false, shakes: false, speed: false, names: false, sound: true, loud: .8, fov: 80, sharp: 'auto', plays: '', full: true,
   buttons: 'usual', own: {}, keys: {}, dead: .12, curveOf: 'usual', swapSticks: false, padSprint: false, padTap: false, mouseTap: false, lowTap: false,
@@ -43,6 +44,7 @@ if (!HEALING[set.healing]) set.healing = HEALS_AS
 if (!Object.hasOwn(TIMES, set.time)) set.time = 'any'
 if (!sitesFor(set.mode).includes(set.site)) set.site = 'any'
 set.goal = { ...FIRST.goal, ...set.goal }
+if (!Array.isArray(set.no)) set.no = []
 set.split = clamp(Math.round(set.split), 1, 4)
 set.others = FIRST.others.map((o, i) => ({ ...o, adsSens: set.adsSens, assist: set.assist, ...set.others[i] })).map(o => ({ ...o, kit: kitOf(o.kit) }))
 const save = () => { try { localStorage.rigops = JSON.stringify(set) } catch { } }
@@ -231,16 +233,29 @@ function fill(g) {
   }
 }
 
-// The place and layout of the coming match. A new one each time.
-let lastSite = '', lastKind = {}
+// The place and layout of the coming match. A new one each time, that nobody has
+// played before: see shelf.js.
+const shelf = new Shelf({ version: window.rigVersion || 'workshop', store: (() => { try { return localStorage } catch { return null } })() })
+let place = '', making = null
 function choose(site = set.site) {
   const all = sitesFor(set.mode)
   if (!all.includes(site)) site = 'any'
-  const free = all.filter(k => k !== lastSite)
-  if (site === 'any') site = free[Math.random() * free.length | 0]
-  lastSite = site
-  next = { site, seed: another(site, lastKind[site]) }
-  lastKind[site] = planOf(site, next.seed)
+  const free = all.filter(k => k !== place)
+  // Rather one that is ready than one to wait for.
+  if (site === 'any') { const l = free.filter(k => shelf.has(k, set.no).length), from = l.length ? l : free; site = from[Math.random() * from.length | 0] }
+  place = site
+  next = null
+  const mine = making = shelf.take(site, set.no).then(o => { if (making === mine) { next = o; making = null } }, e => { console.error(e); if (making === mine) { making = null; note('That did not work. Reload the page.') } })
+  return mine
+}
+// Somebody knows which one it shall be.
+function takes(o) { making = null; next = o; place = o.site }
+// Until there is one. It may change its mind on the way.
+async function chosen() { if (!next && !making) choose(); while (making) await making; return next }
+// More of them, while nobody plays.
+function stock() {
+  const all = sitesFor(set.mode), rest = all.filter(k => k !== place).sort(() => Math.random() - .5)
+  shelf.stock(game && !ended || guest() ? [] : set.site === 'any' ? [...rest, place].filter(k => all.includes(k)) : [place], set.no)
 }
 // Builds it, for the match or to be seen behind the menu.
 const soon = () => new Promise(r => setTimeout(r, 30))
@@ -257,9 +272,12 @@ async function build(o) {
 }
 async function show() {
   if (game && !ended) return
-  if (!next) choose()
-  lobby()
-  if (!game) { const n = next; busy = true; buttons(); try { await build(n) } finally { if (next === n || game) busy = false; buttons() } }
+  if (!game) { busy = true; buttons() }
+  const n = await chosen()
+  // Another one was asked for meanwhile: that one is shown, by who asked.
+  if (n !== next) return
+  try { if (n) { lobby(); if (!game) await build(n) } } finally { if (next === n || game) busy = false; buttons() }
+  stock()
 }
 
 // Before a match on a TV: is the controller one, or still a mouse?
@@ -274,12 +292,12 @@ async function start() {
   if (guest()) return
   if (asks(start)) return
   seize(!input.touch && !xbox)
-  if (!next) choose()
   busy = true
   buttons()
   let map
-  try { map = await build(next); settle(map) } finally { busy = false; buttons() }
+  try { const n = await chosen(); if (!n) return; map = await build(n); settle(map) } finally { busy = false; buttons() }
   next = null
+  shelf.stock([])
   const horde = MODES[set.mode].horde, o = { map, mode: set.mode, goal: set.goal[set.mode], level: set.level, healing: set.healing, arms: MODES[set.mode].horde || MODES[set.mode].bare ? 'all' : set.arms }
   // Fewer at once where there is more to draw, or less to draw it with.
   const g = openMatch(horde ? { ...o, crowd: view.weak || set.split > 2 ? 18 : phone || set.split > 1 ? 24 : 32 } : { ...o, limit: 600 })
@@ -362,7 +380,7 @@ function finish() {
   for (const s of here()) { s.input.active = false; s.input.rest() }
   const o = game.over, none = sided(game.rules) ? !o.team : !o.p
   play('over')
-  if (!guest()) choose()
+  if (!guest()) choose().then(stock)
   if (game.rules.horde) {
     const n = game.score[1]
     if (n > (set.best[game.map.site] || 0)) { set.best = { ...set.best, [game.map.site]: n }; save() }
@@ -721,12 +739,43 @@ function arms(slot, keys) {
 
 // The coming layout: its code, another one, or one that a friend told.
 function layout(draw) {
-  if (!next) choose()
-  const s = SITES[next.site], i = el('input', { id: 'layout', value: codeOf(next), maxLength: 6, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, enterKeyHint: 'done' }), b = el('button', { textContent: 'New layout' })
+  const s = SITES[place], i = el('input', { id: 'layout', value: next ? codeOf(next) : '', placeholder: '·······', maxLength: 9, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, enterKeyHint: 'done' }), b = el('button', { textContent: next ? 'New layout' : 'Making one', disabled: !next })
   const go = () => { play('tap'); show().then(draw); draw() }
-  b.addEventListener('click', () => { choose(); go() })
-  i.addEventListener('change', () => { const o = mapOf(i.value); if (o) { next = o; lastSite = o.site; go() } else i.value = codeOf(next) })
-  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), el('small', { textContent: `${s.plans[planOf(next.site, next.seed)].name}. ${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match has its own layout, the code brings one back.${set.best[next.site] ? ` Your best: ${set.best[next.site]} rounds.` : ''}` }))
+  const text = el('small', { textContent: `${next ? `${s.plans[planOf(next.site, next.seed)].name}. ` : ''}${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match gets a layout that was never there before, the code brings one back.${set.best[place] ? ` Your best: ${set.best[place]} rounds.` : ''}` })
+  b.addEventListener('click', () => { choose(place); go() })
+  i.addEventListener('change', async () => {
+    const o = mapOf(i.value), was = next, back = t => { i.value = next ? codeOf(next) : ''; if (t) text.textContent = t }
+    if (!o) return back('There is no layout with this code.')
+    if (!sitesFor(set.mode).includes(o.site)) return back(`${SITES[o.site].name} is a place for ${SITES[o.site].horde ? 'a survival' : 'the other modes'}.`)
+    if (was && o.site === was.site && o.seed === was.seed) return
+    i.disabled = true; text.textContent = 'Looking at it…'
+    const good = await shelf.works(o).catch(() => false)
+    i.disabled = false
+    if (next !== was || !i.isConnected) return
+    if (!good) return back('This code is from another version of the game.')
+    takes(o); go()
+  })
+  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), text)
+}
+// Which kinds of a place may come. One can leave out any of them, but not all.
+function kinds(draw) {
+  const site = set.site, all = Object.entries(SITES[site].plans).map(([k, p]) => [`${site}/${k}`, p.name])
+  return el('div', { className: 'field wide' }, el('span', { textContent: 'Kinds of layouts' }), el('div', { className: 'pick', role: 'group', 'aria-label': 'Kinds of layouts' }, ...all.map(([k, name]) => {
+    const b = el('button', { textContent: name })
+    b.setAttribute('aria-pressed', !set.no.includes(k))
+    b.addEventListener('click', () => {
+      play('tap')
+      set.no = set.no.includes(k) ? set.no.filter(v => v !== k) : [...set.no, k]
+      // The last one: then all the others are in again.
+      if (all.every(([v]) => set.no.includes(v))) set.no = set.no.filter(v => v === k || !all.some(([w]) => w === v))
+      save()
+      // What is there already may stay, unless it was just left out.
+      if (next?.site === site && !set.no.includes(`${site}/${planOf(site, next.seed)}`)) stock()
+      else { choose(site); show().then(draw) }
+      draw()
+    })
+    return b
+  })))
 }
 
 let kind = null
@@ -770,7 +819,7 @@ const MAKE = {
       modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', { textContent: m.name }); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { const was = MODES[set.mode].horde; set.mode = k; play('tap'); if (was !== m.horde) { set.site = 'any'; choose(); show().then(draw) } changed(); draw() }); return b }), el('small', { textContent: MODES[set.mode].about }))
       const m = MODES[set.mode]
       rest.replaceChildren(
-        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw), ...timesOf(next.site).length > 1 ? [choice('Time of day', 'time', timesOf(next.site).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(next.site).includes(set.time) ? set.time : 'any' })] : [],
+        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw), ...set.site !== 'any' ? [kinds(draw)] : [], ...timesOf(place).length > 1 ? [choice('Time of day', 'time', timesOf(place).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(place).includes(set.time) ? set.time : 'any' })] : [],
         ...m.goals.length ? [choice(m.horde ? 'Difficulty' : m.asks ? m.asks : m.single ? 'Rounds' : `${m.unit[0].toUpperCase()}${m.unit.slice(1)} to win`, 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
         m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
         ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
@@ -1017,17 +1066,18 @@ $('letters').append(...[...LETTERS, '⌫'].map(c => { const b = el('button', { t
 window.rigIdle = start => !game && (!room || start && !room.host)
 // ---- here it begins
 
+choose()
 open('match')
 document.documentElement.style.setProperty('--u', unit())
 arrange()
 const code = tidy(location.hash.slice(1))
 if (valid(code)) join(code)
-choose()
-view.load(Object.assign(prepare(next.site, next.seed), { time: set.time })).then(() => {
+chosen().then(n => view.load(Object.assign(prepare(n.site, n.seed), { time: set.time }))).then(() => {
   ready = true
   tune()
   buttons()
   open(page)
+  stock()
   if (pending && room) enter()
   requestAnimationFrame(t => { then = t; frame(t) })
   if (xbox) asks()

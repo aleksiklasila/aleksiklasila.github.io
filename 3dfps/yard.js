@@ -9,12 +9,13 @@
 //   depot  stacks of containers in lanes, some with a way over their roofs
 //   drill  a training ground: rooms of plywood without a roof, around a tower
 //   build  an unfinished house, or two of them with a bridge, and pits
+//   mixed  pieces of all of these next to each other, drawn anew for each half
 //
 // The last ones are in lots.js and drill.js.
 import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
-import { PIECES, halves, ends, cars, depot, site } from './lots.js'
+import { PIECES, halves, ends, cars, depot, mixed, site } from './lots.js'
 import { drill } from './drill.js'
 import { dice } from './shared.js'
 
@@ -28,7 +29,8 @@ export const YARDS = {
   cars: { name: 'Car yard', make: cars, sign: 'USED CARS AND PARTS', wall: ['corr', '#8d979a'] },
   depot: { name: 'Container depot', make: depot, sign: 'DEPOT 7', wall: ['concrete', '#b4b5ae'] },
   drill: { name: 'Training ground', make: drill, sign: 'LIVE FIRE. KEEP OUT', other: 'STAY BEHIND THE LINE', wall: ['corr', '#7f866c'] },
-  build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: ['panel', '#7f9099'] }
+  build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: ['panel', '#7f9099'] },
+  mixed: { name: 'Mixed yard', make: mixed, sign: 'WE TAKE ANYTHING', wall: ['brick', '#a98a72'] }
 }
 
 export function yard(r, q, plan) {

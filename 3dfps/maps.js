@@ -1,9 +1,9 @@
 // The places to fight at. A map is its place and a seed, and nothing else: with
-// the same two every phone builds the same one.
+// the same two every phone builds the same one. Seeds that are good to play are
+// found while somebody plays, see find.js.
 import { dice } from './shared.js'
 import { World } from './physics.js'
 import { Nav } from './nav.js'
-import { GOOD } from './good.js'
 import { rig, RIGS } from './rig.js'
 import { yard, YARDS } from './yard.js'
 import { bridge, SPANS } from './bridge.js'
@@ -18,6 +18,7 @@ import { shutter, ROOMS } from './shutter.js'
 import { hollow, HOLLOWS } from './hollow.js'
 import { lift } from './doors.js'
 import { ways, trial } from './trial.js'
+import { extras } from './extras.js'
 
 export const SITES = {
   yard: { name: 'Rustyard', size: 'Small', make: yard, plans: YARDS, about: 'Quick duels, nowhere to hide for long' },
@@ -36,13 +37,15 @@ export const SITES = {
 }
 // The places that a mode is played at.
 export const sitesFor = mode => Object.keys(SITES).filter(k => !!SITES[k].horde === (mode === 'horde'))
-// Layouts that were tried and found good, see tools/seeds.mjs.
-export const seeds = site => GOOD[site]
-// A short name for a layout: the first letter of the place and its number.
-export const codeOf = o => o.site[0].toUpperCase() + o.seed.toString(36).toUpperCase()
+// How many layouts each place has.
+export const MANY = 2 ** 26
+// A short name for a layout: the first letter of the place, then its number, and
+// with it what is left after dividing by 31, which tells when something was typed wrong.
+const mark = (site, seed) => (seed + site.charCodeAt(0)) % 31
+export const codeOf = o => o.site[0].toUpperCase() + (o.seed * 31 + mark(o.site, o.seed)).toString(36).toUpperCase()
 export function mapOf(code) {
-  const c = String(code || '').trim().toUpperCase(), site = Object.keys(SITES).find(k => k[0].toUpperCase() === c[0]), seed = /^[0-9A-Z]{1,4}$/.test(c.slice(1)) ? parseInt(c.slice(1), 36) : -1
-  return site && GOOD[site]?.includes(seed) ? { site, seed } : null
+  const c = String(code || '').replace(/\s/g, '').toUpperCase(), site = Object.keys(SITES).find(k => k[0].toUpperCase() === c[0]), n = /^[0-9A-Z]{1,6}$/.test(c.slice(1)) ? parseInt(c.slice(1), 36) : -1, seed = Math.floor(n / 31)
+  return site && n >= 0 && seed < MANY && n % 31 === mark(site, seed) ? { site, seed } : null
 }
 
 // Which kind of the place a seed gives, before anything is built: a yard may be
@@ -51,15 +54,10 @@ export function planOf(site, seed) {
   const l = Object.keys(SITES[site].plans)
   return l[dice(seed ^ 0x3c6ef372)() * l.length | 0]
 }
-// Some good layout, of another kind than the last one if there is one.
-export function another(site, last) {
-  const by = {}
-  for (const s of GOOD[site]) (by[planOf(site, s)] ??= []).push(s)
-  const all = Object.keys(by), l = all.length > 1 ? all.filter(k => k !== last) : all, seeds = by[l[Math.random() * l.length | 0]]
-  return seeds[Math.random() * seeds.length | 0]
-}
 export function build(site, seed, kind = planOf(site, seed)) {
-  const m = SITES[site].make(dice(seed * 2654435761 >>> 0), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
+  const m = SITES[site].make(dice(Math.imul(seed, 2654435761)), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
+  // A survival opens bit by bit: there a shortcut would lead past its gates.
+  if (!SITES[site].horde) more.extras = extras(b, dice(seed ^ 0x2545f491), site, more)
   return { site, seed, kind, find: SITES[site].plans[kind]?.find, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.bare && { bare: b.bare }, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 
@@ -121,7 +119,7 @@ export function bare({ nav, world, starts }) {
 }
 
 // Whether a layout is good to play. Walks over it like a bot would. Only the
-// host does this: guests get a seed that was found to be good.
+// host does this, see find.js: guests get a seed that was found to be good.
 export function judge(map) {
   if (map.regions) return trial(map)
   const nav = settle(map), { world } = map, bad = [], node = ([x, y, z]) => nav.closest(x, y, z, 1.6, true)

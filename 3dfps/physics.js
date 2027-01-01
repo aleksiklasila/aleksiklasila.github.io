@@ -40,15 +40,44 @@ export class World {
     return false
   }
 
+  // These two are asked most of all, by far: without a function for each box.
   free(x, y, z, tall = TALL, wide = WIDE) {
-    return !this.touch(x - wide, y + .001, z - wide, x + wide, y + tall, z + wide, () => true)
+    const x1 = x - wide, x2 = x + wide, z1 = z - wide, z2 = z + wide, y1 = y + .001, y2 = y + tall, { cells, w } = this
+    const a = Math.max(0, Math.floor((x1 - this.x1) / CELL)), b = Math.min(w - 1, Math.floor((x2 - this.x1) / CELL)), c = Math.max(0, Math.floor((z1 - this.z1) / CELL)), d = Math.min(this.d - 1, Math.floor((z2 - this.z1) / CELL))
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const l = cells[j * w + i]
+      for (let k = 0; k < l.length; k++) { const o = l[k]; if (o.y2 > y1 && o.y1 < y2 && o.x1 < x2 && o.x2 > x1 && o.z1 < z2 && o.z2 > z1 && !o.off) return false }
+    }
+    return true
   }
 
   // The highest top under someone here, not above y + up.
   under(x, y, z, up = .05, wide = WIDE) {
+    const x1 = x - wide, x2 = x + wide, z1 = z - wide, z2 = z + wide, most = y + up, { cells, w } = this
+    const a = Math.max(0, Math.floor((x1 - this.x1) / CELL)), b = Math.min(w - 1, Math.floor((x2 - this.x1) / CELL)), c = Math.max(0, Math.floor((z1 - this.z1) / CELL)), d = Math.min(this.d - 1, Math.floor((z2 - this.z1) / CELL))
     let best = -Infinity
-    this.touch(x - wide, -100, z - wide, x + wide, y + up + .001, z + wide, b => { if (b.y2 <= y + up && b.y2 > best) best = b.y2; return false })
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const l = cells[j * w + i]
+      for (let k = 0; k < l.length; k++) { const o = l[k]; if (o.y2 > best && o.y2 <= most && o.y2 > -100 && o.x1 < x2 && o.x2 > x1 && o.z1 < z2 && o.z2 > z1 && !o.off) best = o.y2 }
+    }
     return best
+  }
+
+  // Whether all of this is one floor at a height, and nothing on it.
+  plain(x1, z1, x2, z2, y, tall = TALL) {
+    const top = y + .002, roof = y + tall, { cells, w } = this
+    const a = Math.max(0, Math.floor((x1 - this.x1) / CELL)), b = Math.min(w - 1, Math.floor((x2 - this.x1) / CELL)), c = Math.max(0, Math.floor((z1 - this.z1) / CELL)), d = Math.min(this.d - 1, Math.floor((z2 - this.z1) / CELL))
+    let floor = false
+    for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) {
+      const l = cells[j * w + i]
+      for (let k = 0; k < l.length; k++) {
+        const o = l[k]
+        if (o.off || o.y1 >= roof || o.y2 < y - .002 || o.x1 >= x2 || o.x2 <= x1 || o.z1 >= z2 || o.z2 <= z1) continue
+        if (o.y2 > top) return false
+        if (o.x1 <= x1 && o.x2 >= x2 && o.z1 <= z1 && o.z2 >= z2) floor = true
+      }
+    }
+    return floor
   }
 
   // How far a ray gets. Rails and glass let bullets through.

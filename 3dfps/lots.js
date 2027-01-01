@@ -249,6 +249,23 @@ const cross = {
   }
 }
 
+// ================ everything there is
+// A yard of whatever came in: each half draws a few kinds of pieces out of all of
+// them, so that there is no end to what may stand next to what.
+const GROUNDS = [['dirt', '#ffffff'], ['dirt', '#d8cdb8'], ['concrete', '#c3c2ba'], ['concrete', '#a9aba4']]
+const SMALL = [['tyres', 3], ['block', 3], ['pallets', 3], ['barrels', 3], ['crates', 2], ['reel', 2], ['barrier', 2], ['skip', 1], ['cubes', 1], ['bags', 2], ['fork', 1], ['car', 1]]
+const some = (r, l, n) => { const rest = l.slice(), out = []; while (out.length < n && rest.length) out.push([rest.splice(r() * rest.length | 0, 1)[0], 1 + (r() * 4 | 0)]); return out }
+export function mixed(b) {
+  const F = open(b, [27, 33], [15, 18.5]), { r } = b, middle = pick(r, [bus, gantry, heap, loader, cross, null]), m = (middle?.m ?? 1) + 1.6
+  ground(b, F, ...pick(r, GROUNDS))
+  middle?.build(b)
+  b.take(-m + .4, -5.6, m - .4, 5.6, 0, 3, 'way')
+  F.half(() => plan(b, F, m, [...some(b.r, Object.keys(PIECES), 7), ...some(b.r, ['rack', 'span', 'steps', 'scaffold', 'gallery', 'stage', 'pair'], 2)]))
+  ends(b, F.half, F)
+  rest(b, F, 1.5, some(r, SMALL.map(([k]) => k), 6), [['pallets', 3], ['crates', 2], ['skip', 1], ['tyres', 2]], 32)
+  return done(F, middle)
+}
+
 // ================ a house that is not finished
 const UP = 3
 // Columns, a floor on them and maybe a half of the next one. stairs: the side

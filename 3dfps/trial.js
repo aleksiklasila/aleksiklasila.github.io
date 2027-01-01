@@ -1,5 +1,5 @@
 // Whether a map with stages can be played: walks through it round by round, as
-// the living and as the dead do. For tools/seeds.mjs and the tests.
+// the living and as the dead do. See judge() in maps.js.
 import { World } from './physics.js'
 import { Nav } from './nav.js'
 import { shut, has, GRACE } from './stage.js'
