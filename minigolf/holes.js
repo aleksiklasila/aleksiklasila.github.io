@@ -202,20 +202,35 @@ class Builder {
   }
   // Puts n things somewhere on a piece, away from its doors, its edges, the cup
   // and each other. f(s, t). Gives how many there was room for.
-  strew(p, n, gap, f, edge = .3) {
+  // A test of whether a spot is free. If it is, it is taken from then on.
+  room(p, gap, edge) {
     const { cup, tee } = this.hole, l = [...(p.doors || []).map(d => [d.s, d.t, d.w / 2 + .25]), ...(p.busy || [])], q = {}
     // And from what stands there already.
     for (const o of this.hole.posts) { p.local(o.x, o.z, q); l.push([q.s, q.t, o.r + .16]) }
     for (const { c } of this.hole.boxes) { p.local((c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2, q); l.push([q.s, q.t, Math.hypot(c[0][0] - c[2][0], c[0][1] - c[2][1]) / 2 + .12]) }
     for (const m of this.hole.movers) if (m.kind !== 'walk') { p.local(m.x, m.z, q); l.push([q.s, q.t, m.kind === 'spin' ? m.len + .1 : .28]) }
     for (const o of [cup, tee]) if (o) { p.local(o.x, o.z, q); l.push([q.s, q.t, o === cup ? .34 : .5]) }
-    let had = 0
-    for (let i = 0; i < n * 14 && had < n; i++) {
-      const s = p.kind === 'disc' ? this.r(-p.R, p.R) : this.r(0, p.L), t = this.r(-.5, .5) * p.w
-      if (!p.inside(s, t, -edge) || l.some(([a, b, r]) => Math.hypot(s - a, t - b) < Math.max(r, gap * .5) + gap * .5)) continue
-      l.push([s, t, gap * .5]); (p.busy ||= []).push([s, t, gap * .5]); f(s, t, had++)
+    return (s, t) => {
+      if (!p.inside(s, t, -edge) || l.some(([a, b, r]) => Math.hypot(s - a, t - b) < Math.max(r, gap * .5) + gap * .5)) return false
+      l.push([s, t, gap * .5]); (p.busy ||= []).push([s, t, gap * .5]); return true
     }
+  }
+  strew(p, n, gap, f, edge = .3) {
+    const room = this.room(p, gap, edge); let had = 0
+    for (let i = 0; i < n * 14 && had < n; i++) { const s = p.kind === 'disc' ? this.r(-p.R, p.R) : this.r(0, p.L), t = this.r(-.5, .5) * p.w; if (room(s, t)) f(s, t, had++) }
     return had
+  }
+  // The same, but in an order one sees at once, as if somebody had placed them: in a ring, in rows
+  // where each stands before a gap of the last, as an arrow, or as a bow before the cup.
+  lay(p, n, gap, f, edge = .3) {
+    if (n < 3) return this.strew(p, n, gap, f, edge)
+    const { cup } = this.hole, disc = p.kind === 'disc', m = disc ? 0 : p.mid ?? p.L / 2, size = Math.min(disc ? p.R : p.L / 2, p.w / 2), g = gap * 1.08, c = cup && p.local(cup.x, cup.z, {}), how = this.pick(['ring', 'rows', 'arrow', c ? 'bow' : 'rows']), l = []
+    if (how === 'ring') { const k = Math.max(size * .5, n * g / TAU), o = this.r(0, TAU); for (let i = 0; i < n; i++) l.push([m + Math.cos(o + i / n * TAU) * k, Math.sin(o + i / n * TAU) * k]) }
+    else if (how === 'rows') { const e = Math.max(2, Math.round(Math.sqrt(n))); for (let i = 0, j = 0; l.length < n; i++, j++) for (let k = 0, w = e + i % 2; k < w && l.length < n; k++) l.push([m + (i - (n / (e + .5) - 1) / 2) * g, (k - (w - 1) / 2) * g * 1.15]) }
+    else if (how === 'arrow') for (let i = 0; i < n; i++) { const k = Math.ceil(i / 2); l.push([m - size * .25 + k * g * .7, (i % 2 ? 1 : -1) * k * g * .8]) }
+    else { const a = Math.atan2(-c.t, (disc ? -p.R : 0) - c.s), k = Math.max(.62, gap); for (let i = 0; i < n; i++) { const o = a + (i - (n - 1) / 2) * g / k; l.push([c.s + Math.cos(o) * k, c.t + Math.sin(o) * k]) } }
+    const room = this.room(p, gap, edge), put = l.filter(([s, t]) => room(s, t))
+    put.forEach(([s, t], i) => f(s, t, i)); return put.length
   }
   // A cup as far from where one comes from as a place allows, edge from its edge.
   far(p, edge = .45, much = 1) {

@@ -41,9 +41,9 @@ function hills(b, p, n, h, edge = .1) {
 // What stands about in an open place, by what is liked there.
 function litter(b, p, much = 1) {
   const { d, taste } = b, k = b.weigh({ posts: 1, kick: 1 * (taste.kick || 1), drops: (d ? 1.2 : .3) * (taste.pit || 1), hills: 1.2 * (taste.hump || 1), walk: 1 * (taste.walk || 1), spin: .8 * (taste.spin || 1), patch: 1 })
-  if (k === 'posts') b.strew(p, 3 + d * much | 0, .62, (s, t) => b.post(p, s, t, b.r(.06, .11)))
-  else if (k === 'kick') b.strew(p, 2 + d * much | 0, .7, (s, t) => b.post(p, s, t, b.r(.1, .14), b.r(1.2, 1.7)))
-  else if (k === 'drops') b.strew(p, 2 + d * much | 0, .66, (s, t) => b.drop(p, s, t, b.r(.14, .2)), .34)
+  if (k === 'posts') { const r = b.r(.065, .1); b.lay(p, 3 + d * much | 0, .56, (s, t) => b.post(p, s, t, r)) }
+  else if (k === 'kick') { const r = b.r(.1, .14); b.lay(p, 2 + d * much | 0, .7, (s, t) => b.post(p, s, t, r, 1.45)) }
+  else if (k === 'drops') { const r = b.r(.14, .19); b.lay(p, 2 + d * much | 0, .66, (s, t) => b.drop(p, s, t, r), .34) }
   else if (k === 'hills') hills(b, p, 3 + d * much | 0, .16 + d * .035)
   else if (k === 'walk') b.strew(p, 1 + d * .7 * much | 0, 1, (s, t) => b.mover(p, s, t, { kind: 'walk', y: .1, r: .1, len: 0, far: .3, flat: 1, w: 1.3 }), .5)
   else if (k === 'spin') b.strew(p, 1 + (d > 1), 1.1, (s, t) => b.mover(p, s, t, { kind: 'spin', y: .08, r: .045, arms: b.pick([2, 3]), len: .42, w: 1.5 }), .55)
@@ -224,7 +224,7 @@ export const MORE = {
     if (!d || b.maybe(.5)) b.strew(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.strew(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
   } },
   shape: { name: 'The figure', make(b) {
-    start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.3); for (let i = 1; i < b.d + b.x; i++) litter(b, p, 1); b.cupAt(p)
+    start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.5); if (b.d > 1) litter(b, p, .7); b.cupAt(p)
   } },
   parade: { name: 'The parade', make(b) {
     const { d } = b; start(b)
