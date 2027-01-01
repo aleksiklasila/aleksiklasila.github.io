@@ -579,6 +579,20 @@ export const MORE = {
     const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
     b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
   } },
+  mitten: { name: 'The mitten', make(b) {
+    // One comes in at the cuff, and the cup is in the thumb. The other side or the fingertips send the ball there.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, k = b.r(.96, 1.08), Z = b.r(.68, .76), r = [.34, .31, .29, .27][d], g = b.r(46, 56) * RAD, c = Math.cos(g), n = Math.sin(g), C = [.42, Z + .6]
+    // A line along the thumb, e: on which side of it, and where it meets the hand.
+    const edge = e => { const p = [C[0] - n * r * e, C[1] + c * r * e], l = (p[1] - Z) / n; return [p[0] - c * l, Z] }, arc = (x, y, R, a, z, m) => Array.from({ length: m + 1 }, (_, i) => { const u = lerp(a, z, i / m); return [x + Math.cos(u) * R, y + Math.sin(u) * R] })
+    start(b); const p = b.shape([[-1.3, -.5], [-.95, -.5], [-.7, -Z], ...arc(.75, 0, Z, -Math.PI / 2, Math.PI / 2, 12), edge(-1), ...arc(...C, r, g - Math.PI / 2, g + Math.PI / 2, 8), edge(1), [-.7, Z], [-.95, .5], [-1.3, .5]].map(([s, t]) => [s * k, t * k * q]))
+    b.cup(p, p.mid + C[0] * k, b.t(C[1] * k * q)); if (d) b.post(p, p.mid + b.r(.45, .7) * k, b.t(-q * b.r(0, .25)), .07 + d * .01)
+  } },
+  boot: { name: 'The boot', make(b) {
+    // Down the leg of a boot, and the cup is in its toe. Off the sole or the back of the leg.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, k = b.r(.98, 1.1), w = .5, T = b.r(1.7, 1.95), h = [.72, .66, .6, .55][d]; start(b)
+    const p = b.shape([[-1.4, -w], [.45, -w], [.8, -w - .14], [1.35, -w - .18], [1.35, -.18], [1.22, -.1], [1.22, .22], [1.35, .46], [1.35, T - .5], [1.2, T - .12], [1, T], [.86, T - .12], [1.35 - h, T - .75], [.5, w + .1], [.3, w], [-1.4, w]].map(([s, t]) => [s * k, t * k * q]))
+    b.cup(p, p.mid + 1.03 * k, b.t((T - .42) * k * q)); if (d > 1) b.post(p, p.mid + .95 * k, b.t(.3 * k * q), .07 + d * .01)
+  } },
   leaf: { name: 'The leaf', make(b) {
     // A leaf with its rib as a ridge down the middle. The cup is on one half, and one starts at the stalk.
     const { d } = b, X = b.r(1.6, 1.75), Z = b.r(.98, 1.1), n = 16, q = b.maybe(.5) ? 1 : -1, edge = i => Z * Math.sin(Math.PI * (i / n) ** .8) ** .8 + .03, l = Array.from({ length: n + 1 }, (_, i) => [-X + 2 * X * i / n, edge(i)]); start(b)
