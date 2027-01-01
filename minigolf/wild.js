@@ -942,6 +942,28 @@ export const MORE = {
     const side = (o, s) => [[-m, o * h], ...Array.from({ length: 19 }, (_, i) => { const a = i / 18 * Math.PI; return [s - m - Math.cos(a) * r, o * (h - Math.sin(a) * r)] }), [e, o * h]]
     const p = b.shape([...side(-1, c[0]), ...side(1, c[1]).reverse()].map(([s, t]) => [s, t * q])); b.cup(p, p.mid + e - .36, b.t(q * (h - b.r(.32, .45))))
   } },
+  swirl: { name: 'The swirl', make(b) {
+    // A hedge winds through a round lawn like an S, from one side nearly to the other. Its bends send the ball back, so
+    // it goes along the rim and around the end.
+    const { d } = b, R = b.r(1.5, 1.65), g = [1, .92, .84, .77][d], k = b.r(.3, .4), q = b.maybe(.5) ? 1 : -1, n = 22; start(b); const p = b.disc(R), at = i => { const t = R - (R * 2 - g) * i / n; return [-Math.sin(t / R * Math.PI) * k - .05, q * t] }
+    for (let i = 0; i < n; i++) { const A = at(i), B = at(i + 1); b.bar(p, ...A, ...B) }
+    b.cup(p, R * b.r(.3, .5), q * R * b.r(-.08, .25)); if (d > 1) b.post(p, R * .72, -q * R * .3, .07)
+  } },
+  eight: { name: 'The figure eight', make(b) {
+    // As one draws it on skates: around one heap of snow, through the waist, and around the next.
+    const { d } = b, R = b.r(1.02, 1.1), o = R * b.r(.84, .88), r = [.36, .42, .47, .5][d], q = b.maybe(.5) ? 1 : -1, K = o * 2, g = .3, l = [], a0 = Math.acos(o / R); start(b)
+    for (let i = 0; i <= 20; i++) { const a = Math.PI - .35 - (Math.PI - .35 - a0) * i / 20; l.push([R + Math.cos(a) * R - g, -Math.sin(a) * R]) }
+    for (let i = 1; i <= 24; i++) { const a = Math.PI - a0 - (Math.PI - a0) * i / 24; l.push([R + K + Math.cos(a) * R - g, -Math.sin(a) * R]) }
+    const p = b.shape([...l, ...l.slice(0, -1).reverse().map(([s, t]) => [s, -t])]), at = p.mid + R - g
+    for (const [i, c] of [at, at + K].entries()) for (let j = 0; j < 14; j++) { const t = (i ? -1 : 1) * b.t(q * .06), a = j / 14 * TAU, z = (j + 1) / 14 * TAU; b.bar(p, c + Math.cos(a) * r, t + Math.sin(a) * r, c + Math.cos(z) * r, t + Math.sin(z) * r) }
+    if (d) b.zone(p, 'ice', at, 0, R * .9, R * .9); b.cup(p, at + K + (R + r) / 2, b.r(-.15, .15))
+  } },
+  flyby: { name: 'The flyby', make(b) {
+    // A wall hides the cup, and a hollow at its end bends the way of whatever flies past, in behind the wall. Too fast, and it hardly bends.
+    const { d } = b, W = b.r(1.95, 2.1), L = b.r(3.4, 3.7), q = b.maybe(.5) ? 1 : -1, s = L * .47, e = [.02, .1, .16, .2][d]; start(b); const p = b.line(L, { w: W, flat: true })
+    b.bar(p, s, -q * W / 2, s, q * e); p.bumps.push({ s: s + .25, t: q * (e - .05), rs: .85, rt: .85, h: -.17 - d * .015 })
+    b.cup(p, s + b.r(1.15, 1.35), -q * W * b.r(.24, .31)); if (d > 1) b.open(p, q * b.m, L * .62, L * (.78 + d * .03)); if (d) b.post(p, L - .4, q * W * .1, .1)
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.
