@@ -50,7 +50,7 @@ export const PLACES = {
   },
   volcano: {
     name: 'Volcano', turns: { jag: 2.6, funnel: 0, bend: .15, esses: .1, corner: .4, hairpin: .6, sweeper: .3, plaza: .8 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
-    kinds: only('slash camber horseshoe middle alley zigzag cheese crossing reef needle fortress lightning bowl banana pocket', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
+    kinds: only('cape shelf slash camber horseshoe middle alley zigzag cheese crossing reef needle fortress lightning bowl banana pocket', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
   },
   harbor: {
     name: 'Harbor', turns: { dock: 2.6, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .45, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
@@ -62,7 +62,7 @@ export const PLACES = {
   },
   orbit: {
     name: 'Space', turns: { comb: 2.6, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
-    kinds: only('dish step horseshoe islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
+    kinds: only('around crescent dish step horseshoe islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
   }
 }
 export const SPOTS = Object.keys(PLACES)
@@ -89,7 +89,7 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows slingshot rooms maze mirrors'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf slingshot rooms maze mirrors'.split(' '))
 
 class Builder {
   constructor(place, level, rnd) {
@@ -1284,7 +1284,7 @@ export const KINDS = {
 
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
-export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank'.split(' '))
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf'.split(' '))
 // Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
 // most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
 const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }

@@ -577,6 +577,33 @@ export const MORE = {
     const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
     b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
   } },
+  around: { name: 'Once around', make(b) {
+    // A steep hill in the middle of a dish, and the cup behind it. The edge leans in, so that
+    // a ball goes around the hill like a moon: to the left or to the right of it, never over it.
+    const { d } = b, R = b.r(1.6, 1.72), g = b.r(-.5, .5); start(b)
+    // It sinks from where the lane ends.
+    const e = Math.sqrt(R * R - (b.last.w / 2 + .05) ** 2) - .03, p = b.disc(R)
+    p.bumps.push({ s: 0, t: 0, rs: e, rt: e, h: -.2 - d * .02, p: .76 }, { s: 0, t: 0, rs: .68 + d * .02, rt: .68 + d * .02, h: .42 + d * .06, p: .12 })
+    // All around the hill it is level, and there is the cup.
+    b.cup(p, Math.cos(g) * (.9 + d * .01), Math.sin(g) * (.9 + d * .01))
+  } },
+  crescent: { name: 'The crescent', make(b) {
+    // A moon that is wide in the middle and narrow at its ends. The wall on the outside leads around it.
+    const { d } = b, R = b.r(1.6, 1.75), r = R * b.r(.62, .67), c = R * .16, low = -.42, q = b.maybe(.5) ? 1 : -1, n = 22, out = Math.asin(low / R), pts = []
+    for (let i = 0; i <= n; i++) { const a = Math.PI - out + (out * 2 - Math.PI) * i / n; pts.push([Math.cos(a) * R, Math.sin(a) * R * q]) }
+    const e = Math.asin((low + c) / r); for (let i = 0; i <= n; i++) { const a = e + (Math.PI - 2 * e) * i / n; pts.push([Math.cos(a) * r, (Math.sin(a) * r - c) * q]) }
+    b.w = .62; start(b); const p = b.shape(pts); b.cup(p, p.mid + (Math.cos(e) * r + Math.cos(out) * R) / 2, b.t(q * (low + .27))); if (d) b.strew(p, d > 2 ? 2 : 1, .5, (s, t) => b.post(p, s, t, .08), .2)
+  } },
+  cape: { name: 'The cape', make(b) {
+    // A wide bend around lava, without a wall on the inside. The closer one dares to go, the shorter.
+    const { d } = b, W = [1.25, 1.15, 1.05, .95][d], deg = b.r(95, 130), q = b.side(deg), R = b.r(1.25, 1.4); b.w = W; start(b, 1.1); const from = { ...b.at }, p = b.arc(R, q * deg, { w: W }); b.open(p, q, .15, p.L - (d ? .1 : .5))
+    b.under(from, .3); const l = b.line(b.r(1, 1.3), { w: W }); b.cup(l, l.L - .45, q * b.m * W * b.r(.05, .2))
+  } },
+  shelf: { name: 'The shelf', make(b) {
+    // The cup lies on a shelf along one side. One has to get up there from the side, and not too hard.
+    const { d } = b, W = b.r(1.85, 2), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, h = .18 + d * .02; start(b); const p = b.line(L, { w: W, flat: true })
+    p.bumps.push({ s: L * .62, t: q * W / 2, rs: L * .3, rt: W * .54, h, p: .74 }); b.cup(p, L * b.r(.58, .7), q * W * .33); if (d > 1) b.open(p, q * b.m, L * .5, L * .76)
+  } },
   furrows: { name: 'The furrows', make(b) {
     // Long ridges side by side, like a field. The ball stays in the furrow it gets into,
     // and the cup is at the end of one at the side.

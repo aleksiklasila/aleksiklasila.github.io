@@ -318,7 +318,7 @@ function beast(m, look, mat) {
 export function sign(hole, look, mat) {
   const { x, z, a } = hole.tee, w = hole.patches[0].w / 2 + .34, f = {}
   // On the side where there is room for it, and sooner away from where the way turns, as one aims there.
-  const side = (u, v) => Math.cos(a) * (v - z) - Math.sin(a) * (u - x), next = hole.patches.slice(1, 3).map(p => side(...(p.kind === 'line' || p.kind === 'arc' ? p.world(p.L, 0) : [p.x, p.z]))).find(t => Math.abs(t) > .35) ?? side(hole.cup.x, hole.cup.z), o = next > 0 ? -1 : 1
+  const side = (u, v) => Math.cos(a) * (v - z) - Math.sin(a) * (u - x), next = hole.patches.slice(1, 3).map(p => side(...(p.kind === 'line' || p.kind === 'arc' ? p.world(p.L, 0) : p.pts ? p.world(...[0, 1].map(i => p.pts.reduce((v, q) => v + q[i], 0) / p.pts.length)) : [p.x, p.z]))).find(t => Math.abs(t) > .35) ?? side(hole.cup.x, hole.cup.z), o = next > 0 ? -1 : 1
   const at = [[o, .95], [-o, .95], [o, .3], [-o, .3]].map(([q, s]) => [x + Math.cos(a) * s - Math.sin(a) * w * q, z + Math.sin(a) * s + Math.cos(a) * w * q, q]).find(([u, v]) => !hole.patches.some(p => { const l = p.local(u, v, {}); return p.inside(l.s, l.t, -.2) }))
   if (!at) return null
   const c = document.createElement('canvas'), k = c.getContext('2d'), g = new Group(), y = hole.tee.y, h = look.void ? .5 : y - hole.low + .3
