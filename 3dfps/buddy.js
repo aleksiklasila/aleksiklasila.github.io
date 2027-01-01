@@ -3,6 +3,7 @@
 // the usual one.
 import { wave } from './giants.js'
 import { Brain } from './bot.js'
+import { LADDER } from './nav.js'
 import { ZEDS, headOf } from './zeds.js'
 import { eye, tall } from './physics.js'
 import { clamp, turn, yawTo, RAD, STEP } from './shared.js'
@@ -78,7 +79,9 @@ export class Buddy extends Brain {
     const foe = this.foe?.alive ? this.foe : null, tight = (this.near || []).filter(q => q.alive && Math.hypot(q.x - p.x, q.z - p.z) < 3 && Math.abs(q.y - p.y) < 2)
     this.goYaw = p.yaw; this.goPitch = 0
     // Feet first.
-    if ((this.goalFor -= STEP) <= 0 || !this.way) {
+    // Not on a ladder: a new way would begin at its foot.
+    const climbs = p.climbs && this.way?.[this.k]?.kind === LADDER && this.stuck < 1.5
+    if ((this.goalFor -= STEP) <= 0 && !climbs || !this.way) {
       this.goalFor = this.near?.length ? .45 : .9
       const to = this.choose(g), near = nav.closest(p.x, p.y, p.z, 3), a = near < 0 ? nav.closest(p.x, p.rung ? p.rung.y1 : p.y, p.z, 6) : near, b = nav.closest(to.x, to.y, to.z, 3, true), l = this.near || []
       this.way = a === b ? [] : nav.path(a, b, v => { let c = 0; for (const q of l) { const d = Math.abs(nav.x[v] - q.x) + Math.abs(nav.z[v] - q.z); if (d < 3) c += (3 - d) * 2.5 } return c + (g.map.traps && g.stage.burns({ x: nav.x[v], y: nav.y[v], z: nav.z[v] }, .3, 1.6) ? 8 : 0) })

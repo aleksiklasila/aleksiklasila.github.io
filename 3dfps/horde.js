@@ -22,6 +22,11 @@ const SAFE = 2.5
 // room has less of them: map.much.
 const HARD = [[.6, .65, 60], [.68, .72, 45], [.72, .74, 35]]
 const hardOf = goal => HARD[goal > 15 ? 2 : goal > 10 ? 1 : 0]
+// A game may be shorter than the way through the map: then some of that is left out,
+// so that it ends where the way ends. OUT: the stage after the last one.
+const LEAST = 8
+export const OUT = 21
+export const stageOf = (round, goal) => goal < LEAST || goal >= 20 ? round : round >= goal ? 20 : 1 + Math.round((round - 1) * 19 / (goal - 1))
 // Which kinds come how often, from the round on in which they were first there. A
 // map may say otherwise, see cast in maps.js.
 const MIX = { rats: .24, crawler: .2, hound: .2, spider: .22, raptor: .2, crab: .16, hulk: .07, brood: .1, spitter: .12, gasser: .12 }
@@ -89,6 +94,7 @@ export class Horde extends Game {
   // and at what they left behind.
   post(p) {
     const { stage } = this, r = stage.newest(), at = ([x, y, z]) => ({ x, y, z })
+    if (this.leaving !== undefined) return at(this.map.exit.at)
     if (stage.peril(p) || stage.leaves(p)) return at(r.at)
     const g = p.guns[0], w = WEAPONS[g.key], dry = (g.mag + g.spare) / (w.mag + w.spare)
     let best = null, near = dry < .4 || p.hp < 50 ? 30 : 9
@@ -104,7 +110,7 @@ export class Horde extends Game {
   }
 
   // For the host's messages.
-  told() { return [this.round, this.left, +this.rests.toFixed(1), +(this.time - this.stage.since).toFixed(2)] }
+  told() { return [this.round, this.left, +this.rests.toFixed(1), +(this.time - this.stage.since).toFixed(2), this.stage.n, this.stage.was] }
   // ---- time
   step(want) {
     super.step(want)
@@ -124,7 +130,7 @@ export class Horde extends Game {
     roll(this)
     // Nobody waits for the last few that find no way.
     if (stage.t > 120 && !this.queue.length && (this.fetch = (this.fetch || 0) + STEP) > 9) { this.fetch = 0; for (const p of this.soldiers) if (p.zed && p.alive && !(this.map.nav.far[this.map.nav.closest(p.x, p.y, p.z, 3)] < 12)) { p.waits = 3; this.again(p) } }
-    if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
+    if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (this.leaving !== undefined) this.leave(); else if (!this.left) this.clear() }
   }
   // Those who play: whether they are where they may be.
   keeps(p) {
@@ -141,7 +147,7 @@ export class Horde extends Game {
     const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = this.hard, boss = n % 5 === 0
     let k = Math.round((7 + n * WAVE) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
     // Some rounds are of their own kind: see script.js.
-    const odd = boss ? null : twist(this.map, n), only = odd && who(this.map, odd, n), own = this.map.pace || {}, more = odd?.pace || {}
+    const is = boss ? null : twist(this.map, this.stage.n), odd = is && who(this.map, is, n)?.length !== 0 ? is : null, only = odd && who(this.map, odd, n), own = this.map.pace || {}, more = odd?.pace || {}
     if (odd) k = Math.round(k * odd.much)
     this.pace = { ...own, ...more, gap: (own.gap ?? 1) * (more.gap ?? 1), most: (own.most ?? 1) * (more.most ?? 1), swift: (own.swift ?? 1) * (more.swift ?? 1) }
     // The last round is always that of the red one.
@@ -161,6 +167,14 @@ export class Horde extends Game {
     }
     this.many = many; this.came = 0
     this.say({ e: 'round', odd: odd?.name, n, left: this.queue.length, boss: boss ? foe : '' })
+  }
+  // They come without end, and more and more of them, until all who live are out.
+  leave() {
+    const { at, r } = this.map.exit, l = this.people.filter(p => p.alive && !p.away), own = l.filter(p => !p.bot), there = p => Math.hypot(p.x - at[0], p.z - at[2]) < r && Math.abs(p.y - at[1]) < 2
+    this.leaving += STEP
+    this.pace = { ...this.map.pace, gap: 1.6, most: .4 + Math.min(.7, this.leaving / 90), lull: 0 }
+    if (this.queue.length < 3) this.queue.push('walker', this.dice() < .4 ? this.map.cast.pests[0] : 'walker')
+    if (own.length ? own.every(there) : l.some(there)) this.finish()
   }
   calls() { return this.soldiers.filter(p => p.zed && p.alive).length < 9 }
   // They do not come all at once.
@@ -183,6 +197,8 @@ export class Horde extends Game {
     let best = null, top = Infinity
     const big = (ZEDS[kind]?.boss || kind === 'hulk' || kind === 'brood') && this.map.holes.some(h => h.for && has(h, n) && (h.v ??= nav.closest(...(h.to || [h.x, h.y, h.z]), 3)) >= 0 && nav.far[h.v] < 90)
     for (const h of this.map.holes) {
+      // Not before the last one is out of the way.
+      if (this.time - (h.used ?? -99) < .9) continue
       // Not before the wall has given way.
       if (!has(h, n) || !!h.for !== big || h.late && n === h.from && this.stage.t < h.late + .6) continue
       const v = h.v ??= nav.closest(...(h.to || [h.x, h.y, h.z]), 3)
@@ -218,11 +234,13 @@ export class Horde extends Game {
     if (at) lay(this, { x: at[0], y: at[1], z: at[2], gun: w.key, mag: w.mag, spare: w.spare, rack: 1 })
   }
   clear() {
-    if (this.round >= this.goal) { this.score = [0, this.round, 0]; this.finish(); return }
     this.score = [0, this.round, 0]
-    this.round++
-    this.rests = REST
-    this.stage.go(this.round)
+    if (this.round >= this.goal) {
+      if (!this.map.exit || this.goal < LEAST) { this.finish(); return }
+      // All that is left is to get out of there.
+      this.leaving = this.rests = 0
+      this.stage.go(OUT)
+    } else { this.round++; this.rests = REST; this.stage.go(stageOf(this.round, this.goal)) }
     this.lock()
     this.racks()
     this.lies()
@@ -233,7 +251,7 @@ export class Horde extends Game {
       p.hp = Math.min(100, p.hp + this.hard[2])
       this.say({ e: 'hurt', p: p.id, by: p.id, d: 0, hp: p.hp, head: false })
     }
-    this.say({ e: 'stage', n: this.round, k: this.stage.since })
+    this.say({ e: 'stage', n: this.stage.n, out: this.leaving === undefined ? undefined : 1, k: this.stage.since })
   }
 
   // Where the map wants it, some lie in the part that just opened, and get up when
@@ -310,7 +328,7 @@ export const horde = {
     f.stage ??= new Stage(f)
     ;[f.round, f.left, f.rests] = h
     const since = f.time - h[3]
-    if (f.stage.n !== h[0] || Math.abs(f.stage.since - since) > .5) { f.stage.n = h[0]; f.stage.since = since; f.stage.set() }
+    if (f.stage.n !== h[4] || Math.abs(f.stage.since - since) > .5) { f.stage.n = h[4]; f.stage.was = h[5]; f.stage.since = since; f.stage.set() }
   },
   happened(f, e) { if (e.e === 'lift') for (const p of f.mine) if (e.ids.includes(p.id)) move(p, e.d) },
   step(f) { f.stage?.set() }

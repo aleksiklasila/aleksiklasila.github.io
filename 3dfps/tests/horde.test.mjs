@@ -2,7 +2,7 @@
 import { GREAT, webs } from '../giants.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Horde, gives } from '../horde.js'
+import { Horde, gives, stageOf } from '../horde.js'
 import { Buddy } from '../buddy.js'
 import { ZEDS, ballsOf, giant, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
@@ -178,7 +178,7 @@ test('all rounds done is won', () => {
 test('a part that is lost can be left for a while, then it hurts to be there', () => {
   const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions.find(r => r.until === 3).at
   g.rests = 99
-  g.round = 3; g.clear(); g.rests = 99
+  g.stage.go(3); g.round = 3; g.clear(); g.rests = 99
   Object.assign(p, { x, y, z })
   assert.ok(g.stage.leaves(p) > 0)
   run(g, 4)
@@ -201,7 +201,7 @@ test('gates follow from the round alone, so a guest needs no word about them', (
   assert.equal(shut({ open: 4, late: 5 }, 4, 6), false)
   assert.equal(shut({ open: 4, shut: 6 }, 6, GRACE + 1), true)
   const map = prepare('tunnel', seeds('tunnel')[0]), a = new Stage({ map, time: 5, soldiers: [] }), b = new Stage({ map, time: 90, soldiers: [] })
-  for (let n = 2; n < 21; n++) { a.go(n); b.n = n; b.since = b.f.time; b.set(); assert.deepEqual(a.state, b.state) }
+  for (let n = 2; n < 21; n++) { a.go(n); b.n = n; b.was = n - 1; b.since = b.f.time; b.set(); assert.deepEqual(a.state, b.state) }
 })
 
 test('the lift takes who stands in it to the other side', () => {
@@ -265,5 +265,30 @@ for (const site of sitesFor('horde')) test(`${site}: bots get through the first 
     for (let i = 0; i < 3; i++) { const p = g.add({ name: 'B' + i, bot: true, kit: kits[i] }); p.brain = new Buddy(p, g.map.nav, 3); p.back = 0 }
     while (!g.over && g.time < 260) { g.step(STILL); for (const e of g.events) for (const k in e) assert.ok(!Number.isNaN(e[k]), JSON.stringify(e)); g.events.length = 0 }
     assert.equal(g.over?.team, 1, `seed ${seed}: round ${g.round} after ${g.time | 0} s`)
+  }
+})
+
+test('a short game goes all the way as well, and at the end one has to get out', () => {
+  for (const goal of [10, 15, 20]) { const l = Array.from({ length: goal }, (_, i) => stageOf(i + 1, goal)); assert.equal(l[0], 1); assert.equal(l.at(-1), 20); assert.ok(l.every((n, i) => !i || n > l[i - 1])) }
+  for (const site of sitesFor('horde')) {
+    const g = game(site, 1, { goal: 10 }), [p] = g.people, { nav } = g.map
+    for (let n = 1; n <= 10; n++) {
+      const was = g.stage.newest().at
+      g.round = n; g.queue = []; g.clear()
+      if (g.over) break
+      const since = g.stage.since; g.stage.since = g.time - GRACE + 1; g.stage.set(); g.lock()
+      const to = g.stage.newest().at
+      assert.ok(nav.path(nav.closest(...was, 3, true), nav.closest(...to, 3, true)) || g.map.lifts.length, `${site}: a way on after round ${n}`)
+      assert.ok(!g.stage.peril({ x: was[0], y: was[1], z: was[2] }) || g.map.traps.length || g.map.flood, `${site}: time to leave after round ${n}`)
+      g.stage.since = since
+    }
+    if (!g.map.exit) { assert.ok(g.over, site); continue }
+    assert.ok(!g.over && g.stage.n === 21, site)
+    const { at } = g.map.exit
+    assert.ok(nav.closest(...at, 1.5, true) >= 0, `${site}: one can stand at the way out`)
+    for (let i = 0; i < 60; i++) { p.hp = 100; g.step(STILL) }
+    assert.ok(!g.over, 'not before one is there')
+    Object.assign(p, { x: at[0], y: at[1], z: at[2], alive: true, hp: 100 }); g.step(STILL)
+    assert.equal(g.over?.team, 1, site)
   }
 })

@@ -22,21 +22,26 @@ export const GRACE = 24, BREATH = 3, LIFTS = 2.4
 const RISE = 30
 
 export const has = (o, n) => (o.from ?? 0) <= n && (o.until ?? 99) >= n
+// Where some parts were left out, it takes longer to get on.
+export const stay = (n, was) => GRACE + 10 * Math.max(0, Math.min(2, n - was - 1)) * (was > 0)
 // Whether a gate is there now.
-export function shut(g, n, t) {
+// was: which stage there was before, as a short game leaves some of them out.
+export function shut(g, n, t, was = n - 1) {
   if (g.trap) return !hot(g.trap, n, t)
-  if (g.when) return !g.when.some(([a, b]) => n >= a && n <= b && (n > a || t >= (g.late || 0)) || n === b + 1 && t <= GRACE)
-  if (g.shut !== undefined && (n > g.shut || n === g.shut && t > GRACE)) return true
-  return g.open === undefined ? g.shut === undefined : n < g.open || n === g.open && t < (g.late || 0)
+  // What closes somewhere between the two stays for a while.
+  const closes = k => was < k && n >= k && t <= stay(n, was)
+  if (g.when) return !g.when.some(([a, b]) => n >= a && n <= b && (n > a || t >= (g.late || 0)) || n > b && closes(b + 1))
+  if (g.shut !== undefined && n >= g.shut && !closes(g.shut)) return true
+  return g.open === undefined ? g.shut === undefined : n < g.open || was < g.open && t < (g.late || 0)
 }
 export const hot = (h, n, t) => has(h, n) && (t + h.phase) % h.every < h.on
 // Where one that moves is now.
 export function goes(h, t) { const u = (t + h.phase) % h.every / h.on, v = 1 - Math.abs(u * 2 - 1); return u > 1 ? null : h.back ? h.a + (h.b - h.a) * v * v * (3 - 2 * v) : h.a + (h.b - h.a) * u }
 // About to get hot, for a sign that it does.
-export const water = (map, n, t) => {
+export const water = (map, n, t, before = n - 1) => {
   if (!map.flood) return -Infinity
   let was = map.flood[0][1], to = was
-  for (const [k, y] of map.flood) { if (k < n) was = y; if (k <= n) to = y }
+  for (const [k, y] of map.flood) { if (k <= before) was = y; if (k <= n) to = y }
   return was + (to - was) * clamp((t - 8) / RISE, 0, 1)
 }
 const inside = (o, p, r = 0) => p.x > o.x1 - r && p.x < o.x2 + r && p.z > o.z1 - r && p.z < o.z2 + r && p.y > (o.y1 ?? -99) - .3 && p.y < (o.y2 ?? 99)
@@ -47,23 +52,26 @@ export class Stage {
     this.f = f
     this.map = f.map
     this.n = 1
+    this.was = 0
     this.since = f.time
     this.state = []
     this.rides = (f.map.lifts || []).map(() => 0)
     this.set(true)
   }
   get t() { return this.f.time - this.since }
-  get water() { return water(this.map, this.n, this.t) }
-  regions() { return this.map.regions.filter(o => has(o, this.n) || o.until === this.n - 1 && this.t < GRACE) }
+  get water() { return water(this.map, this.n, this.t, this.was) }
+  // Whether that is there: now, or still, until all had the time to leave.
+  lives(o) { return has(o, this.n) || o.until < this.n && o.until >= this.was && this.t < stay(this.n, this.was) }
+  regions() { return this.map.regions.filter(o => this.lives(o)) }
   // The part that the others lead to.
   newest() { return this.map.regions.filter(o => has(o, this.n)).reduce((a, b) => !a || (b.from ?? 0) >= (a.from ?? 0) ? b : a, null) }
-  go(n) { this.n = n; this.since = this.f.time; return this.set() }
+  go(n) { this.was = this.n; this.n = n; this.since = this.f.time; return this.set() }
 
   // Makes the world as it has to be now. Gives the gates that changed.
   set(all) {
     const out = [], { n, t } = this
     for (const g of this.map.gates) {
-      const s = shut(g, n, t)
+      const s = shut(g, n, t, this.was)
       if (!all && this.state[g.id] === s) continue
       this.state[g.id] = s
       if (!g.trap) for (const b of g.boxes) b.off = !s
@@ -106,9 +114,9 @@ export class Stage {
   off(p) { return this.regions().reduce((m, o) => Math.min(m, Math.hypot(Math.max(0, o.x1 - p.x, p.x - o.x2), Math.max(0, o.z1 - p.z, p.z - o.z2))), 30) }
   leaves(p) {
     if (this.map.regions.some(o => has(o, this.n) && inside(o, p))) return 0
-    return this.regions().some(o => inside(o, p)) ? Math.max(1, Math.ceil(GRACE - this.t)) : 0
+    return this.regions().some(o => inside(o, p)) ? Math.max(1, Math.ceil(stay(this.n, this.was) - this.t)) : 0
   }
-  lift(p) { return (this.map.lifts || []).findIndex(l => has(l, this.n) && Math.abs(p.x - l.a[0]) < l.half && Math.abs(p.z - l.a[2]) < l.half && Math.abs(p.y - l.a[1]) < 1) }
+  lift(p) { return (this.map.lifts || []).findIndex(l => this.lives(l) && Math.abs(p.x - l.a[0]) < l.half && Math.abs(p.z - l.a[2]) < l.half && Math.abs(p.y - l.a[1]) < 1) }
   // The lifts go by themselves when someone stands in them. Gives who moved.
   carry() {
     const l = this.map.lifts

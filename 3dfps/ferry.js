@@ -172,6 +172,7 @@ function open(k, r, P, X, holes, side, A, ox) {
     over(H, T, V, 10, .5, { from: OPEN[4], time: 2, near: 4 })
     cover(b, -T + .3, -V + .3, T - .3, V - .3, { y: H, l: [['crates', 3], ['machine', 2], ['reel', 1], ['seats', 2]], per: 34, gap: 1.8, most: 5 })
     // The boat they get away in, on its arms.
+    const way = -side; k.out(0, H, way * (V - 1.5), 2.2, 'Into the lifeboat'); b.take(-1.5, way * V - (way > 0 ? 2.6 : 0), 1.5, way * V + (way > 0 ? 0 : 2.6), H, H + 3, 'way')
     for (const s of [-1, 1]) { const z = s * (V + 1.5); b.tube(-2.6, H + 1, z, 2.6, H + 1, z, .95, 'paint', '#e8742a', { sides: 12 }); for (const t of [-1, 1]) { b.tube(t * 2.6, H + 1, z, t * 3.7, H + 1.15, z, .95, 'paint', '#e8742a', { sides: 12, r2: .2 }); b.beam(t * 2, H, s * (V - .25), t * 2, H + 3, s * (V + .1), .14, YELLOW); b.beam(t * 2, H + 3, s * (V + .1), t * 2, H + 3.1, z, .14, YELLOW); b.beam(t * 2, H + 3.1, z, t * 2, H + 1.8, z, .04, DARK) } b.look(-2.4, H + 1.05, z - .97, 2.4, H + 1.2, z + .97, 'paint', '#f2efe4'); b.look(-.8, H + 1.9, z - .4, .8, H + 2.3, z + .4, 'glass', '#3a5664') }
     for (const s of [-1, 1]) { b.tube(s * (T - 1), H, -V + .6, s * (T - 1), H + 3.4, -V + .6, .07, 'steel', DARK, { solid: true }); b.lamp(s * (T - 1), H + 3.4, -V + .8, 2.2) }
   })

@@ -247,6 +247,7 @@ const PARTS_ = {
     b.look(3, .7, -1.13, 4.7, 2.3, 1.13, 'dark', '#1b2124'); b.look(3.2, 2, -1.15, 4.5, 2.1, 1.15, 'glow', '#ff8a5a'); b.tube(4.2, 2.6, 0, 4.2, 3.1, 0, .14, 'steel', DARK, { sides: 8 }); for (const [u, v] of [[5, 1.3], [-5, -1.3], [-1.3, 5], [1.3, -5]]) b.beam(4.2, 3.12, 0, 4.2 + u, 3.05, v, .3, '#2b2f31', .04, 'steel')
     for (const z of [-1.1, 1.1]) { b.beam(2, .1, z, 6, .1, z, .1, DARK); for (const x of [2.8, 5.4]) b.beam(x, .1, z, x, .6, z, .08, DARK) } b.take(1.2, -1.3, 9.6, 1.3, 0, 4)
     for (const [x, z] of [[-4, -4.6], [-4, 4.6], [1, 5], [1, -5]]) { b.tube(x, 0, z, x, .3, z, .16, 'paint', YELLOW, { sides: 8 }); b.look(x - .12, .3, z - .12, x + .12, .45, z + .12, 'glow', '#8affb0') } b.lamp(4.2, 5, 3, 2.4); b.lamp(-3, 5, -3, 2)
+    k.out(.2, 0, 2.6, 2.3, 'To the helicopter'); b.take(-1.4, 1.2, 1.8, 4, 0, 3, 'way')
     for (const z of [-3.4, 3.4]) { PROPS.bags[3](b, b.q, -6, 0, z, true); b.take(-6.5, z - 1.4, -5.5, z + 1.4) }
     for (const [x, z] of [[-7, 0], [0, -5], [0, 5], [7, 4]]) k.rises(x, 0, z, { ...c.o, near: 4 })
   }

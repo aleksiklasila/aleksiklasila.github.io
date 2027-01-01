@@ -138,7 +138,7 @@ function side(k, c, f, r, face) {
   for (const s of [-1, 1]) put(s > 0 ? w : -w - .22, 0, G, s > 0 ? w + .22 : -w, t + .22, G + .16, 'steel', '#6a7478')
   put(-w, t, G, w, t + .22, G + .16, 'steel', '#6a7478'); put(-w, t + .25, G, w, 2.9, G + .03, 'panel', tone(ink, .5))
   const plate = (v, back, inkOf, i) => { const d = back ? .01 : 0; put(-w, 0, v, w, t, v + .1, 'steel', inkOf, i); put(-.62, .3, v + .1 + d, .62, 1.9, v + .14, 'panel', tone(ink, .35)); put(-.42, .55, v + .14, .42, 1.65, v + .165, 'steel', '#4b5357'); put(-.07, .75, v + .165, .07, 1.45, v + .23, 'steel', '#c3c9cb'); put(-.3, 1.05, v + .165, .3, 1.17, v + .24, 'steel', '#c3c9cb') }
-  if (out) { put(-w, 0, G, w, t, G + .05, 'glow', '#f4faff'); return }
+  if (out) { put(-w, 0, G, w, t, G + .05, 'glow', '#f4faff'); const [A, , , C] = on(0, G + 1.1, 0, G + 1.1); k.out(A, y, C, 1.7, 'Out of the cube'); return }
   if (!s) { plate(G - .02, 0, '#7f888c', 'look'); put(-.5, t + .06, G + .16, .5, t + .15, G + .19, 'glow', '#7a1512'); return }
   put(-.5, t + .06, G + .16, .5, t + .15, G + .19, 'glow', '#9fe8c4')
   const [q1, q2, q3, q4] = on(-w, 0, w, G + 1.6); b.take(q1, q2, q3, q4, y, y + 3, 'way')

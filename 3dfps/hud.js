@@ -88,7 +88,7 @@ export class Hud {
       if (Math.abs(up) > 2.4) { const o = up > 0 ? -1 : 1; g.moveTo(sx - w, sy - o * w * .7); g.lineTo(sx + w, sy - o * w * .7); g.lineTo(sx, sy + o * w); g.closePath() } else g.arc(sx, sy, w, 0, 7)
       g.fill(); g.stroke()
     }
-    for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, !m.small, m.text === 'Hold' || m.text === 'Next' ? '' : m.text)
+    for (const m of marks(f)) if (!m.quiet && m.by !== p.id) dot(m, m.color, !m.small, m.kind === 'exit' || m.text === 'Hold' || m.text === 'Next' ? '' : m.text)
     for (const k of f.packs) if (!k.away) dot(k, PACK[k.what] || k.gun && '#7ad0ff' || (k.big ? '#ffb84d' : '#b8e06a'))
     // Where one has to go, when one has to go.
     const to = f.stage && (f.stage.peril(p) || f.stage.leaves(p)) && f.stage.newest().at
@@ -136,8 +136,8 @@ export class Hud {
     let key, make
     if (f.rules.horde) {
       const boss = Hud.names && f.soldiers.find(q => q.alive && ZEDS[q.zed]?.boss), lost = f.stage.leaves(p), out = f.stage.peril(p), left = f.rests > 0 ? `0:${String(Math.ceil(f.rests)).padStart(2, '0')}` : `${f.left} left`, hp = boss ? Math.ceil(boss.hp / boss.most * 20) * 5 : ''
-      key = `${f.round}|${left}|${hp}|${p.frags}|${lost}|${out}`
-      make = () => [el('b', 't1 mine', `Round ${f.round}/${f.goal}`), el('span', '', boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`), ...lost || out ? [el('b', 'lost', out ? '!' : `0:${String(lost).padStart(2, '0')}`)] : []]
+      key = `${f.stage.n}|${f.round}|${left}|${hp}|${p.frags}|${lost}|${out}`
+      make = () => [el('b', 't1 mine', f.stage.n > 20 && f.map.exit ? f.map.exit.text : `Round ${f.round}/${f.goal}`), el('span', '', f.stage.n > 20 ? `${p.frags} kills` : boss ? `${boss.name} ${hp}% · ${left}` : `${left} · ${p.frags} kills`), ...lost || out ? [el('b', 'lost', out ? '!' : `0:${String(lost).padStart(2, '0')}`)] : []]
     } else if (f.phase || f.mode === 'one') { const l = headline(f, p); key = l.join('|'); make = () => l.map(([c, t]) => el(c ? 'b' : 'span', c, t)) }
     else if (f.rules.teams) { key = `${f.score}|${clock}|${f.holds}`; make = () => { const t = i => el('b', `t${i}${p.team === i ? ' mine' : ''}${f.holds === i ? ' holds' : ''}`, f.score[i]); return [t(1), el('span', '', `${clock} · to ${f.goal}`), t(2)] } }
     else {

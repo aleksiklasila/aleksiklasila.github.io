@@ -16,10 +16,11 @@ export function called(g, e, { all, play, own }) {
     play('round', e.boss ? 1 : .7)
     if (e.boss) play('roar', .8)
     // Where that is on the way out, if there is one: see mark in the maps.
-    const at = g.map.mark?.(e.n)
+    const at = g.map.mark?.(g.stage.n)
     all(s => s.hud.call(at || e.odd ? `Round ${e.n} · ${e.odd || at}` : `Round ${e.n}`))
   } else if (e.e === 'stage') {
     play('over', .5)
+    if (e.out) { play('round', 1); all(s => s.hud.call(g.map.exit.text)) }
     if (g.map.shifts) { play('lift', 1.4); play('thud', 1.6) }
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)

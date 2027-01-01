@@ -130,7 +130,7 @@ function part(k, c, r, q, fires, P) {
   if (drain) { const [a, d, e, g] = drain; b.box(a - .1, y - .75, d - .1, e + .1, y - .38, g + .1, 'concrete', '#4c5244'); b.look(a, y - .38, d, e, y - .12, g, 'paint', '#2c3f26'); for (const [p, s, t, v] of [[a - .14, d - .14, e + .14, d], [a - .14, g, e + .14, g + .14], [a - .14, d, a, g], [e, d, e + .14, g]]) b.look(p, y - .02, s, t, y + .015, v, 'concrete', '#9a9c8a'); for (const s of [.25, .75]) { const X = Math.round(a + (e - a) * s), Z = Math.round(d + (g - d) * s); k.rises(X, y - .38, Z, { ...o, near: 3 }) } }
   for (const [a, d, e, g, H2] of [...holes.map(h => [...h, 0])]) { b.look(a - .12, y + H - .06, d - .12, e + .12, y + H + .02, d, 'steel', DARK); b.look(a - .12, y + H - .06, g, e + .12, y + H + .02, g + .12, 'steel', DARK); b.look(a - .12, y + H - .06, d, a, y + H + .02, g, 'steel', DARK); b.look(e, y + H - .06, d, e + .12, y + H + .02, g, 'steel', DARK); b.look(a - .1, y + TOP + .6, d - .1, e + .1, y + TOP + .7, g + .1, 'dark', '#050505') }
   const cut = shaft ? [...holes, shaft] : holes, sky = []
-  if (n === PARTS - 1) sky.push(...daylight(b, c, at))
+  if (n === PARTS - 1) { sky.push(...daylight(b, c, at)); k.out(x, y, z, 2.3, 'Up to the light'); b.take(x - 2, z - 2, x + 2, z + 2, y, y + 3, 'way') }
   b.slab(x - B / 2, z - B / 2, x + B / 2, z + B / 2, y + TOP, TOP - H, ...look.roof, [...cut, ...sky])
   for (const [i, j] of lows) b.box(x + at(i) - 1, y + 2.1, z + at(j) - 1, x + at(i) + 1, y + H + .1, z + at(j) + 1, look.m, look.c)
   // Only where somebody can see it, in rows as long as they get.
