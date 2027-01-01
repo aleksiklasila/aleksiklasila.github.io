@@ -67,7 +67,7 @@ function note(b, f, at, d, v, soft = .25) {
   lay(b, l, at, v)
 }
 // A throat: a rough buzz and some breath through the shapes of a mouth.
-function voice(b, { at = 0, from, to, l: len, v, mouth, end = mouth, rough = .3, breath = .3, beat = 0, a = .06, up = 1 }) {
+function voice(b, { at = 0, from, to, l: len, v, mouth, end = mouth, rough = .3, breath = .3, beat = 0, a = .06, up = 1, dark = 0 }) {
   const n = Math.min(b.length - Math.round(at * RATE), Math.ceil(len * RATE)), src = new Float32Array(n), all = new Float32Array(n)
   let p = 0, shake = 0
   for (let i = 0; i < n; i++) {
@@ -81,6 +81,7 @@ function voice(b, { at = 0, from, to, l: len, v, mouth, end = mouth, rough = .3,
   }
   mouth.forEach((f, k) => { const l = filter(src.slice(), 'band', f, end[k], 5 + k * 2); for (let i = 0; i < n; i++) all[i] += l[i] / (1 + k * .55) })
   for (let i = 0; i < n; i++) { const t = i / RATE; all[i] = Math.tanh(all[i] * 2.2) * Math.min(1, t / a) * Math.min(1, (n - i) / RATE / (len * .45)) }
+  if (dark) filter(all, 'low', dark)
   lay(b, all, at, v)
 }
 // Pushes everything into a soft ceiling: louder and thicker without a higher peak.
@@ -240,7 +241,7 @@ const REST = {
   urchin: one(.45, 3, b => { thump(b, 240, 62, .02, .12, 1); noise(b, 'low', 1300, 300, .07, .7); noise(b, 'band', 420, 260, .09, .5, { q: 2.2 }); press(b, 1.8); clack(b, .1, 1500, .16, .8) }, .85),
   salamander: one(.3, 4, b => { noise(b, 'low', 900, 520, .16, .9, { a: .03 }); noise(b, 'band', 1900, 1200, .13, .3, { a: .02 }); noise(b, 'low', 130, 90, .18, .5, { a: .03 }) }, .5),
   stab: one(.3, 3, b => { slide(b, 0, .055, 700, 2600, .7); noise(b, 'high', 4200, 6000, .05, .18, { at: .03, a: .02 }); ring(b, 3900, .05, .06, { at: .05 }) }, .4),
-  boom: one(1.5, 2, b => { noise(b, 'high', 1500, 700, .012, .8, { a: .0002 }); noise(b, 'low', 3400, 110, .3, 1.1); thump(b, 120, 30, .05, .42, 1.3); thump(b, 62, 27, .2, .6, .7, { at: .01, a: .012 }); noise(b, 'band', 480, 160, .4, .5, { at: .02, a: .02 }); press(b, 3); for (let i = 0; i < 16; i++) noise(b, 'band', some(700, 2900), 700, .014, some(.03, .11), { at: .2 + rnd() ** 1.6 * 1 }) }, .95),
+  boom: one(1.5, 2, b => { noise(b, 'high', 1500, 700, .012, .8, { a: .0002 }); noise(b, 'low', 2300, 160, .34, 1.1); noise(b, 'band', 1100, 380, .2, .6, { q: .5 }); noise(b, 'band', 620, 240, .34, 1, { at: .008, a: .008, q: .6 }); thump(b, 125, 38, .05, .36, .62); thump(b, 62, 30, .2, .5, .22, { at: .01, a: .012 }); press(b, 2.6); for (let i = 0; i < 16; i++) noise(b, 'band', some(700, 2900), 700, .014, some(.03, .11), { at: .2 + rnd() ** 1.6 * 1 }) }, .95),
   tink: one(.25, 3, b => { ring(b, some(1500, 1900), .07, .6, { set: [1, 1.71, 2.63] }); noise(b, 'band', 900, 600, .014, .6) }, .35),
   // A bullet that goes past: it is faster than its sound, so a snap, then the air.
   near: one(.3, 4, b => { noise(b, 'high', 2600, 1500, .006, 1, { a: .0001 }); noise(b, 'band', 1300, 900, .014, .6); slide(b, .012, .045, some(3600, 4600), 1100, .3) }, .5),
@@ -264,17 +265,17 @@ const REST = {
   beep: one(.14, 1, b => { note(b, 2050, 0, .06, 1, .5) }, .3),
   tap: one(.06, 1, b => { noise(b, 'band', 2100, 1500, .008, .5, { q: 1.5 }); note(b, 700, 0, .018, .6) }, .14),
   thud: one(.7, 2, b => { thump(b, 105, 32, .04, .26, 1.2); noise(b, 'low', 700, 90, .14, .9); press(b, 2) }, .9),
-  groan: one(1.3, 4, b => { const f = some(72, 112); voice(b, { from: f, to: f * some(.65, .85), l: some(.7, 1.2), v: 1, mouth: [some(380, 520), some(800, 1050), 2300], end: [330, 720, 2100], rough: .65, breath: .55, a: .14, up: 1.25 }) }, .42),
+  groan: one(1.3, 4, b => { const f = some(72, 112); voice(b, { from: f, to: f * some(.65, .85), l: some(.7, 1.2), v: 1, mouth: [some(380, 520), some(800, 1050), 2300], end: [330, 720, 2100], dark: 1500, rough: .65, breath: .55, a: .14, up: 1.25 }) }, .42),
   squeak: one(.45, 4, b => { for (let i = 0; i < 4; i++) { const f = some(1500, 2300), l = room(some(.04, .08)); let p = 0; for (let k = 0; k < l.length; k++) { const t = k / l.length; p += f * (1 + .6 * Math.sin(Math.PI * t)) / RATE; l[k] = Math.tanh(Math.sin(p * TAU) * 2) * Math.sin(Math.PI * t) * (.7 + rnd() * .3) } lay(b, l, i * .085 + some(0, .03), some(.3, .7)) } }, .16),
-  growl: one(.85, 3, b => { const f = some(74, 98); voice(b, { from: f, to: f * .82, l: .75, v: 1, mouth: [420, 980, 2400], end: [520, 1200, 2500], rough: .8, breath: .7, beat: some(21, 27), a: .08, up: 1.2 }) }, .42),
+  growl: one(.85, 3, b => { const f = some(74, 98); voice(b, { from: f, to: f * .82, l: .75, v: 1, mouth: [420, 980, 2400], end: [520, 1200, 2500], dark: 1400, rough: .8, breath: .7, beat: some(21, 27), a: .08, up: 1.2 }) }, .42),
   click: one(.5, 4, b => { const n = 5 + rnd() * 6 | 0; for (let i = 0; i < n; i++) { const at = i * .045 + some(0, .02); noise(b, 'band', some(2300, 3900), 1800, .008, some(.5, 1), { at, q: 3 }); ring(b, some(700, 1100), .012, .3, { at }) } }, .34),
   hiss: one(.8, 3, b => { noise(b, 'band', 3400, 5600, .4, 1, { a: .1, q: 1.4 }); voice(b, { from: 190, to: 130, l: .5, v: .22, mouth: WIDE, breath: .8 }) }, .3),
   shriek: one(.75, 3, b => { const f = some(330, 430); voice(b, { from: f, to: f * 1.1, l: .65, v: 1, mouth: [950, 1900, 3300], end: [800, 1500, 3000], rough: .55, breath: .45, a: .03, up: 1.9 }) }, .36),
-  claw: one(.55, 3, b => { slide(b, .14, .09, 800, 2400, .8); noise(b, 'low', 1100, 420, .05, .7, { at: .27 }); voice(b, { from: 110, to: 80, l: .34, v: .6, mouth: LOW, rough: .7, breath: .6 }) }, .42),
-  roar: one(1.7, 2, b => { voice(b, { from: 84, to: 46, l: 1.55, v: 1, mouth: [480, 950, 2200], end: [300, 680, 1900], rough: .8, breath: .7, a: .09, up: 1.5 }); voice(b, { from: 42, to: 30, l: 1.4, v: .7, mouth: [130, 260, 600], rough: .5, breath: .2, a: .1, up: 1.3 }); press(b, 1.8) }, .85),
+  claw: one(.55, 3, b => { slide(b, .14, .09, 800, 2400, .8); noise(b, 'low', 1100, 420, .05, .7, { at: .27 }); voice(b, { from: 110, to: 80, l: .34, v: .6, mouth: LOW, dark: 1500, rough: .7, breath: .6 }) }, .42),
+  roar: one(1.7, 2, b => { voice(b, { from: 84, to: 46, l: 1.55, v: 1, mouth: [480, 950, 2200], end: [300, 680, 1900], dark: 1400, rough: .8, breath: .7, a: .09, up: 1.5 }); voice(b, { from: 42, to: 30, l: 1.4, v: .7, mouth: [130, 260, 600], rough: .5, breath: .2, a: .1, up: 1.3 }); press(b, 1.8) }, .85),
   spit: one(.4, 2, b => { voice(b, { from: 95, to: 190, l: .2, v: .5, mouth: LOW, rough: .8, breath: .9, a: .02 }); noise(b, 'band', 700, 1900, .07, .9, { at: .1, q: 1.2, a: .015 }); thump(b, 240, 480, .03, .05, .35, { at: .12 }) }, .5),
   burst: one(.9, 2, b => { thump(b, 160, 50, .03, .16, 1); noise(b, 'low', 2100, 260, .16, 1); for (let i = 0; i < 12; i++) { const f = some(280, 900); thump(b, f, f * 1.7, .02, .025, some(.1, .3), { at: some(.06, .55) }) } noise(b, 'high', 3400, 4600, .3, .16, { at: .06, a: .05 }) }, .8),
-  fallen: one(.7, 3, b => { voice(b, { from: 100, to: 58, l: .34, v: .7, mouth: LOW, rough: .7, breath: .7, a: .02 }); thump(b, 105, 50, .02, .09, 1, { at: .27 }); noise(b, 'low', 900, 260, .06, .7, { at: .27 }) }, .45),
+  fallen: one(.7, 3, b => { voice(b, { from: 100, to: 58, l: .34, v: .7, mouth: LOW, dark: 1500, rough: .7, breath: .7, a: .02 }); thump(b, 105, 50, .02, .09, 1, { at: .27 }); noise(b, 'low', 900, 260, .06, .7, { at: .27 }) }, .45),
   gate: one(1.6, 2, b => { for (let i = 0; i < 7; i++) { ring(b, some(170, 420), .14, some(.3, .6), { at: i * .07 + some(0, .03) }); noise(b, 'band', some(700, 1600), 500, .035, .5, { at: i * .07 + some(0, .03) }) } thump(b, 90, 36, .05, .4, 1.1, { at: .5 }); noise(b, 'low', 900, 110, .22, .8, { at: .5 }); press(b, 1.7) }, .85),
   fire: one(1.6, 2, b => { noise(b, 'low', 240, 900, .5, 1, { a: .12 }); noise(b, 'band', 1500, 800, .5, .3, { a: .1 }); for (let i = 0; i < 14; i++) noise(b, 'high', 2600, 2000, .005, some(.06, .22), { at: some(.1, 1.3) }) }, .45),
   lift: one(2, 1, b => { voice(b, { from: 62, to: 92, l: 1.35, v: .6, mouth: [180, 420, 900], rough: .1, breath: .2, a: .2 }); clack(b, 1.3, 900, .5, 1); note(b, 880, 1.35, .3, .3) }, .4),
