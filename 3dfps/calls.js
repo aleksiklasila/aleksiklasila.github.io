@@ -41,7 +41,7 @@ const VOICE = { rats: 'squeak', hound: 'growl', crawler: 'click', spider: 'click
 let next = 0
 export function moans(g, ears, play) {
   if (g.time < next && next - g.time < 3) return
-  next = g.time + .35 + Math.random() * .8
+  next = g.time + .7 + Math.random() * 1.3
   const l = g.soldiers.filter(p => p.zed && p.alive && ears.some(e => Math.hypot(p.x - e.x, p.z - e.z) < 22))
   if (l.length) { const p = l[Math.random() * l.length | 0]; play(VOICE[p.zed === 'boss' ? { rex: 'raptor', queen: 'spider', king: 'crab' }[formOf(p.zed, p.look)] || 'hulk' : p.zed] || 'groan', p.size > 1.2 ? 1.2 : .7, p) }
 }
