@@ -221,7 +221,7 @@ export const MORE = {
     start(b, 1.25)
     const { d } = b, k = b.r(.1, .2), g = b.r(0, TAU), e = b.r(0, TAU), R = b.r(1.85, 2.2) + d * .15, p = b.shape(round(a => R * (.95 + k * Math.cos(a * 2 + g) + .07 * Math.cos(a * 3 + e)), 52))
     b.far(p, .5, 1 - d * .28); hills(b, p, 6 + d * 2, .17 + d * .055); b.cupAt(p)
-    if (!d || b.maybe(.5)) b.strew(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.strew(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
+    if (!d || b.maybe(.5)) b.lay(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.lay(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
   } },
   shape: { name: 'The figure', make(b) {
     start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.5); if (b.d > 1) litter(b, p, .7); b.cupAt(p)
@@ -289,7 +289,7 @@ export const MORE = {
   dunes: { name: 'The dunes', make(b) {
     start(b, 1.25); const { d } = b, p = b.shape(box(b.r(1.7, 2.1), b.r(1.25, 1.5), .4)); b.far(p, .45, 1 - d * .28); hills(b, p, 7 + d * 2, .24 + d * .06); b.cupAt(p); 
     // The hills are the idea, with some holes or some sand between them.
-    if (d > 1 && b.maybe(.5)) b.strew(p, d + b.x, .6, (s, t) => b.drop(p, s, t, .17), .32); else if (b.maybe(.6)) b.strew(p, 2 + (d > 1), .8, (s, t) => b.zone(p, soft(b), s, t, b.r(.28, .42), b.r(.24, .34)), .38)
+    if (d > 1 && b.maybe(.5)) b.lay(p, d + b.x, .6, (s, t) => b.drop(p, s, t, .17), .32); else if (b.maybe(.6)) b.strew(p, 2 + (d > 1), .8, (s, t) => b.zone(p, soft(b), s, t, b.r(.28, .42), b.r(.24, .34)), .38)
   } },
   cart: { name: 'The mine cart', make(b) {
     const { d } = b, w = [.18, .16, .145, .13][d], H = b.r(.9, 1.2), W = .75; b.shift(H); b.at.y = H; start(b, b.r(1.3, 1.7))
@@ -407,7 +407,7 @@ export const MORE = {
     const R = b.r(1.4, 1.55), q = b.shape(box(R, R)), k = b.r(.6, .7), o = clamp(b.level.gate * 1.3, .3, .6), side = d ? b.pick([1, -1, 1, -1, 2]) : b.pick([0, 1, -1])
     // A small house within the walls, with a door that is seldom in front.
     for (let i = 0; i < 4; i++) { const g = i * Math.PI / 2, c = Math.round(Math.cos(g)), n = Math.round(Math.sin(g)), at = v => [q.mid + c * k - n * v, n * k + c * v], gap = i === (2 + side + 4) % 4 || !d && i === 2; if (gap) { b.bar(q, ...at(-k), ...at(-o / 2), .22); b.bar(q, ...at(o / 2), ...at(k), .22) } else b.bar(q, ...at(-k), ...at(k), .22) }
-    b.cup(q, q.mid, 0); if (d) b.strew(q, 1 + d, .6, (s, t) => { if (Math.max(Math.abs(s - q.mid), Math.abs(t)) > k + .2) b.post(q, s, t, .09) }, .22)
+    b.cup(q, q.mid, 0); if (d) b.lay(q, 1 + d, .6, (s, t) => { if (Math.max(Math.abs(s - q.mid), Math.abs(t)) > k + .2) b.post(q, s, t, .09) }, .22)
     for (const u of [-1, 1]) for (const v of [-1, 1]) b.hole.deco.push({ kind: 'turret', p: b.hole.patches.indexOf(q), s: q.mid + u * (R + .1), t: v * (R + .1) })
   } },
   chess: { name: 'The chessboard', make(b) {
@@ -483,7 +483,9 @@ export const MORE = {
   } },
   orchard: { name: 'The orchard', make(b) {
     const { d } = b; start(b); const p = b.shape(b.maybe(.5) ? outline(b, b.r(1.9, 2.2)) : box(b.r(1.9, 2.2), b.r(1.3, 1.6), .3)); b.far(p, .42, 1 - d * .28); if (d > 1) hills(b, p, 3, .16); b.cupAt(p)
-    b.strew(p, 7 + d * 3, [.66, .58, .52, .47][d], (s, t) => { b.post(p, s, t, .065); b.hole.deco.push({ kind: 'trunk', p: b.hole.patches.indexOf(p), s, t, h: b.r(.62, .8), r: b.r(.17, .24) }) }, .2)
+    // In rows, as one plants them, each row before the gaps of the last, and no tree quite in line.
+    const g = [.66, .6, .55, .51][d], room = b.room(p, g * .8, .2), plant = (s, t) => { b.post(p, s, t, .065); b.hole.deco.push({ kind: 'trunk', p: b.hole.patches.indexOf(p), s, t, h: b.r(.62, .8), r: b.r(.17, .24) }) }
+    for (let i = 0, s = .45; s < p.L - .3; i++, s += g * .95) for (let k = -4; k <= 4; k++) { const u = s + b.r(-.05, .05), v = (k + i % 2 / 2) * g * 1.15 + b.r(-.06, .06); if (room(u, v)) plant(u, v) }
   } },
   doors: { name: 'The revolving doors', make(b) {
     const { d } = b, n = 1 + (d > 0) + (d > 2), W = Math.max(1.3, b.w), o = .5; start(b, b.r(1.2, 1.6)); const p = b.line(n * 1.25 + .35, { w: W, flat: true }); let v = b.pick([-1, 1])
@@ -503,7 +505,7 @@ export const MORE = {
     const { d } = b, R = b.r(1.65, 1.85), r = .72, o = [.36, .3, .25, .21][d], g = [0, .7, 1.5, 2.2][d] * b.pick([-1, 1]) + b.r(-.3, .3), doors = d < 2 ? [Math.PI + g] : [Math.PI + g, g * .6]; start(b); const p = b.disc(R), n = 28
     for (let i = 0; i < n; i++) { const a = i / n * TAU, e = (i + 1) / n * TAU, m = (a + e) / 2; if (doors.every(k => Math.abs(Math.atan2(Math.sin(m - k), Math.cos(m - k))) > Math.asin(Math.min(1, o / r)))) b.bar(p, Math.cos(a) * r, Math.sin(a) * r, Math.cos(e) * r, Math.sin(e) * r, .2) }
     b.cup(p, b.r(-.15, .15), b.r(-.15, .15)); b.hole.deco.push({ kind: 'dome', p: b.hole.patches.indexOf(p), s: 0, t: 0, r, doors, o })
-    if (d) b.strew(p, 1 + d, .6, (s, t) => { if (Math.hypot(s, t) > r + .35) b.post(p, s, t, .1) }, .3)
+    if (d) b.lay(p, 1 + d, .6, (s, t) => { if (Math.hypot(s, t) > r + .35) b.post(p, s, t, .1) }, .3)
   } },
   beacon: { name: 'The lighthouse', make(b) {
     // The tower is in the way, and its beam sweeps around it.
@@ -536,7 +538,7 @@ export const MORE = {
     // Down in steps, and the cup may be on any of them.
     const { d } = b, R = b.r(1.7, 1.9), n = d === 1 ? 3 : 2, h = .1 + d * .02; b.shift(n * h); b.at.y = n * h; start(b); const p = b.disc(R)
     for (let i = 0; i < n; i++) { const r = R - .35 - i * (R - .7) / n; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -h, p: 1 - .17 / r }) }
-    const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.strew(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
+    const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.lay(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
   } },
   // Plain ones: one floor, one thought.
   gates: { name: 'The two gates', make(b) {
@@ -718,7 +720,7 @@ export const MORE = {
   pocket: { name: 'The billiards', make(b) {
     // A room with walls at a slant, and the cup around the corner of it.
     const { d } = b, q = b.maybe(.5) ? 1 : -1, X = b.r(1.3, 1.5), Z = b.r(1.2, 1.4); start(b); const p = b.shape([[-X, -Z * .45], [X * .55, -Z * .45], [X, 0], [X, Z], [-X * .1, Z], [-X * .1, Z * .45], [-X, Z * .45]].map(([s, t]) => [s, q * t])), m = p.mid
-    b.cup(p, m + X * b.r(.05, .2), q * b.m * Z * .76); b.bar(p, m + X * .32, q * b.m * Z * .42, m + X * (.55 + d * .05), q * b.m * Z * .5); if (d) b.strew(p, d, .55, (s, t) => b.post(p, s, t, .08, b.maybe(.4) ? 1.2 : 0))
+    b.cup(p, m + X * b.r(.05, .2), q * b.m * Z * .76); b.bar(p, m + X * .32, q * b.m * Z * .42, m + X * (.55 + d * .05), q * b.m * Z * .5); if (d) b.lay(p, d, .55, (s, t) => b.post(p, s, t, .08, b.maybe(.4) ? 1.2 : 0))
   } },
   funnel: { name: 'The funnel', make(b) {
     // All of it leads to the cup, or to what is behind it.
@@ -742,7 +744,7 @@ export const MORE = {
   wedge: { name: 'The wedge', make(b) {
     // The cup is in the sharpest corner there is.
     const { d } = b, q = b.maybe(.5) ? 1 : -1, X = b.r(1.4, 1.7), Z = b.r(1.3, 1.5); start(b, b.r(1.2, 1.6)); const p = b.shape([[-X, -Z * .6], [X * (q > 0 ? .35 : .1), -Z * .9], [X, q * Z], [X * (q > 0 ? .1 : .35), Z * .9], [-X, Z * .6]]), k = [.5, .56, .62, .66][d]
-    b.cup(p, p.mid + X * k, q * Z * k * .92); const l = {}; if (!p.inside(p.mid + X * k, q * Z * k * .92, -.2)) b.far(p, .3, .3); if (d) b.strew(p, d, .55, (s, t) => b.post(p, s, t, .08)); if (d > 1) hills(b, p, 2, .16); b.cupAt(p)
+    b.cup(p, p.mid + X * k, q * Z * k * .92); const l = {}; if (!p.inside(p.mid + X * k, q * Z * k * .92, -.2)) b.far(p, .3, .3); if (d) b.lay(p, d, .55, (s, t) => b.post(p, s, t, .08)); if (d > 1) hills(b, p, 2, .16); b.cupAt(p)
   } },
   saddle: { name: 'The saddle', make(b) {
     // Between two hills it is easy, over them it is not.

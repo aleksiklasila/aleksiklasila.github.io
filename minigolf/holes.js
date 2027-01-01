@@ -224,13 +224,19 @@ class Builder {
   // where each stands before a gap of the last, as an arrow, or as a bow before the cup.
   lay(p, n, gap, f, edge = .3) {
     if (n < 3) return this.strew(p, n, gap, f, edge)
-    const { cup } = this.hole, disc = p.kind === 'disc', m = disc ? 0 : p.mid ?? p.L / 2, size = Math.min(disc ? p.R : p.L / 2, p.w / 2), g = gap * 1.08, c = cup && p.local(cup.x, cup.z, {}), how = this.pick(['ring', 'rows', 'arrow', c ? 'bow' : 'rows']), l = []
-    if (how === 'ring') { const k = Math.max(size * .5, n * g / TAU), o = this.r(0, TAU); for (let i = 0; i < n; i++) l.push([m + Math.cos(o + i / n * TAU) * k, Math.sin(o + i / n * TAU) * k]) }
-    else if (how === 'rows') { const e = Math.max(2, Math.round(Math.sqrt(n))); for (let i = 0, j = 0; l.length < n; i++, j++) for (let k = 0, w = e + i % 2; k < w && l.length < n; k++) l.push([m + (i - (n / (e + .5) - 1) / 2) * g, (k - (w - 1) / 2) * g * 1.15]) }
-    else if (how === 'arrow') for (let i = 0; i < n; i++) { const k = Math.ceil(i / 2); l.push([m - size * .25 + k * g * .7, (i % 2 ? 1 : -1) * k * g * .8]) }
-    else { const a = Math.atan2(-c.t, (disc ? -p.R : 0) - c.s), k = Math.max(.62, gap); for (let i = 0; i < n; i++) { const o = a + (i - (n - 1) / 2) * g / k; l.push([c.s + Math.cos(o) * k, c.t + Math.sin(o) * k]) } }
-    const room = this.room(p, gap, edge), put = l.filter(([s, t]) => room(s, t))
-    put.forEach(([s, t], i) => f(s, t, i)); return put.length
+    const { cup } = this.hole, disc = p.kind === 'disc', m = disc ? 0 : p.mid ?? p.L / 2, size = Math.min(disc ? p.R : p.L / 2, p.w / 2), g = gap * 1.08, c = cup && p.local(cup.x, cup.z, {}), all = ['ring', 'rows', 'arrow', ...(c ? ['bow'] : [])], had = [...(p.busy || [])]
+    // Another one if too much of it has no room there.
+    while (all.length) {
+      const how = all.splice(this.rnd() * all.length | 0, 1)[0], l = []
+      if (how === 'ring') { const k = Math.max(size * .5, n * g / TAU), o = this.r(0, TAU); for (let i = 0; i < n; i++) l.push([m + Math.cos(o + i / n * TAU) * k, Math.sin(o + i / n * TAU) * k]) }
+      else if (how === 'rows') { const e = Math.max(2, Math.round(Math.sqrt(n))); for (let i = 0, j = 0; l.length < n; i++, j++) for (let k = 0, w = e + i % 2; k < w && l.length < n; k++) l.push([m + (i - (n / (e + .5) - 1) / 2) * g, (k - (w - 1) / 2) * g * 1.15]) }
+      else if (how === 'arrow') for (let i = 0; i < n; i++) { const k = Math.ceil(i / 2); l.push([m - size * .25 + k * g * .7, (i % 2 ? 1 : -1) * k * g * .8]) }
+      else { const a = Math.atan2(-c.t, (disc ? -p.R : 0) - c.s), k = Math.max(.62, gap); for (let i = 0; i < n; i++) { const o = a + (i - (n - 1) / 2) * g / k; l.push([c.s + Math.cos(o) * k, c.t + Math.sin(o) * k]) } }
+      const room = this.room(p, gap, edge), put = l.filter(([s, t]) => room(s, t))
+      if (put.length >= Math.max(2, n * .7)) { put.forEach(([s, t], i) => f(s, t, i)); return put.length }
+      p.busy = [...had]
+    }
+    return this.strew(p, n, gap, f, edge)
   }
   // A cup as far from where one comes from as a place allows, edge from its edge.
   far(p, edge = .45, much = 1) {
