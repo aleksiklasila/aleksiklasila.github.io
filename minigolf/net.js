@@ -35,9 +35,11 @@ class Link {
     } catch { }
   }
   quick(text) {
-    const f = this.fast
-    if (f?.readyState !== 'open') return this.send(text)
-    if (f.bufferedAmount < 3000) try { f.send(text) } catch { }
+    const f = this.fast?.readyState === 'open' ? this.fast : null
+    // Where the last ones still wait, this would only be old when it gets there.
+    if (((f || this.c.dataChannel)?.bufferedAmount || 0) > 3000) return
+    if (!f) return this.send(text)
+    try { f.send(text) } catch { }
   }
 
   send(text) {

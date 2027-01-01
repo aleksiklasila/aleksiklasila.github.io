@@ -118,7 +118,7 @@ export function fine(m, n) {
   const seat = i => Number.isInteger(i) && i >= 0 && i < n
   return seat(m.i) && num(m.a, m.p, m.c, m.k) && Array.isArray(m.w) && m.w.length > 0 && m.w.length <= n && m.w.some(o => o?.i === m.i) && Array.isArray(m.e) && m.e.length < 4000
     && m.w.every(o => o && seat(o.i) && Array.isArray(o.l) && o.l.length >= 8 && o.l.length % 4 === 0 && num(...o.l) && o.l.every((v, k) => k % 4 || k < 4 || v >= o.l[k - 4]) && o.l.at(-4) <= LONGEST / STEP && ['in', 'out', 'still'].includes(o.how) && Array.isArray(o.at) && o.at.length === 3 && num(...o.at))
-    && m.e.every(e => Array.isArray(e) && num(e[0]) && SOUNDS.has(e[1]) && seat(e[4]))
+    && m.e.every(e => Array.isArray(e) && num(e[0], e[3]) && SOUNDS.has(e[1]) && (e[1] === 'ground' ? typeof e[2] === 'string' : num(e[2])) && seat(e[4]))
 }
 
 // How far the clock here should be changed to go with the host's: by the messages of

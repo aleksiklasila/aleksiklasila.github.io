@@ -392,7 +392,7 @@ function quit() {
   round = null; stage = 'menu'; lead = null; seats = []
   divide([]); layout(); screens[0].eye.free = null
   document.body.classList.add('menu'); $('hud').hidden = true
-  close(); if (room) meet_(); else home(); showcase()
+  close(); if (room?.host) { page = 'net'; told_() } else if (room) meet_(); else home(); showcase()
 }
 
 // What fingers, keys and controllers do on a screen.
@@ -635,7 +635,8 @@ function undone(s, k) {
 const sane = m => m.t === 'hit' ? fine(m, seats.length) : m.t === 'late' ? count_(m.k) : m.t === 'undo' && count_(m.k) && !!m.o && ['x', 'y', 'z', 'a', 'p'].every(k => Number.isFinite(m.o[k])) && count_(m.o.n)
 const aimed_ = m => { const s = m.no === serial && seats[m.i]; if (s && !s.mine && Number.isFinite(m.a) && Number.isFinite(m.p)) s.to = { a: m.a, p: clamp(m.p, 0, 1) } }
 
-function told_() { if (room?.host) { const list = crowd().filter(p => !p.bot).map(p => p.name); room.tell({ t: 'lobby', list, on: !!round }); if (page === 'net' && !round) meet_() } }
+function told_() { if (room?.host) { room.tell({ t: 'lobby', list: here(), on: !!round }); if (page === 'net' && !round) meet_() } }
+const here = () => crowd().filter(p => !p.bot).map(p => p.name)
 function host() {
   if (room) return
   room = new Room(null, {
@@ -714,7 +715,11 @@ function meet_(text) {
   if (round) return
   page = 'net'
   const up = room?.host && room.up, kids = [el('h2', {}, 'With friends online')]
-  const name = el('input', { className: 'name', maxLength: 12, placeholder: 'Your name', value: set.who[0] || '', autocomplete: 'off', spellcheck: false, 'aria-label': 'Your name', oninput: e => { set.who = Array.from({ length: 6 }, (_, k) => k ? set.who[k] || '' : e.target.value); save() }, onchange: () => { if (guest()) hi(); else told_() } })
+  const name = el('input', { className: 'name', maxLength: 12, placeholder: 'Your name', value: set.who[0] || '', autocomplete: 'off', spellcheck: false, 'aria-label': 'Your name', oninput: e => { set.who = Array.from({ length: 6 }, (_, k) => k ? set.who[k] || '' : e.target.value); save() }, onchange: () => {
+    if (guest()) return hi()
+    // The page is not drawn anew, or the button that was just pressed would be gone.
+    if (room) { const l = here(); room.tell({ t: 'lobby', list: l, on: false }); const p = $('pages').querySelector('.here'); if (p) p.textContent = l.join(', ') }
+  } })
   kids.push(el('div', { className: 'row' }, el('span', {}, 'Your name'), name))
   if (!room) {
     const code = el('input', { className: 'code', maxLength: 9, placeholder: 'Code', value: typed, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, 'aria-label': 'Code of the room', oninput: e => { typed = e.target.value } }), says = el('p', { className: 'about', role: 'status' }, typeof text === 'string' ? text : '')
@@ -728,12 +733,12 @@ function meet_(text) {
       pic.innerHTML = `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="QR code of the invite"><path d="${d}"/></svg>`
       kids.push(el('div', { className: 'invite' }, pic, el('div', { className: 'stack' }, el('output', {}, room.code), el('div', { className: 'acts' }, copy, navigator.share ? button('Share', () => navigator.share({ title: 'Minigolf', url: address() }).catch(() => { })) : null))), link_)
     } else kids.push(el('p', { role: 'status' }, tells_ || 'Opening a room…'))
-    kids.push(people_(crowd().filter(p => !p.bot).map(p => p.name)), button('Play', () => start({ count: set.count, no: set.no }), true), el('div', { className: 'acts' }, button('Course and rules', home), button('Close the room', closeRoom)))
+    kids.push(people_(here()), button('Play', () => start({ count: set.count, no: set.no }), true), el('div', { className: 'acts' }, button('Course and rules', home), button('Close the room', closeRoom)))
   } else kids.push(party.length ? people_(party) : null, el('p', { role: 'status' }, tells_), el('div', { className: 'acts' }, button('Settings', () => { page = 'settings'; draw(...settings(meet_)) }), button('Leave the room', closeRoom)))
   if (!room) kids.push(button('Back', home))
   draw(...kids)
 }
-const people_ = l => el('div', { className: 'row' }, el('span', {}, 'Here'), el('p', {}, l.join(', ')))
+const people_ = l => el('div', { className: 'row' }, el('span', {}, 'Here'), el('p', { className: 'here' }, l.join(', ')))
 
 // ---- what is on the screen
 
@@ -829,7 +834,7 @@ function card(next = false) {
 function pause() {
   if (sheet || !round) return
   open(online() ? 'Menu' : 'Pause', close, '340px', el('div', { className: 'stack' }, button('Go on', close, true), course.hole && !guest() ? button('Start again', () => start(course, round.players)) : null, guest() ? null : button('Skip this hole', skip), !guest() && !course.count && round.hole ? button('That was enough', () => { close(); plans.length = round.hole; round.stop(); finale() }) : null, button('Scorecard', () => { close(); card() }), button('Settings', () => { open(null, () => { close(); pause() }, '430px', ...settings(() => { close(); pause() })) }), button('How to play', () => open('How to play', () => { close(); pause() }, '430px', how(), button('Back', () => { close(); pause() }, true))),
-    guest() ? button('Leave the room', closeRoom) : button(room ? 'End the round for all' : 'Give up the round', quit)), el('p', { className: 'about' }, `${PLACES[hole.place].name}, ${LONGS[hole.long].name.toLowerCase()}. ${hole.name}`), foot())
+    guest() ? button('Leave the room', closeRoom) : button(room ? 'End the round for all' : 'Give up the round', quit)), el('p', { className: 'about' }, `${PLACES[hole.place].name}, ${LONGS[hole.long].name.toLowerCase()}. ${hole.name}${room ? `. Room ${room.code}, friends can come in for the next round` : ''}`), foot())
 }
 
 // ---- the menu
@@ -847,12 +852,12 @@ const leave = () => { if (guest()) return meet_(); if (page === 'level') levels(
 function home() {
   if (guest()) return meet_()
   page = 'home'
-  const change = o => { Object.assign(set, o); told_(); if (set.people + set.bots < 1) set.people = 1; save(); home(); if ('no' in o) showcase() }
+  const change = o => { Object.assign(set, o); if (set.people + set.bots < 1) set.people = 1; told_(); save(); home(); if ('no' in o) showcase() }
   const count = (label, k, min, max) => el('div', { className: 'row' }, el('span', {}, label), el('div', { className: 'step' }, ...[-1, 0, 1].map(d => d ? Object.assign(button(d < 0 ? '−' : '+', () => change({ [k]: clamp(set[k] + d, min, max) })), { ariaLabel: `${d < 0 ? 'Fewer' : 'More'}: ${label}` }) : el('b', {}, String(set[k])))))
   const best = set.best[`v6 ${set.count} ${set.no.join()}`]
   const sift = no => change({ no })
   draw(
-    room ? el('div', { className: 'group' }, el('p', {}, `Room ${room.code}: ${crowd().filter(p => !p.bot).map(p => p.name).join(', ')}`), button('Show the room', meet_)) : null,
+    room ? el('div', { className: 'group' }, el('p', {}, `Room ${room.code}: ${here().join(', ')}`), button('Show the room', meet_)) : null,
     group('Places', filters('Places', sift, true)),
     group('Holes', pick('How many', LENGTHS.map(n => [n, n ? String(n) : 'Endless']), set.count, n => change({ count: n })), filters('Length', sift), filters('Difficulty', sift)),
     group('On the course', filters('On the course', sift, true)),
@@ -938,6 +943,7 @@ const HOW = [
 function how() {
   const { input } = screens[0], k = input.kind === 'pad' || pads().length ? 1 : phone || input.kind === 'touch' ? 0 : -1, l = k >= 0 ? [HOW[k], ...HOW.filter((_, i) => i !== k && !(phone && i === 2))] : HOW
   return el('div', { className: 'stack' }, el('p', { className: 'text' }, `Get the ball into the cup with as few strokes as you can. Off the course ${set.out ? 'costs one stroke more' : 'the stroke counts, but nothing more'}${set.limit === 'none' ? '' : `, and after ${set.limit === 'tight' ? 'twice the par' : `${LIMIT} (more on a hole with a high par)`} the ball is picked up`}. A ball that is too fast jumps over the cup.`),
+    el('p', { className: 'text' }, 'With friends online, one opens a room and the others come in with its code, each on a phone or computer of their own. The rules of whoever opened it count.'),
     ...l.map(([name, rows]) => el('table', { className: 'how' }, el('caption', { style: 'text-align:left;font-weight:750;padding:4px 0' }, name), el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, c))))))))
 }
 function helps() { page = 'how'; draw(el('h2', {}, 'How to play'), how(), button('Back', home, true)); $('menu').scrollTop = 0 }
