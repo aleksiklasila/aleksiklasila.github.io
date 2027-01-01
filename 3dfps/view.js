@@ -438,18 +438,18 @@ export class View {
     }
     if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
-    const away = new Group(), haze = this.murkInk.clone(), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps }, deep: { value: map.murk ? 24 : 13 }, mistInk: { value: this.scene.fog.color }, thick: { value: map.murk ? 1 : .62 } },
+    const away = new Group(), haze = this.murkInk.clone(), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(map.site === 'apex' ? .62 : .8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps }, deep: { value: map.murk ? 24 : map.site === 'apex' ? 30 : 13 }, mistInk: { value: this.scene.fog.color }, thick: { value: map.murk ? 1 : .62 }, rise: { value: map.site === 'apex' ? 62 : 0 } },
       vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
       // A side in the sun and one that is not, paler at its foot, and rows of windows on
       // a town: some of them lit at night.
-      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform vec3 mistInk; uniform float town, lamps, deep, thick;
+      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform vec3 mistInk; uniform float town, lamps, deep, thick, rise;
         void main() { vec3 n = normalize(cross(dFdx(at), dFdy(at))), c = ink * (dot(n, sunAt) > .12 ? 1.13 : n.y > .6 ? 1.05 : .84);
           if (town > .5 && abs(n.y) < .5) {
             float u = dot(at.xz, vec2(-n.z, n.x)); vec2 g = vec2(u / 3.6, at.y / 3.9), i = floor(g), k = fract(g), e = fwidth(g); float r = fract(sin(dot(i, vec2(12.99, 78.23))) * 43758.5);
             float w = smoothstep(.24 - e.x, .24 + e.x, k.x) * smoothstep(.8 + e.x, .8 - e.x, k.x) * smoothstep(.3 - e.y, .3 + e.y, k.y) * smoothstep(.78 + e.y, .78 - e.y, k.y) * smoothstep(1.1, .5, max(e.x, e.y));
             c = mix(c, r < min(lamps, 1.) * .12 ? vec3(1., .72, .34) * .8 : c * .74, w);
           }
-          float low = thick * exp(-max(at.y, 0.) / deep); gl_FragColor = vec4(mix(c, haze, low), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n if (thick > .9) gl_FragColor.rgb = mix(gl_FragColor.rgb, mistInk, min(1., low * 1.15)); }` })
+          float low = thick * exp(-max(at.y + rise, 0.) / deep); gl_FragColor = vec4(mix(c, haze, low), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n if (thick > .9) gl_FragColor.rgb = mix(gl_FragColor.rgb, mistInk, min(1., low * 1.15)); }` })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
     if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
     else if (map.site === 'rig') {
@@ -485,6 +485,10 @@ export class View {
       // Table mountains in the haze.
       const r = dice(map.seed + 5)
       for (let i = 0; i < 22; i++) { const a = (i + r() * .7) / 22 * 6.283, d = 300 + r() * 160, h = 26 + r() * 46, w = 34 + r() * 60, m = new Mesh(new CylinderGeometry(w * .72, w * 1.25, h, 9), gray); m.scale.z = .6 + r() * .5; m.rotation.y = r() * 3; m.position.set(Math.sin(a) * d, h / 2 - 2, Math.cos(a) * d); away.add(m); if (r() < .5) { const t = new Mesh(new CylinderGeometry(w * .3, w * .5, h * .5, 8), gray); t.position.set(m.position.x, h * 1.2, m.position.z); away.add(t) } }
+    } else if (map.site === 'apex') {
+      // Other towers, seen from as high as they are, and the streets far below them.
+      const r = dice(map.seed + 5)
+      for (let i = 0; i < 150; i++) { const a = r() * 6.283, d = 62 + 330 * Math.sqrt(r()), w = 16 + r() * 16, e = 16 + r() * 14, h = 40 + r() * 75 + (r() < .22 ? r() * 70 : 0), l = [[0, h / 2, 0, w, h, e], [0, h + .5, 0, w + 1.2, 1, e + 1.2]], k = r(); if (k < .3) l.push([0, h + 6, 0, w * .6, 12, e * .6], [0, h + 20, 0, .7, 18, .7]); else if (k < .6) l.push([w * .2, h + 2.5, 2, 5, 4, 6], [-w * .25, h + 4, -2, .5, 8, .5]); far(Math.sin(a) * d, Math.cos(a) * d, l, -110).rotation.y = r() < .7 ? 0 : r() }
     } else {
       for (let i = 0; i < 46; i++) { const a = i / 46 * 6.283, d = 210 + 90 * Math.abs(Math.sin(i * 4.1)), h = 14 + 44 * Math.abs(Math.sin(i * 2.7 + map.seed)) ** 2, w = 18 + 14 * Math.abs(Math.sin(i * 9)), k = Math.abs(Math.sin(i * 5.3 + map.seed)), l = [[0, h / 2, 0, w, h, 18], [0, h + .5, 0, w + 1.2, 1, 19.2]]
         // No two roofs alike: steps, a tank on legs, a mast, a hut.

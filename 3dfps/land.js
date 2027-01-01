@@ -31,7 +31,8 @@ export class Land {
   }
 
   // Puts it into a map. of: what the ground is made of at a place, for the feet.
-  put(b, { m, c, of = () => m, low = -7, inks }) {
+  // X, Z: how far somebody can get, further out it is only seen.
+  put(b, { m, c, of = () => m, low = -7, inks, X = this.X, Z = this.Z }) {
     const W = this.X * 2 / CELL, D = this.Z * 2 / CELL, top = new Int16Array(W * D), kind = new Array(W * D)
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
       const x = i * CELL - this.X, z = j * CELL - this.Z
@@ -39,7 +40,7 @@ export class Land {
     }
     // As few boxes as there can be: as long as it is level, then as wide. Not too
     // large, or all of them would be asked everywhere.
-    const done = new Uint8Array(W * D), same = (k, o) => !done[o] && top[o] === top[k] && kind[o] === kind[k], MOST = 24
+    const done = Uint8Array.from(top, (_, k) => { const x = (k % W + .5) * CELL - this.X, z = ((k / W | 0) + .5) * CELL - this.Z; return Math.abs(x) > X || Math.abs(z) > Z ? 1 : 0 }), same = (k, o) => !done[o] && top[o] === top[k] && kind[o] === kind[k], MOST = 24
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
       const k = j * W + i
       if (done[k]) continue

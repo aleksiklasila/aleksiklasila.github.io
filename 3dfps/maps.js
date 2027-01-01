@@ -16,6 +16,7 @@ import { tunnel, TUNNELS } from './tunnel.js'
 import { cube, CUBES } from './cube.js'
 import { ferry, SHIPS } from './ferry.js'
 import { shutter, ROOMS } from './shutter.js'
+import { tower, TOWERS } from './tower.js'
 import { park, PARKS } from './park.js'
 import { hollow, HOLLOWS } from './hollow.js'
 import { lift } from './doors.js'
@@ -31,6 +32,7 @@ export const SITES = {
   lock: { name: 'Shutter Room', size: 'Small', make: shutter, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
   ice: { name: 'White Hollow', size: 'Large', make: hollow, plans: HOLLOWS, about: 'A tower in the snow, seen from everywhere. Huts and hills beside it, a tunnel below' },
   park: { name: 'Green Park', size: 'Large', make: park, plans: PARKS, about: 'Hills, hollows and water, and little else to hide behind. The city is right outside the fence' },
+  apex: { name: 'Top Floor', size: 'Medium', make: tower, plans: TOWERS, about: 'The highest floor of a tower, and its roof. Glass all around, and a long way down' },
   // For a survival, see horde.js: these have stages.
   house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house until help arrives. The cellar and the attic open up on the way' },
   street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'One long road through the city to the helicopter, with all of them behind you' },

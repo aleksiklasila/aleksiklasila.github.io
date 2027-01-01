@@ -43,6 +43,7 @@ const OF = {
   missile: { any: ['gray', 'dawn', 'moon', 'dusk'], day: ['gray', 'noon'], dusk: ['dusk', 'dawn'], night: ['moon'] },
   ice: { any: ['frost', 'snow', 'moon', 'dawn'], day: ['frost', 'snow'], dusk: ['dusk', 'dawn'], night: ['moon'] },
   park: { any: ['noon', 'dawn', 'gray', 'dusk', 'rain'], day: ['noon', 'gray', 'rain'], dusk: ['dusk', 'dawn'], night: ['moon', 'fog'] },
+  apex: { any: ['dusk', 'noon', 'moon', 'dawn', 'rain'], day: ['noon', 'gray', 'rain'], dusk: ['dusk', 'dawn'], night: ['moon', 'storm'] },
   lock: { any: ['lit'] },
   house: { any: ['night', 'fog', 'night', 'storm'], day: ['gray', 'rain'], dusk: ['dusk'], night: ['night', 'fog', 'storm'] },
   street: { any: ['ember', 'night', 'dusk', 'fog'], day: ['gray', 'rain'], dusk: ['dusk', 'ember'], night: ['night', 'fog'] },

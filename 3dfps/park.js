@@ -62,7 +62,7 @@ export function park(r, q, plan) {
   const patch = Array.from({ length: 400 }, () => q()), spot = (x, z) => { const u = x / 7 + 50, v = z / 7 + 50, i = Math.floor(u), j = Math.floor(v), a = soft(u - i), c = soft(v - j), n = (i, j) => patch[(j % 20) * 20 + i % 20]; return (n(i, j) * (1 - a) + n(i + 1, j) * a) * (1 - c) + (n(i, j + 1) * (1 - a) + n(i + 1, j + 1) * a) * c }
   // Dry on top, green below, bare where it is steep or under water.
   const inks = (x, y, z) => { const t = (y > 0 ? y / (hi + 1) : -y / (lo - 1)) * .7 + (spot(x, z) - .5) * 1.3, [p, o, s] = t > 0 ? [G[1], G[2], t] : [G[1], G[0], -t], steep = Math.max(Math.abs(land.at(x + 1, z) - land.at(x - 1, z)), Math.abs(land.at(x, z + 1) - land.at(x, z - 1))) / 2, d = Math.max(soft((steep - .62) * 2.4), K.sea > -20 ? soft((K.sea + .35 - y) * 2.2) : 0); return p.map((v, n) => { const c = v + (o[n] - v) * Math.min(1, Math.max(0, s)); return c + (bed[n] - c) * d * .85 }) }
-  land.put(b, { m: 'grass', c: '#ffffff', inks, of: (x, z) => cells.has(Math.floor(x * 2) + ',' + Math.floor(z * 2)) ? 'gravel' : 'grass' })
+  land.put(b, { X: L + .5, Z: W + .5, m: 'grass', c: '#ffffff', inks, of: (x, z) => cells.has(Math.floor(x * 2) + ',' + Math.floor(z * 2)) ? 'gravel' : 'grass' })
   for (const l of lines) land.lay(b, l, width, 'sand', '#e6dcc8')
 
   K.build?.(b, F)
