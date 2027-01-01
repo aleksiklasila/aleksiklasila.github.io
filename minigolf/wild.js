@@ -849,11 +849,6 @@ export const MORE = {
     // In through the neck, and then there is much room to be wrong in.
     const { d } = b, w = [.6, .5, .42, .36][d]; start(b, b.r(1.5, 1.9)); b.line(b.r(.6, .9), { w, flat: true }); const p = b.shape(box(b.r(1.2, 1.4), b.r(.85, 1), .35)); b.far(p, .3, .6); if (d) b.strew(p, 1 + (d > 1), .6, (s, t) => b.post(p, s, t, .08))
   } },
-  wedge: { name: 'The wedge', make(b) {
-    // The cup is in the sharpest corner there is.
-    const { d } = b, q = b.maybe(.5) ? 1 : -1, X = b.r(1.4, 1.7), Z = b.r(1.3, 1.5); start(b, b.r(1.2, 1.6)); const p = b.shape([[-X, -Z * .6], [X * (q > 0 ? .35 : .1), -Z * .9], [X, q * Z], [X * (q > 0 ? .1 : .35), Z * .9], [-X, Z * .6]]), k = [.5, .56, .62, .66][d]
-    b.cup(p, p.mid + X * k, q * Z * k * .92); const l = {}; if (!p.inside(p.mid + X * k, q * Z * k * .92, -.2)) b.far(p, .3, .3); if (d) b.lay(p, d, .55, (s, t) => b.post(p, s, t, .08)); if (d > 1) hills(b, p, 2, .16); b.cupAt(p)
-  } },
   saddle: { name: 'The saddle', make(b) {
     // Between two hills it is easy, over them it is not.
     const { d } = b, W = b.w + .7, h = .16 + d * .04; start(b); const p = b.line(b.r(2, 2.4), { w: W, flat: true }), t = b.r(-.12, .12) * W; for (const e of [-1, 1]) p.bumps.push({ s: p.L / 2, t: t + e * W * .42, rs: .85, rt: W * .34, h }); if (d > 1) b.drop(p, p.L - .3, t, .15); b.green()
@@ -1106,6 +1101,29 @@ export const MORE = {
     // Between which two: what opens towards the back.
     const open = i => { const [s] = at(f + (i + .5) / n * TAU, 1); return s }, order = [...Array(n).keys()].sort((a, c) => open(c) - open(a)), i = order[b.maybe(.5) ? 0 : 1]; b.cup(p, ...at(f + (i + .5) / n * TAU, .46))
     b.hole.deco.push({ kind: 'octopus', p: b.hole.patches.indexOf(p), s: 0, t: 0, arms, face: Math.PI })
+  } },
+  saturn: { name: 'The ringed planet', make(b) {
+    // Fast enough, a ball goes up onto the ring, all around the planet, and is let go where the cup is. On the floor one has to go around the back of its pen.
+    const { d } = b, R = b.r(2.05, 2.15), q = b.side(70), e = q * b.m, r = .86, width = [.16, .145, .13, .12][d], c0 = .05, turn = b.r(196, 206) * RAD, H = .2 + d * .03; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), -q * b.r(40, 70)); const p = b.disc(R), f = p.a, n = 90, pts = [], ups = [], run = .55, all_ = run + turn * r + .12
+    const put = (s, t, l, a) => { const [x, z] = p.world(s, t), u = Math.sin(l / all_ * Math.PI), g = f + e * (a + Math.PI / 2), lean = .55 * clamp((l - run * .6) / .5, 0, 1) * clamp((all_ - l) / .5, 0, 1); pts.push([x, p.h(s, t) + BALL + H * u * u, z]); ups.push([Math.cos(g) * Math.sin(lean), Math.cos(lean), Math.sin(g) * Math.sin(lean)]) }
+    for (let i = 0; i <= n; i++) { const l = all_ * i / n, a = clamp((l - run) / r, 0, turn), over = Math.max(0, l - run - turn * r); put(c0 - Math.max(0, run - l) + Math.sin(a) * r + Math.cos(turn) * over, e * (r - Math.cos(a) * r + Math.sin(turn) * over), l, a) }
+    b.hole.tracks.push(track(pts, ups, { w: width, ring: true }))
+    // Two boards lead onto it.
+    for (const t of [-1, 1]) b.bar(p, c0 - run - .32, t * (width + [.2, .15, .11, .08][d]), c0 - run + .02, t * (width + .02), .1)
+    b.post(p, c0, e * r, .44)
+    const out = at => [c0 + Math.sin(turn) * r + Math.cos(turn) * at, e * (r - Math.cos(turn) * r + Math.sin(turn) * at)], cup = out(.46), g = e * turn, pen = [.36, .34, .32, .31][d], gap = 1.1, m = 9, side = a => [cup[0] + Math.cos(a) * pen, cup[1] + Math.sin(a) * pen]
+    b.cup(p, ...cup); for (let i = 0; i < m; i++) { const a = g + Math.PI + gap + (TAU - gap * 2) * i / m, z = a + (TAU - gap * 2) / m; b.bar(p, ...side(a), ...side(z), .14) }
+    b.hole.deco.push({ kind: 'saturn', p: b.hole.patches.indexOf(p), s: c0, t: e * r, r: .44 })
+  } },
+  pools: { name: 'The hot springs', make(b) {
+    // Round pools one below the other, in a zigzag. Each holds the ball, and with enough speed it gets over the rim and falls into the next one.
+    const { d } = b, n = 2 + (d > 0) + (d > 2), fall = b.r(.2, .26), w = [.85, .74, .64, .56][d]; b.shift(n * fall - fall); b.at.y = (n - 1) * fall; b.tee(b.line(b.r(1.1, 1.4))); let q = b.side(70)
+    for (let i = 0; i < n; i++) {
+      const last = i === n - 1, R = b.r(.82, .95) + last * .2, p = b.disc(R, i ? { enter: w + .06, apart: true } : {}), k = b.hole.patches.indexOf(p)
+      p.bumps.push({ s: 0, t: 0, rs: R * .88, rt: R * .88, h: last ? -.035 : -.05 - d * .008 }); b.hole.deco.push({ kind: 'pool', p: k, s: 0, t: 0, r: R * .66, y: last ? .016 : .03 + d * .005 })
+      if (last) { const a = b.pick([-1, 1]) * b.r(.7, 2.2), u = [.25, .36, .46, .54][d]; b.cup(p, Math.cos(a) * u, Math.sin(a) * u); b.cupAt(p); continue }
+      b.leave(p, q * b.r(.95, 1.35), w); q = -q; const { y } = b.at, rim = b.line(.36, { w, thin: true, keys: [[0, y], [.2, y + .045 + d * .012], [.36, y + .03]] }); rim.link = [k + 2]; open(b); b.last = null; b.at.y = y - fall
+    }
   } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.

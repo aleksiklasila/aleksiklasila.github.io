@@ -142,6 +142,12 @@ export function adorn(hole, look, mat, group) {
       const skin = mat({ color: '#e2603f' }), pale = mat({ color: '#f6b79c' }), white = mat({ color: '#fff' }), dark = mat({ color: '#1d1d26' }), lump = (r, x, y, z, k, h = 1) => { const o = solid(new SphereGeometry(r, 16, 12), k, x, y, z); o.scale.y = h; g.add(o) }
       for (const l of d.arms) for (let j = 0; j < l.length - 1; j++) for (let i = 0; i < 4; i++) { const u = (j + i / 4) / (l.length - 1), x = l[j][0] + (l[j + 1][0] - l[j][0]) * i / 4, z = l[j][1] + (l[j + 1][1] - l[j][1]) * i / 4, r = .1 - u * .045; lump(r, x, .035 + r * .55, z, skin); if (i === 0 && j) lump(.02, x, .04 + r * 1.5, z, pale) }
       lump(.29, 0, .4, 0, skin, 1.15); for (const e of [-1, 1]) { const a = d.face + e * .42; lump(.075, Math.cos(a) * .25, .44, Math.sin(a) * .25, white); lump(.036, Math.cos(a) * .315, .445, Math.sin(a) * .315, dark) }
+    } else if (d.kind === 'saturn') {
+      for (const [r, y, c] of [[.46, .36, '#e8a85c']]) { const o = solid(new SphereGeometry(r, 30, 20), mat({ color: c }), 0, y, 0); g.add(o); for (const [u, k, c2] of [[.22, .05, '#f6d08a'], [-.04, .07, '#c97f45'], [-.26, .04, '#f6d08a']]) { const t = solid(new TorusGeometry(Math.sqrt(r * r - u * u) - k * .7, k, 10, 40), mat({ color: c2 }), 0, y + u, 0); t.rotation.x = Math.PI / 2; t.scale.z = .8; g.add(t) } }
+    } else if (d.kind === 'pool') {
+      const c = new Mesh(new TorusGeometry(d.r, .014, 6, 44), mat({ color: '#5fe0d0' })); c.rotation.x = Math.PI / 2; c.position.y = d.y; g.add(c)
+      // Water fills the hollow.
+      const w = new Mesh(new CylinderGeometry(d.r, d.r, .002, 44), new MeshBasicMaterial({ color: '#3fd6c8', transparent: true, opacity: .42, depthWrite: false })); w.position.y = d.y; g.add(w)
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))
