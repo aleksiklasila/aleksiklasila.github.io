@@ -83,7 +83,7 @@ function turf(heap, p, look) {
     }
     return
   }
-  const S = steps(0, p.L, p.level ? p.kind === 'arc' ? .12 : 99 : .1, p.voids.flatMap(v => [v.s0, v.s1])), T = steps(-p.w / 2, p.w / 2, p.bumps.length || p.bank ? .12 : 99, p.voids.flatMap(v => [v.t0, v.t1]))
+  const S = steps(0, p.L, p.level ? p.kind === 'arc' ? .12 : 99 : .1, p.voids.flatMap(v => [v.s0, v.s1])), T = steps(-p.w / 2, p.w / 2, p.notch ? .07 : p.bumps.length || p.bank ? .12 : 99, p.voids.flatMap(v => [v.t0, v.t1]))
   for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < T.length - 1; j++) {
     const s = (S[i] + S[i + 1]) / 2, t = (T[j] + T[j + 1]) / 2
     if (!p.inside(s, t)) continue
