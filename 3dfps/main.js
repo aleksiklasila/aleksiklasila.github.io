@@ -248,8 +248,6 @@ function choose(site = set.site) {
   const mine = making = shelf.take(site, set.no).then(o => { if (making === mine) { next = o; making = null } }, e => { console.error(e); if (making === mine) { making = null; note('That did not work. Reload the page.') } })
   return mine
 }
-// Somebody knows which one it shall be.
-function takes(o) { making = null; next = o; place = o.site }
 // Until there is one. It may change its mind on the way.
 async function chosen() { if (!next && !making) choose(); while (making) await making; return next }
 // More of them, while nobody plays.
@@ -737,26 +735,8 @@ function arms(slot, keys) {
   return box
 }
 
-// The coming layout: its code, another one, or one that a friend told.
-function layout(draw) {
-  const s = SITES[place], i = el('input', { id: 'layout', value: next ? codeOf(next) : '', placeholder: '·······', maxLength: 9, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, enterKeyHint: 'done' }), b = el('button', { textContent: next ? 'New layout' : 'Making one', disabled: !next })
-  const go = () => { play('tap'); show().then(draw); draw() }
-  const text = el('small', { textContent: `${next ? `${s.plans[planOf(next.site, next.seed)].name}. ` : ''}${s.name}, ${s.size.toLowerCase()}. ${s.about}. Every match gets a layout that was never there before, the code brings one back.${set.best[place] ? ` Your best: ${set.best[place]} rounds.` : ''}` })
-  b.addEventListener('click', () => { choose(place); go() })
-  i.addEventListener('change', async () => {
-    const o = mapOf(i.value), was = next, back = t => { i.value = next ? codeOf(next) : ''; if (t) text.textContent = t }
-    if (!o) return back('There is no layout with this code.')
-    if (!sitesFor(set.mode).includes(o.site)) return back(`${SITES[o.site].name} is a place for ${SITES[o.site].horde ? 'a survival' : 'the other modes'}.`)
-    if (was && o.site === was.site && o.seed === was.seed) return
-    i.disabled = true; text.textContent = 'Looking at it…'
-    const good = await shelf.works(o).catch(() => false)
-    i.disabled = false
-    if (next !== was || !i.isConnected) return
-    if (!good) return back('This code is from another version of the game.')
-    takes(o); go()
-  })
-  return el('div', { className: 'field wide' }, el('label', { textContent: 'Layout', htmlFor: 'layout' }), el('div', { className: 'code' }, i, b), text)
-}
+// What the map that one chose is like.
+const aboutOf = site => `${SITES[site].size}. ${SITES[site].about}.${set.best[site] ? ` Your best: ${set.best[site]} rounds.` : ''}`
 // Which kinds of a place may come. One can leave out any of them, but not all.
 function kinds(draw) {
   const site = set.site, all = Object.entries(SITES[site].plans).map(([k, p]) => [`${site}/${k}`, p.name])
@@ -819,7 +799,7 @@ const MAKE = {
       modes.replaceChildren(...Object.entries(MODES).map(([k, m]) => { const b = el('button', { textContent: m.name }); b.setAttribute('aria-pressed', set.mode === k); b.addEventListener('click', () => { const was = MODES[set.mode].horde; set.mode = k; play('tap'); if (was !== m.horde) { set.site = 'any'; choose(); show().then(draw) } changed(); draw() }); return b }), el('small', { textContent: MODES[set.mode].about }))
       const m = MODES[set.mode]
       rest.replaceChildren(
-        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, then: () => { choose(); show().then(draw) } }), layout(draw), ...set.site !== 'any' ? [kinds(draw)] : [], ...timesOf(place).length > 1 ? [choice('Time of day', 'time', timesOf(place).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(place).includes(set.time) ? set.time : 'any' })] : [],
+        choice('Map', 'site', [['any', 'Any'], ...sitesFor(set.mode).map(k => [k, SITES[k].name])], { wide: true, note: set.site !== 'any' && aboutOf(set.site), then: () => { choose(); show().then(draw); draw() } }), ...set.site !== 'any' ? [kinds(draw)] : [], ...timesOf(place).length > 1 ? [choice('Time of day', 'time', timesOf(place).map(k => [k, TIMES[k]]), { wide: true, then: () => show().then(draw), get: () => timesOf(place).includes(set.time) ? set.time : 'any' })] : [],
         ...m.goals.length ? [choice(m.horde ? 'Difficulty' : m.asks ? m.asks : m.single ? 'Rounds' : `${m.unit[0].toUpperCase()}${m.unit.slice(1)} to win`, 'goal', m.goals.map((v, i) => [v, m.horde ? `${['Normal', 'Hard', 'Extreme'][i]} · ${v} rounds` : v]), { get: () => set.goal[set.mode], put: v => { set.goal[set.mode] = v } })] : [],
         m.horde ? choice('Bot mates', 'mates', [0, 1, 2, 3].map(v => [v, v || 'None']), { note: 'Friends who join take their place.' }) : choice('Players', 'count', [2, 4, 6, 8, 10, 12].map(v => [v, v]), {}),
         ...m.horde ? [] : [choice('Bots', 'level', LEVELS.map((t, i) => [i, t]))],
