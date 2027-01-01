@@ -33,7 +33,7 @@ export const PLACES = {
   },
   canyon: {
     name: 'Canyon', turns: { fall: 1.5, wash: 1.5, hairpin: 1.6, fold: 1.4, bend: .5, corner: .2, esses: .4, funnel: 0, plaza: .8 }, about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
-    kinds: only('rim barchan riverbed quarry boot pass coaster saddle dunes valley plinko crevice wave snake terrace ridge middle slant swerves pillar alps summit plateau', 'cart loop railway cascade switchback rail leap ropes')
+    kinds: only('rim barchan riverbed quarry boot pass coaster saddle dunes valley plinko crevice wave snake terrace ridge middle slant swerves pillar alps summit plateau', 'cart loop fossil railway cascade switchback rail leap ropes')
   },
   winter: {
     name: 'Winter', turns: { drift: 1.6, chute: 1.1, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: 0, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
@@ -45,7 +45,7 @@ export const PLACES = {
   },
   harbor: {
     name: 'Harbor', turns: { dock: 1.5, mast: 1.5, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .45, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
-    kinds: only('funnel swell lane camber pond fish berth helm bottle bank anchor offwall step alley breakwater gates zigzag slant log spine islands crossing tightrope', 'beacon pipes whale cannon deck raft bridge barrels pier')
+    kinds: only('funnel swell lane camber pond fish berth helm bottle bank anchor offwall step alley breakwater gates zigzag slant log spine islands crossing tightrope', 'beacon pipes octopus whale cannon deck raft bridge barrels pier')
   },
   fort: {
     name: 'Castle', turns: { yard: 1.5, bastion: 1.5, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: 0, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
@@ -53,7 +53,7 @@ export const PLACES = {
   },
   orbit: {
     name: 'Space', turns: { comb: 1.5, pull: 1.5, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
-    kinds: only('bowl horseshoe crescent bullseye crown flyby around satellite bumpers dish saddle shape dipper spiral step lightning corkscrew moguls islands reef tightrope', 'orrery pinball saucer wells slingshot portals springs airlock moons')
+    kinds: only('bowl horseshoe crescent bullseye crown flyby around satellite bumpers dish saddle dipper spiral step lightning corkscrew moguls islands reef tightrope', 'orrery pinball saucer wells slingshot portals springs airlock moons')
   }
 }
 export const SPOTS = Object.keys(PLACES)
@@ -80,10 +80,10 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer banquet'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer banquet fossil octopus'.split(' '))
 // These lie in one line from the tee to the cup if they are short, whatever stands on them.
 // So often there is a bend before them. Not where one needs to run up for a jump.
-const BENT = new Set('chess orrery seesaw deck shape beacon parade bowl vents pendulums gears split wedge fish mill snowman saddle bottle fir funnel riverbed cliff pocket rink plinko tracks tunnel bumpers pistons slalom meadow crown dish'.split(' '))
+const BENT = new Set('chess orrery seesaw deck beacon parade bowl vents pendulums gears split wedge fish mill snowman saddle bottle fir funnel riverbed cliff pocket rink plinko tracks tunnel bumpers pistons slalom meadow crown dish'.split(' '))
 const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten', 'anchor', 'flame', 'butterfly', 'satellite'])
 
 class Builder {
@@ -1142,12 +1142,14 @@ export const KINDS = {
     b.green({ t: b.r(-.3, .3) })
   } },
   coaster: { name: 'The roller coaster', make(b) {
-    const { d } = b, n = 2 + (d > 0), step = b.r(1.35, 1.6), H = .3 + n * .16, keys = [[0, H]]
-    b.shift(H)
-    b.tee(b.line(b.r(1.3, 1.7)))
-    // Each valley lies deeper, and each hill is lower than the last.
-    for (let i = 0; i < n; i++) keys.push([(i + .55) * step, Math.max(0, H * (1 - (i + 1.6) / n))], [(i + 1) * step, i < n - 1 ? H * (1 - (i + 1) / n) + .06 : 0])
-    const p = b.line(n * step, { keys }); if (d > 1) b.post(p, step, 0, .08)
+    const { d } = b, n = 2 + (d > 0), step = b.r(1.3, 1.5), H = .3 + n * .16
+    b.shift(H); b.at.y = H
+    b.tee(b.line(b.r(1.2, 1.5))); let y = H, q = b.side(60)
+    // Each valley lies deeper, and each hill is lower than the last. On the top of each it turns, and leans in.
+    for (let i = 0; i < n; i++) {
+      const top = i < n - 1 ? H * (1 - (i + 1) / n) + .06 : 0, p = b.line(step, { keys: [[0, y], [step * .52, Math.max(0, H * (1 - (i + 1.6) / n))], [step, top]] }); y = top
+      if (i < n - 1) { b.arc(b.r(.95, 1.15), q * b.r(45, 80), { bank: .08 }); if (b.maybe(.6)) q = -q } else if (d > 1) b.post(p, step * .5, 0, .08)
+    }
     b.line(.3)
     b.green({ s: b.r(0, .4) })
   } },
@@ -1316,7 +1318,7 @@ export const KINDS = {
 
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
-export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice'.split(' '))
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice'.split(' '))
 // Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
 // most seeds stay what they were when one is added.
 const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }

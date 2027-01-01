@@ -131,6 +131,17 @@ export function adorn(hole, look, mat, group) {
       const cloth = mat({ color: '#a52a35' }), gold_ = gold(), y = d.h; for (const e of [-1, 1]) { g.add(solid(new BoxGeometry(d.L - .5, d.h - .01, .05), cloth, .5 + (d.L - .5) / 2, d.h / 2, e * (d.w / 2 + .03))); g.add(solid(new BoxGeometry(d.L - .5, .02, .02), gold_, .5 + (d.L - .5) / 2, .03, e * (d.w / 2 + .05))) }
       g.add(solid(new BoxGeometry(.015, d.h, d.w), cloth, d.L, d.h / 2, 0))
       for (let i = 0; i < 5; i++) { const x = .7 + (d.L - .9) * i / 4, z = (i % 2 ? -1 : 1) * d.w * .27; g.add(solid(cyl(.07, .05, .008, 20), mat({ color: '#e6e2d6' }), x, y + .005, z)) }
+    } else if (d.kind === 'bones') {
+      // Ribs stand over the way, smaller towards the tail, and a skull lies at the end.
+      const bone = mat({ color: '#efe3c6' }), dark = mat({ color: '#3a2b22' }), n = d.ribs.length - 1, lump = (r, x, y, z, k, a = 1, h = 1, w = 1, to = g) => { const o = solid(new SphereGeometry(r, 14, 10), k, x, y, z); o.scale.set(a, h, w); to.add(o) }
+      d.ribs.forEach(([x, z, a], i) => { const u = i / n, r = d.o + .05, o = new Group(); o.position.set(x, 0, z); o.rotation.y = -a; const t = solid(new TorusGeometry(r, .024, 8, 22, Math.PI), bone, 0, .02, 0); t.rotation.y = Math.PI / 2; t.scale.y = .85 + u * .35; o.add(t); lump(.05, 0, .02 + r * t.scale.y, 0, bone, 1.5, .9, 1, o); g.add(o) })
+      const [x, z, a, l] = d.skull, o = new Group(), y = d.o * 1.2 + .1; o.position.set(x, 0, z); o.rotation.y = -a; g.add(o)
+      lump(.2, .04, y, 0, bone, 1, .75, 1.25, o); lump(.13, .2, y - .02, 0, bone, 1.5, .6, 1.2, o); for (const e of [-1, 1]) { lump(.055, .12, y + .05, e * .18, dark, 1, 1, .6, o); for (let i = 0; i < 4; i++) { const t = solid(cone(.022, .07, 6), bone, .15 + (l - .18) * i / 3, .225, e * (d.o + .05)); o.add(t) } }
+      for (let i = 1; i < 6; i++) { const [x, z] = d.ribs[0]; lump(.05 - i * .006, x - i * .085, .36 - i * .045, z + (i % 2 ? .008 : -.008), bone) }
+    } else if (d.kind === 'octopus') {
+      const skin = mat({ color: '#e2603f' }), pale = mat({ color: '#f6b79c' }), white = mat({ color: '#fff' }), dark = mat({ color: '#1d1d26' }), lump = (r, x, y, z, k, h = 1) => { const o = solid(new SphereGeometry(r, 16, 12), k, x, y, z); o.scale.y = h; g.add(o) }
+      for (const l of d.arms) for (let j = 0; j < l.length - 1; j++) for (let i = 0; i < 4; i++) { const u = (j + i / 4) / (l.length - 1), x = l[j][0] + (l[j + 1][0] - l[j][0]) * i / 4, z = l[j][1] + (l[j + 1][1] - l[j][1]) * i / 4, r = .1 - u * .045; lump(r, x, .035 + r * .55, z, skin); if (i === 0 && j) lump(.02, x, .04 + r * 1.5, z, pale) }
+      lump(.29, 0, .4, 0, skin, 1.15); for (const e of [-1, 1]) { const a = d.face + e * .42; lump(.075, Math.cos(a) * .25, .44, Math.sin(a) * .25, white); lump(.036, Math.cos(a) * .315, .445, Math.sin(a) * .315, dark) }
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))

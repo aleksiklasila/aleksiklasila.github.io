@@ -299,9 +299,6 @@ export const MORE = {
     b.far(p, .5, 1 - d * .28); hills(b, p, 6 + d * 2, .17 + d * .055); b.cupAt(p)
     if (!d || b.maybe(.5)) b.lay(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.lay(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
   } },
-  shape: { name: 'The figure', make(b) {
-    start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.5); if (b.d > 1) litter(b, p, .7); b.cupAt(p)
-  } },
   parade: { name: 'The parade', make(b) {
     const { d } = b; start(b)
     if (b.maybe(.5)) {
@@ -1088,6 +1085,27 @@ export const MORE = {
     for (const e of [-1, 1]) b.bar(p, .04, e * (w / 2 + .03), .3, e * (W / 2 - [.44, .38, .33, .29][d]), .14)
     b.cup(p, .62 + d * .04, b.r(-.06, .06)); const k = b.hole.patches.indexOf(top); b.hole.deco.push({ kind: 'table', p: k, s: 0, t: 0, L, w, h })
     for (let i = 0; i < 2 + d; i++) { const s = .85 + (L - 1.15) * i / (1 + d), e = i % 2 ? 1 : -1; b.post(top, s, e * (w / 2 - .09), .045 + (i % 3 === 0) * .02) }
+  } },
+  fossil: { name: 'The fossil', make(b) {
+    // Old bones lie there in a curve. In at the tail the ribs lead the ball around and right into the jaws, where the cup is. From outside one has to get to the front of the skull.
+    const { d } = b, R = b.r(1.98, 2.1), q = b.side(70), e = q * b.m, r = b.r(.84, .92), o = [.28, .25, .225, .2][d], c0 = -.5, turn = b.r(104, 116) * RAD; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), -q * b.r(40, 70)); const p = b.disc(R)
+    const at = (a, k) => [c0 + Math.sin(a) * k, e * (r - Math.cos(a) * k)], n = 9, wall = (k, a0, a1, w) => b.bar(p, ...at(a0, k), ...at(a1, k), w)
+    for (let i = 0; i < n; i++) { const a = turn * i / n, g = turn * (i + .97) / n; wall(r + o, a, g, .14); if (i % 2 === 0 || d < 2) wall(r - o, a, turn * (i + .72) / n, .14) }
+    // The skull goes on straight from there, and its mouth is open.
+    const [x, z] = at(turn, r), f = turn * e, go = (l, t) => [x + Math.cos(f) * l - Math.sin(f) * t, z + Math.sin(f) * l + Math.cos(f) * t], l = [.34, .42, .48, .52][d]
+    // Whatever comes around runs along the outer side, so the cup lies there, and the jaw goes out around it.
+    const c = o - .09; b.bar(p, ...go(0, -e * o), ...go(.12, -e * (c + .24)), .2); b.bar(p, ...go(.12, -e * (c + .24)), ...go(l, -e * (c + .24)), .2); b.bar(p, ...go(0, e * o), ...go(.14, e * (.25 - c)), .2); b.bar(p, ...go(.14, e * (.25 - c)), ...go(l, e * (.25 - c)), .2)
+    b.cup(p, ...go(.32, -e * c)); if (d) b.lay(p, 1 + d, .55, (s, t) => { if (Math.hypot(s - c0, t - e * r) > r + o + .3 && Math.hypot(s + R, t) > .7) b.post(p, s, t, .09) }, .3)
+    b.hole.deco.push({ kind: 'bones', p: b.hole.patches.indexOf(p), s: 0, t: 0, ribs: Array.from({ length: n + 1 }, (_, i) => [...at(turn * i / n, r), turn * i / n * e]), o, skull: [...go(0, -e * c), f, l] })
+  } },
+  octopus: { name: 'The octopus', make(b) {
+    // Its eight arms all curl the same way, and whatever rolls in between two of them is led to its head. The cup lies there, between two on the far side.
+    const { d } = b, R = b.r(1.85, 1.98), q = b.pick([-1, 1]), n = 8, out = [1.2, 1.26, 1.32, 1.36][d], curl = [.9, 1.05, 1.2, 1.35][d], f = b.r(0, TAU); b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.25), b.side(60) * b.r(45, 75)); const p = b.disc(R), arms = []
+    const at = (a, u) => { const k = .27 + (out - .27) * u, g = a + q * curl * u ** 1.3; return [Math.cos(g) * k, Math.sin(g) * k] }; b.post(p, 0, 0, .25)
+    for (let i = 0; i < n; i++) { const a = f + i / n * TAU, l = []; for (let j = 0; j <= 8; j++) l.push(at(a, j / 8 * (i % 2 ? .86 : 1))); for (let j = 0; j < 8; j++) b.bar(p, ...l[j], ...l[j + 1], .1); arms.push(l) }
+    // Between which two: what opens towards the back.
+    const open = i => { const [s] = at(f + (i + .5) / n * TAU, 1); return s }, order = [...Array(n).keys()].sort((a, c) => open(c) - open(a)), i = order[b.maybe(.5) ? 0 : 1]; b.cup(p, ...at(f + (i + .5) / n * TAU, .46))
+    b.hole.deco.push({ kind: 'octopus', p: b.hole.patches.indexOf(p), s: 0, t: 0, arms, face: Math.PI })
   } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
