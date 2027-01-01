@@ -1,5 +1,5 @@
 // Turns a hole into shapes: the turf, its walls and sides, and what stands on it.
-import { PlaneGeometry, SRGBColorSpace, CanvasTexture, BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
+import { PlaneGeometry, SRGBColorSpace, CanvasTexture, BufferGeometry, BufferAttribute, Color, Group, Mesh, MeshLambertMaterial, MeshBasicMaterial, CylinderGeometry, SphereGeometry, CapsuleGeometry, BoxGeometry, TorusGeometry, RingGeometry, InstancedMesh, Matrix4, Quaternion, Vector3, DoubleSide, BackSide } from './lib/three.js'
 import { TAU, WALL, clamp, dice, lerp } from './shared.js'
 import { adorn } from './decor.js'
 
@@ -455,7 +455,28 @@ function wide(group, hole, mat, low, free, look, rnd) {
     if (heap.p.length) { const m = heap.mesh(mat({})); m.castShadow = false; group.add(m) }
     const top = (x, z) => { for (const [X, Z, R] of spots) { const r = Math.hypot(x - X, z - Z) / R; if (r < .8) return low - .08 + (1 - r * r) * (.35 + R * .16) } return null }
     plants(group, hole, mat, look, rnd, free, top, 1400, .9)
-  } else plants(group, hole, mat, look, rnd, free, () => low - 3 + rnd() * 6, 90, .05)
+  } else { beneath(group, hole, low, look, rnd); plants(group, hole, mat, look, rnd, free, () => low - 3 + rnd() * 6, 90, .05) }
+}
+// Something huge far under a hole in space, as one looks down there most of the time. It lies
+// ahead of the tee, so that its edge is seen behind the hole.
+function beneath(group, hole, low, look, rnd) {
+  const { tee, cup, size } = hole, on = Math.atan2(cup.z - tee.z, cup.x - tee.x) + (rnd() - .5) * .7, more = Math.hypot(size.x2 - size.x1, size.z2 - size.z1) / 2, x = (size.x1 + size.x2) / 2 + Math.cos(on) * (20 + more), z = (size.z1 + size.z2) / 2 + Math.sin(on) * (20 + more)
+  const g = new Group(), turn = rnd() * TAU, wave = (a, b, c) => Math.sin(a * 2.1 + turn) + Math.sin(b * 2.7 - turn) + Math.sin(c * 2.3 + a * 1.7) + .5 * Math.sin(a * 6.1 + b * 5.3) + .35 * Math.sin(c * 11 + b * 9)
+  const giant = look.beneath === 'giant', pits = look.beneath === 'moon' ? Array.from({ length: 46 }, () => { const u = rnd() * TAU, y = .15 + rnd() * .85, k = Math.sqrt(1 - y * y); return [Math.cos(u) * k, y, Math.sin(u) * k, .08 + rnd() ** 2 * .2] }) : null, R = 42, b = new SphereGeometry(R, 150, 100), p = b.attributes.position, l = new Float32Array(p.count * 3), c = new Color(), t = new Color()
+  for (let i = 0; i < p.count; i++) {
+    const a = p.getX(i) / R, y = p.getY(i) / R, d = p.getZ(i) / R, v = wave(a * 2.4, y * 2.4, d * 2.4)
+    if (giant) c.set('#8a4a86').lerp(t.set('#e0a0a8'), .5 + .5 * Math.sin(d * 22 + Math.sin(a * 5) * .6)).multiplyScalar(.36)
+    else if (pits) {
+      // Each crater has a dark floor and a light rim.
+      let light = 1 + v * .05; for (const [X, Y, Z, r] of pits) { const h = Math.hypot(a - X, y - Y, d - Z) / r; if (h < 1.25) light *= h < .78 ? .66 : h < 1.05 ? 1.4 : 1.1 }
+      c.set('#8f89c4').multiplyScalar(.34 * light)
+    } else c.set(v > .75 ? '#5d8f5a' : v > .6 ? '#b9a878' : '#2b66a8').lerp(t.set('#e8f2f8'), clamp(1 - Math.abs(wave(a * 4 + 4, y * 3, d * 5.5)) * 1.6, 0, .6)).multiplyScalar(.42)
+    c.toArray(l, i * 3)
+  }
+  b.setAttribute('color', new BufferAttribute(l, 3)); g.add(new Mesh(b, new MeshLambertMaterial({ vertexColors: true, fog: false })))
+  if (giant) { const ring = new Mesh(new RingGeometry(R * 1.15, R * 1.45, 90, 1), new MeshBasicMaterial({ color: '#8d5f9c', side: DoubleSide, transparent: true, opacity: .55, fog: false })); ring.rotation.set(-1.2, .25, 0); g.add(ring) }
+  g.position.set(x, low - R - 8, z)
+  group.add(g)
 }
 function plants(group, hole, mat, look, rnd, free, height, most, per) {
   const { size } = hole, all = {}, M = 11, X = size.x2 - size.x1 + M * 4, Z = size.z2 - size.z1 + M * 4

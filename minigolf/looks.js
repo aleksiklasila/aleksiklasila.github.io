@@ -62,9 +62,9 @@ export const LOOKS = {
     rough: '#221d44', sand: '#a9a3cf', turf: '#4a4488', edge: '#38e0d0', side: '#2a2750', block: '#8a7be0', ground: '#12102a', far: '#201c44', sky: ['#070618', '#1c1846'], sun: ['#fff4ff', 2.6, [-6, 10, 4]], sky2: ['#c4c8ff', '#4a3f8c', 1.8],
     floor: 4, wall: 7, trim: 'lamps', slab: 'float', void: true, stars: true, beast: 'robot', water: '#05040f', deep: true, grow: ['asteroid', 'asteroid', 'crystal'], marks: ['planet', 'ringed', 'station', 'planet'],
     moods: [
-      {},
-      { turf: '#7a3f78', edge: '#ffb0e8', side: '#3a1f4c', sky: ['#12041c', '#4c1a4a'], sky2: ['#ffd0f4', '#7a3f8c', 1.8] },
-      { turf: '#8a919c', edge: '#f2f4f8', side: '#4a505c', block: '#e07a3a', sky: ['#04060c', '#14202e'], sky2: ['#e4ecff', '#4c5868', 1.7] }
+      { beneath: 'moon' },
+      { beneath: 'giant', turf: '#7a3f78', edge: '#ffb0e8', side: '#3a1f4c', sky: ['#12041c', '#4c1a4a'], sky2: ['#ffd0f4', '#7a3f8c', 1.8] },
+      { beneath: 'blue', turf: '#8a919c', edge: '#f2f4f8', side: '#4a505c', block: '#e07a3a', sky: ['#04060c', '#14202e'], sky2: ['#e4ecff', '#4c5868', 1.7] }
     ]
   }
 }
