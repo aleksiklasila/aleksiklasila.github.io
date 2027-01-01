@@ -1125,6 +1125,24 @@ export const MORE = {
       b.leave(p, q * b.r(.95, 1.35), w); q = -q; const { y } = b.at, rim = b.line(.36, { w, thin: true, keys: [[0, y], [.2, y + .045 + d * .012], [.36, y + .03]] }); rim.link = [k + 2]; open(b); b.last = null; b.at.y = y - fall
     }
   } },
+  rainbow: { name: 'The rainbow', make(b) {
+    // Over the rainbow lies a pot of gold. Too soft and the ball rolls back down, and next to it is a pond. The path around the pond is longer.
+    const { d } = b, D = b.r(2.3, 2.6), w = [.74, .64, .54, .46][d], H = .36 + d * .045; b.tee(b.line(b.r(.9, 1.1))); b.arc(b.r(1, 1.2), b.side(70) * b.r(40, 75)); let p
+    const g = b.fork(D, ({ at }) => {
+      p = b.line(D + .05, { w, bare: true, thin: true, keys: [[0, 0], [D / 2, H], [D, 0], [D + .05, 0]] }); b.open(p, 1, .1, D - .1); b.open(p, -1, .1, D - .1); p.opens[1].push(all); b.pool(at.x + Math.cos(at.a) * D / 2, at.z + Math.sin(at.a) * D / 2, at.a, D - .5, b.w + .5)
+    }, { enter: w, s: -.05, t: b.r(-.1, .1), plain: true })
+    // The green rises towards the back, and sinks towards the cup. So whatever comes over ends near it.
+    for (const a of [-.7, -.35, 0, .35, .7]) g.bumps.push({ s: Math.cos(a) * g.R, t: Math.sin(a) * g.R, rs: .62, rt: .62, h: .1 }); g.bumps.push({ s: -.05, t: 0, rs: g.R * 1.05, rt: g.R * 1.05, h: -.1 + d * .014 }); b.cupAt(g)
+    b.hole.deco.push({ kind: 'rainbow', p: b.hole.patches.indexOf(p), s: 0, t: 0, L: D, w })
+  } },
+  yeti: { name: 'The yeti', make(b) {
+    // It marches on the spot, and lifts one foot after the other. Under the one that is up one gets right to the cup. There is also a gap by the wall, on the other side.
+    const { d } = b, W = b.r(1.95, 2.1), L = b.r(2.3, 2.6), q = b.pick([-1, 1]), s = b.r(.95, 1.1), o = [.24, .22, .2, .185][d], e = o + .035, gap = [.42, .36, .3, .27][d], f = b.r(0, TAU), keep = b.w; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), b.side(70) * b.r(45, 80)); b.line(.25); const p = b.line(L, { w: W, flat: true }); b.w = keep
+    b.bar(p, s, -q * W / 2, s, -q * (e + o + .03), .26); b.bar(p, s, q * (e + o + .03), s, q * (W / 2 - gap), .26); b.post(p, s, 0, .035)
+    for (const k of [-1, 1]) b.mover(p, s, k * e, { kind: 'lift', y: .08, r: .07, len: o - .07, far: 0, w: 1, f: f + (k > 0 ? Math.PI : 0), foot: k }, 1.1 + d * .16)
+    b.cup(p, s + b.r(.6, .8), -q * b.r(.2, .35)); if (d) b.post(p, s + .5, q * (W / 2 - gap * .6), .07)
+    b.hole.deco.push({ kind: 'yeti', p: b.hole.patches.indexOf(p), s, t: 0, e })
+  } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
     const { d } = b, W = Math.max(1, b.w), R = [1.15, 1.05, .98, .92][d], h = .5; b.shift(h); b.tee(b.line(b.r(1.2, 1.5)))

@@ -261,6 +261,11 @@ export function mover(m, look, mat) {
   if (m.keeper) { g.beast = beast({ ...m, r: .13 }, look, mat); g.beast.faces = -m.a; g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'lift') {
+    // A foot of the yeti, with its leg.
+    if (m.foot) {
+      const o = new Group(), fur = mat({ color: '#eef4fa' }), sole = mat({ color: '#8fb7d6' }), f = solid(new SphereGeometry(1, 18, 12), fur, -.06, .02, 0); f.scale.set(.2, .1, m.len + .06); o.add(f, solid(new CylinderGeometry(.1, .11, .5, 14), fur, .04, .3, 0))
+      for (let i = -1; i < 2; i++) o.add(solid(new SphereGeometry(.035, 10, 8), sole, -.24, .0, i * m.len * .55)); o.rotation.x = -Math.PI / 2; const t = new Group(); t.add(o); g.add(t); g.rods = [t]; return g
+    }
     // The neck of the dragon, with its head at the other end.
     if (m.neck) {
       const bar = new Group(), skin = mat({ color: '#7c2f6b' }), put = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 14, 10), k, x, y, z); o.scale.set(a, h, w); bar.add(o) }, n = 6, e = -m.neck

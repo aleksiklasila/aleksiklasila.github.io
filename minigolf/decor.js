@@ -148,6 +148,15 @@ export function adorn(hole, look, mat, group) {
       const c = new Mesh(new TorusGeometry(d.r, .014, 6, 44), mat({ color: '#5fe0d0' })); c.rotation.x = Math.PI / 2; c.position.y = d.y; g.add(c)
       // Water fills the hollow.
       const w = new Mesh(new CylinderGeometry(d.r, d.r, .002, 44), new MeshBasicMaterial({ color: '#3fd6c8', transparent: true, opacity: .42, depthWrite: false })); w.position.y = d.y; g.add(w)
+    } else if (d.kind === 'yeti') {
+      const fur = mat({ color: '#eef4fa' }), skin = mat({ color: '#8fb7d6' }), white = mat({ color: '#fff' }), dark = mat({ color: '#1d1d26' }), lump = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 18, 14), k, x, y, z); o.scale.set(a, h, w); g.add(o) }
+      lump(.4, .04, .95, 0, fur, .85, 1, 1.15); lump(.27, 0, 1.4, 0, fur); lump(.19, -.12, 1.38, 0, skin, .9, 1, 1); for (const e of [-1, 1]) { lump(.05, -.27, 1.44, e * .075, white); lump(.024, -.315, 1.44, e * .072, dark); lump(.13, -.02, 1.02, e * .5, fur, 1, 1.9, 1); lump(.1, -.1, .78, e * .54, skin); const h = solid(cone(.045, .16, 8), skin, 0, 1.66, e * .16); h.rotation.x = e * .5; g.add(h) }
+      const m = solid(new BoxGeometry(.03, .02, .13), dark, -.29, 1.32, 0); g.add(m); for (const e of [-1, 1]) g.add(solid(cone(.014, .04, 5), white, -.3, 1.345, e * .04))
+    } else if (d.kind === 'rainbow') {
+      // Six stripes over the bridge, and gold around the cup.
+      const o = new Heap(), q = hole.patches[d.p], n = 30, c = ['#e0453a', '#f08a2c', '#f5d33b', '#4caf50', '#3d84d6', '#8a4fc0'].map(k => col(k)), at = (i, j) => { const s = d.L * i / n, [x, z] = q.world(s, (j / 6 - .5) * d.w); return [x, q.h(s, 0) + .004, z] }
+      for (let i = 0; i < n; i++) for (let j = 0; j < 6; j++) o.quad(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), c[j]); group.add(o.mesh(mat({ side: DoubleSide })))
+      const u = hole.cup, k = solid(new TorusGeometry(u.r + .02, .012, 8, 30), gold(), u.x, u.y + .006, u.z); k.rotation.x = Math.PI / 2; group.add(k); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = u.r + .07 + (i % 3) * .035; group.add(solid(cyl(.024, .024, .008, 12), gold(), u.x + Math.cos(a) * r, u.y + .005, u.z + Math.sin(a) * r)) }
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))

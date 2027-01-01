@@ -29,7 +29,7 @@ const only = (...l) => Object.fromEntries(l.join(' ').split(' ').map(k => [k, 1]
 export const PLACES = {
   garden: {
     name: 'Garden', turns: { roundabout: 1.4, mound: 1.4, bend: 1, corner: .3, sweeper: .4, hairpin: .4, funnel: 0 }, about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
-    kinds: only('biarritz butterfly meadow orchard crown leaf pond lane pen swirl dogleg swerves furrows bank gates kidneys redan ridge creek snail needle', 'mill moles parade split hurdle seesaw uturn stones overpass')
+    kinds: only('biarritz butterfly meadow orchard crown leaf pond lane pen swirl dogleg swerves furrows bank gates kidneys redan ridge creek snail needle', 'rainbow mill moles parade split hurdle seesaw uturn stones overpass')
   },
   canyon: {
     name: 'Canyon', turns: { fall: 1.5, wash: 1.5, hairpin: 1.6, fold: 1.4, bend: .5, corner: .2, esses: .4, funnel: 0, plaza: .8 }, about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
@@ -37,7 +37,7 @@ export const PLACES = {
   },
   winter: {
     name: 'Winter', turns: { drift: 1.6, chute: 1.1, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: 0, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
-    kinds: only('bumpers coaster slalom biarritz snowman fir moguls bob plough tracks boxes eight mitten snake forts valley plinko rink alps halfpipe snowbank spine', 'helix igloo goalie cliff jump floes stairway')
+    kinds: only('bumpers coaster slalom biarritz snowman fir moguls bob plough tracks boxes eight mitten snake forts valley plinko rink alps halfpipe snowbank spine', 'helix igloo goalie yeti cliff jump floes stairway')
   },
   volcano: {
     name: 'Volcano', turns: { jag: 1.5, cracks: 1.5, funnel: 0, bend: .15, esses: .1, corner: .4, hairpin: .6, sweeper: .3, plaza: .8 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
@@ -80,10 +80,10 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer banquet fossil octopus saturn pools'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer banquet fossil octopus saturn pools rainbow yeti'.split(' '))
 // These lie in one line from the tee to the cup if they are short, whatever stands on them.
 // So often there is a bend before them. Not where one needs to run up for a jump.
-const BENT = new Set('chess orrery seesaw deck beacon parade bowl vents pendulums gears split leaf fish mill snowman saddle bottle fir funnel riverbed cliff pocket rink plinko tracks tunnel bumpers pistons slalom meadow crown dish'.split(' '))
+const BENT = new Set('chess orrery seesaw deck beacon parade bowl vents pendulums gears split leaf fish mill snowman saddle bottle fir funnel riverbed cliff pocket rink plinko tracks tunnel bumpers pistons slalom meadow crown dish biarritz dipper helm berth horseshoe dunes trapdoors vents flows middle pillar log pipes spine hurdle cheese crossing reef springs doors gates belts bridge carousel slant raft pen'.split(' '))
 const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten', 'anchor', 'flame', 'butterfly', 'satellite'])
 
 class Builder {
@@ -333,7 +333,7 @@ class Builder {
   side(deg) { const q = this.turned > 75 ? -1 : this.turned < -75 ? 1 : this.maybe(.5) ? 1 : -1; this.turned += q * deg; return q }
   // Where it starts: not only at the end of a lane.
   pad() {
-    const how = this.weigh({ round: 1, shape: 1, bend: 1, high: 1.2, wide: .7 }), { w, d } = this
+    const how = BENT.has(this.kind) && this.maybe(.8) ? 'bend' : this.weigh({ round: 1, shape: 1, bend: 1, high: 1.2, wide: .7 }), { w, d } = this
     if (how === 'round') { const p = this.disc(Math.max(this.r(.52, .7), w / 2 + .14)); this.tee(p, 0); this.leave(p, this.r(-1, 1) * (.2 + d * .2)) }
     else if (how === 'shape') { const p = this.shape(outline(this, Math.max(.72, w * .66), this.pick(['hex', 'egg', 'hall', 'shield'])), [[this.r(-1, 1) * (.15 + d * .2), w]]); this.tee(p, p.mid); this.door(p) }
     else if (how === 'bend') { this.tee(this.line(.9)); this.arc(this.r(.85, 1.3), this.side(70) * this.r(40, 90)) }
