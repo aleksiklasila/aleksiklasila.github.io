@@ -48,9 +48,9 @@ if (isMainThread) {
   const list = process.argv[2] === 'list', well = list || process.argv[2] === 'well', k = well && +process.argv[3] || 1, until = well ? Infinity : Date.now() + (+process.argv[2] || 10) * 6e4, began = Date.now(), file = new URL('./played.json', import.meta.url), kept = existsSync(file) ? JSON.parse(readFileSync(file)) : {}, old = kept.rules === RULES ? kept.holes : {}, now = {}, all = {}
   const keep = () => { writeFileSync(new URL('./played.new', import.meta.url), JSON.stringify({ rules: RULES, holes: { ...old, ...now } }).replaceAll('],', '],\n')); renameSync(new URL('./played.new', import.meta.url), file) }
   // Long ones take longest and come first, so that nothing is left over at the end.
-  // Few long ones are easy and few short ones hard, so of those it plays two of a kind.
+  // Few long ones are easy and few short ones hard, so of those it plays two or three of a kind.
   // In a hurry first every other kind everywhere, and then the rest.
-  const jobs = (well ? [null] : [0, 1]).flatMap(half => [...LONGS.keys()].reverse().flatMap(long => [...TIERS.keys()].reverse().flatMap(tier => SPOTS.map(place => ({ place, tier, long, half, well, list, until, N: well ? list ? 3 : Math.max(1, Math.round((long > 2 ? 1 : MANY[tier]) * k)) : (tier < 2 ? long > 1 : tier > 3 && long < 2) ? 2 : 1 })))))
+  const jobs = (well ? [null] : [0, 1]).flatMap(half => [...LONGS.keys()].reverse().flatMap(long => [...TIERS.keys()].reverse().flatMap(tier => SPOTS.map(place => ({ place, tier, long, half, well, list, until, N: well ? list ? 3 : Math.max(1, Math.round((long > 2 ? 1 : MANY[tier]) * k)) : tier < 2 && long > 1 ? long : tier > 3 && long < 2 ? 2 : 1 })))))
   if (!well) jobs.sort((a, b) => a.half - b.half || (a.tier * 5 + a.long * 3) % 6 - (b.tier * 5 + b.long * 3) % 6)
   const total = jobs.length
   let done = 0, fresh = 0, last = Date.now()

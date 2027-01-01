@@ -229,6 +229,24 @@ export const WAYS = {
   } }
 }
 export const SPICE = {
+  curl: { often: .9, in: ['canyon'], like_: ['wave'], make(b) {
+    // A wall closes the floor, and beside it the side curls up like a wave: past it up there.
+    const W = b.w + .45, L = b.r(2.3, 2.6), q = b.maybe(.5) ? 1 : -1, p = b.line(L, { w: W }); p.bumps.push({ s: L / 2, t: q * W / 2, rs: L / 2 - .05, rt: W * .72, h: .24 + b.d * .03, p: .08 }); b.bar(p, L * .45, -q * W / 2, L * .45, q * W * [-.04, .02, .07, .1][b.d]); b.line(.4)
+  } },
+  bulwark: { often: .9, in: ['winter'], like_: ['forts'], make(b) {
+    // A bent wall of snow with its hollow side to the ball.
+    const W = b.w + .5, r = [.38, .42, .46, .5][b.d], p = b.line(b.r(1.8, 2.1), { w: W }), t = b.r(-.12, .12) * W; for (let j = 0; j < 8; j++) { const a = (j / 4 - 1) * 1.05, z = ((j + 1) / 4 - 1) * 1.05; b.bar(p, .6 + Math.cos(a) * r, t + Math.sin(a) * r, .6 + Math.cos(z) * r, t + Math.sin(z) * r) } b.line(.4)
+  } },
+  planks: { often: 1, in: ['harbor'], make(b) {
+    // A deck where some planks are gone, each time on the other side, and one sees the water.
+    const W = b.w + .35, n = 2 + (b.d > 1), p = b.line(n * .7 + .6, { w: W }), o = [.72, .62, .54, .47][b.d]; let q = b.maybe(.5) ? 1 : -1
+    for (let i = 0; i < n; i++, q = -q) b.pit(p, .5 + i * .7, .72 + i * .7, q * (W / 2 - .1), q * (o - W / 2)); b.line(.4)
+  } },
+  steps: { often: .9, in: ['fort'], like_: ['stair'], make(b) {
+    // Three steps down at a slow bend. The ball is faster after each.
+    const { y } = b.at, h = b.r(.1, .12), deg = b.r(50, 80), q = b.side(deg), R = b.r(1.6, 1.9), L = R * deg * RAD, keys = [[0, y]]; for (let i = 0; i < 3; i++) { const s = L * (i + .6) / 3; keys.push([s, y - i * h], [s + .05, y - (i + 1) * h]) }
+    const p = b.arc(R, q * deg, { keys: [...keys, [L, y - 3 * h]] }); p.steps = true; if (b.d > 1) b.open(p, -q, L * .5, L * .75); b.line(b.r(.4, .6))
+  } },
   ropeway: { often: .9, in: ['canyon'], like_: ['ropes'], make(b) { ropes(b); b.line(.4) } },
   shuttle: { often: .8, in: ['harbor'], like_: ['raft', 'pier'], make: b => shuttle(b) },
   sinkers: { often: .8, in: ['volcano'], like_: ['sinkers'], make: b => sinkers(b, 2 + (b.d > 1)) },
@@ -248,6 +266,8 @@ export const SPICE = {
     for (const s of [.32, .7]) { const t = q * W * .24; hole(b, p, p.L * s, t); q = -q }
   } }
 }
+// What only one place has comes more often there than what all of them have. A hole gets one of those at most.
+for (const o of Object.values(SPICE)) if (o.in) o.often *= 2.4
 // A bridge of planks and ropes, that swings.
 function ropes(b) { const { d } = b, w = [.9, .76, .64, .55][d]; const from = { ...b.at }, p = b.line(b.r(1.5, 2), { w, bare: true, thin: true }); p.keys = [[0, b.at.y], [p.L / 2, b.at.y - .16], [p.L, b.at.y]]; p.move = { tip: .06 + d * .02, w: 1.1 + d * .12, f: b.r(0, TAU) }; b.hole.deco.push({ kind: 'ropes', p: b.hole.patches.indexOf(p) }); water(b, from, 1.6) }
 // A black hole: pulls in what comes near, and what gets to its middle is gone.

@@ -35,8 +35,9 @@ function deal(c, deck, rnd) {
   // Mixed ones: each length equally often, in any order.
   const longs = Array.from({ length: count }, (_, i) => long === MIXED ? i % MIXED : long)
   if (long === MIXED) { if (count < MIXED) longs.forEach((_, i) => longs[i] = Math.floor((i + rnd()) * MIXED / count)); for (let i = count - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [longs[i], longs[j]] = [longs[j], longs[i]] } }
+  // Should there ever be too few, one comes twice.
   for (let i = 0; i < count; i++) {
-    const kinds = new Set(out.map(h => h.kind)), left = holes(placeAt(c, i), level, longs[i]).filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind)))
+    const kinds = new Set(out.map(h => h.kind)), all = holes(placeAt(c, i), level, longs[i]), rest = all.filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind))), left = rest.length ? rest : all
     // Of what is new, rather another idea than one that this round already has. If all
     // were there, a plain one may come again, but a showpiece only if nothing else is left.
     const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
