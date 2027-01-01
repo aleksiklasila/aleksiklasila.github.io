@@ -21,15 +21,23 @@ const OUTLINES = {
   star: spiky(5, .58), burst: spiky(8, .74, .06), gear: R => { const l = []; for (let i = 0; i < 9; i++) for (const [u, r] of [[0, 1], [.5, 1], [.5, .78], [1, .78]]) { const a = (i + u) / 9 * TAU; l.push([Math.cos(a) * R * r, Math.sin(a) * R * r]) } return l },
   hex: R => round(() => R, 6), shard: (R, b) => { const n = 9; return Array.from({ length: n }, (_, i) => { const a = (i + b.r(-.25, .25)) / n * TAU, r = R * b.r(.72, 1.08); return [Math.cos(a) * r, Math.sin(a) * r] }) },
   shield: R => [[-R, -.8 * R], [-.2 * R, -.95 * R], [.5 * R, -.7 * R], [R, 0], [.5 * R, .7 * R], [-.2 * R, .95 * R], [-R, .8 * R]],
-  key: R => round(a => R * (.62 + .4 * Math.abs(Math.cos(a)) ** 3)), hall: (R, b) => box(R, R * b.r(.7, 1), R * .25)
+  key: R => [[-R, -.45 * R], ...Array.from({ length: 31 }, (_, i) => { const a = (i / 15 - 1) * 2.5; return [.22 * R + Math.cos(a) * .78 * R, Math.sin(a) * .78 * R] }), [-R, .45 * R]], hall: (R, b) => box(R, R * b.r(.7, 1), R * .25),
+  cloud: R => round(a => R * (.78 + .2 * Math.abs(Math.cos(a * 2.5))), 60), three: (R, b) => { const g = b.r(0, TAU); return round(a => R * (.9 + .13 * Math.cos(a * 3 + g))) }, eight: R => round(() => R, 8),
+  // A drop with its point at the far end, a fan that opens, a shell, and a stone cut to a point.
+  drop: R => round(a => R * (.72 + .36 * Math.max(0, Math.cos(a)) ** 5), 56), fan: R => [[-R, -.45 * R], ...Array.from({ length: 13 }, (_, i) => { const a = (i / 6 - 1) * .62; return [-R + Math.cos(a) * 1.95 * R, Math.sin(a) * 1.75 * R] }), [-R, .45 * R]],
+  shell: R => [[-R, -.45 * R], ...Array.from({ length: 41 }, (_, i) => { const u = i / 20 - 1, a = u * .66, k = 1.8 + .17 * Math.abs(Math.cos(u * Math.PI * 2.5)); return [-R + Math.cos(a) * k * R, Math.sin(a) * k * .95 * R] }), [-R, .45 * R]],
+  cut: (R, b) => { const q = b.maybe(.5) ? 1 : -1; return [[-R, -.55 * R], [.1 * R, -R], [R, -.35 * R], [.55 * R, .9 * R], [-.45 * R, .9 * R], [-R, .4 * R]].map(([s, t]) => [s, t * q]) },
+  // Around a corner.
+  foot: (R, b) => { const q = b.maybe(.5) ? 1 : -1; return [[-R, -.5 * R], [.95 * R, -.5 * R], [.95 * R, 1.05 * R], [-.1 * R, 1.05 * R], [-.1 * R, .5 * R], [-R, .5 * R]].map(([s, t]) => [s, t * q]) }
 }
-const LIKE = { garden: ['clover', 'flower', 'heart', 'bean'], canyon: ['bean', 'shard', 'egg', 'cross'], winter: ['flake', 'egg', 'star', 'flower'], volcano: ['gear', 'burst', 'shard', 'cross'], harbor: ['cross', 'hall', 'egg', 'key'], fort: ['shield', 'cross', 'key', 'hall'], orbit: ['star', 'hex', 'gear', 'burst'] }
+// Each place has its own, and one or two of them have points or teeth.
+const LIKE = { garden: ['clover', 'flower', 'heart', 'bean', 'cloud'], canyon: ['fan', 'shard', 'egg', 'cut', 'three'], winter: ['flake', 'star', 'cloud', 'drop', 'egg'], volcano: ['gear', 'burst', 'shard', 'cut', 'eight'], harbor: ['shell', 'hall', 'egg', 'fan'], fort: ['shield', 'cross', 'foot', 'hall', 'eight'], orbit: ['star', 'hex', 'drop', 'three', 'bean'] }
 export const outline = (b, R, k = b.pick(LIKE[b.place])) => OUTLINES[k](R, b)
 const SLIP = { winter: 'ice', garden: 'sand', canyon: 'sand', orbit: 'ice' }, soft = b => SLIP[b.place] || 'rough'
 
 // ---- what goes on them
 // Hills and hollows, but level where the cup and the doors are.
-function hills(b, p, n, h, edge = .1) {
+export function hills(b, p, n, h, edge = .1) {
   const { cup } = b.hole, l = {}, keep = (p.doors || []).map(d => [d.s, d.t, d.w / 2 + .06])
   if (cup) { p.local(cup.x, cup.z, l); if (p.inside(l.s, l.t)) keep.push([l.s, l.t, .22]) }
   for (let i = 0, had = 0; i < n * 9 && had < n; i++) {
@@ -357,10 +365,9 @@ export const MORE = {
   } },
   sinkers: { name: 'The sinking stones', make(b) { start(b, b.r(1.6, 2)); sinkers(b); if (b.d > 1 && b.maybe(.6)) { b.arc(b.r(1, 1.3), b.side(60) * b.r(50, 80)); sinkers(b, 2) } b.green() } },
   pistons: { name: 'The pistons', make(b) {
-    const { d } = b, n = 3 + (d > 0) + (d > 2), W = b.w + .6, k = 4 + (W > 2.1), f = b.r(0, TAU), way = b.r(-1.2, 1.2); start(b); const p = b.line(n * .58 + .5, { w: W })
-    // They come up in waves.
-    for (let i = 0; i < n; i++) for (let j = 0; j < k - i % 2; j++) b.mover(p, .5 + i * .58, (j + .5 - (k - i % 2) / 2) * W / k, { kind: 'pop', y: 0, r: .08 + d * .006, len: .02, far: 0, w: 1.1 + d * .15, f: f + i * 1.3 + j * way }, 1)
-    b.green()
+    // They stand in a ring around the cup, and come up one after the other. So the gap goes around like a hand of a clock.
+    const { d } = b, R = b.r(1.5, 1.62), q = b.maybe(.5) ? 1 : -1, c = [b.r(.2, .35), q * b.r(.2, .4)], w = (.8 + d * .14) * (b.maybe(.5) ? 1 : -1), f = b.r(0, TAU); start(b); const p = b.disc(R); b.cup(p, ...c)
+    for (const [r, n, turns] of [[.5, 7, 1], ...(d > 1 ? [[.98, 9, 2]] : [])]) for (let i = 0; i < n; i++) { const a = i / n * TAU, x = c[0] + Math.cos(a) * r, z = c[1] + Math.sin(a) * r; if (Math.hypot(x, z) < R - .2) b.mover(p, x, z, { kind: 'pop', y: 0, r: .08 + d * .006, len: .02, far: 0, w, f: f + a * turns }, 1) }
   } },
   gears: { name: 'The gears', make(b) {
     const { d } = b, v = b.pick([-1, 1]) * b.r(1.1, 1.4 + d * .2); start(b); let q = b.maybe(.5) ? 1 : -1

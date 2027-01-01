@@ -5,7 +5,7 @@
 // a surprise is not. Expert has the same things, with less room and less time.
 import { WALL, RAD, TAU, dice, clamp, lerp, BALL } from './shared.js'
 import { Hole, Patch, period, track, reach } from './field.js'
-import { MORE, WAYS, SPICE, outline } from './wild.js'
+import { MORE, WAYS, SPICE, outline, hills } from './wild.js'
 
 // What one can choose. Which holes are easy and which are hard is not told by how
 // they are made, but found out by playing them, see tools/seeds.mjs.
@@ -475,6 +475,8 @@ class Builder {
       this.far(p, .36, this.r(.35, 1)); this.cupAt(p)
       // One thing at most, as the outline is one already.
       const v = this.rnd()
+      // Or a mound or a hollow beside the cup, for the last putt.
+      if (!h && this.maybe(.4)) { hills(this, p, 1, .13 + d * .02); this.cupAt(p); return p }
       if (v < d * .09) this.strew(p, 1, .4, (s, t) => this.post(p, s, t, .065))
       else if (v < d * .09 + .13 && PLACES[this.place].likes.sand) this.strew(p, 1, .7, (s, t) => this.zone(p, 'sand', s, t, .26, .2))
       else if (v > 1 - d * .07) this.strew(p, 1, .5, (s, t) => this.drop(p, s, t, .1 + d * .01))
