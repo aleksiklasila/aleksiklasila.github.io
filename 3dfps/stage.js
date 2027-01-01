@@ -94,7 +94,7 @@ export class Stage {
     })
   }
   // A wire that is about to be at someone: time to jump.
-  wire(p) { return this.map.traps?.some(h => h.as === 'wire' && hot(h, this.n, this.t) && p.x > h.x1 && p.x < h.x2 && p.z > h.z1 && p.z < h.z2 && Math.abs(p.y - h.y) < 1 && Math.abs(p[h.axis] - goes(h, this.t + .22)) < .5) }
+  wire(p) { return this.map.traps?.some(h => h.as === 'wire' && hot(h, this.n, this.t) && p.x > h.x1 && p.x < h.x2 && p.z > h.z1 && p.z < h.z2 && Math.abs(p.y - h.y) < 1 && Math.abs(p[h.axis] + (h.axis === 'x' ? p.vx : p.vz) * .24 - goes(h, this.t + .24)) < .55) }
   // What is wrong with where someone is: 'out', 'water', 'hot', or nothing.
   peril(p) {
     if (p.y + 1.35 < this.water) return 'water'

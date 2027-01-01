@@ -80,7 +80,7 @@ export class Buddy extends Brain {
     // Feet first.
     if ((this.goalFor -= STEP) <= 0 || !this.way) {
       this.goalFor = this.near?.length ? .45 : .9
-      const to = this.choose(g), a = nav.closest(p.x, p.y, p.z, 3), b = nav.closest(to.x, to.y, to.z, 3, true), l = this.near || []
+      const to = this.choose(g), near = nav.closest(p.x, p.y, p.z, 3), a = near < 0 ? nav.closest(p.x, p.rung ? p.rung.y1 : p.y, p.z, 6) : near, b = nav.closest(to.x, to.y, to.z, 3, true), l = this.near || []
       this.way = a === b ? [] : nav.path(a, b, v => { let c = 0; for (const q of l) { const d = Math.abs(nav.x[v] - q.x) + Math.abs(nav.z[v] - q.z); if (d < 3) c += (3 - d) * 2.5 } return c + (g.map.traps && g.stage.burns({ x: nav.x[v], y: nav.y[v], z: nav.z[v] }, .3, 1.6) ? 8 : 0) })
       this.k = 0; this.camp = 0
     }

@@ -176,7 +176,7 @@ test('all rounds done is won', () => {
 })
 
 test('a part that is lost can be left for a while, then it hurts to be there', () => {
-  const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions[0].at
+  const g = game('street'), p = g.people[0], [x, y, z] = g.map.regions.find(r => r.until === 3).at
   g.rests = 99
   g.round = 3; g.clear(); g.rests = 99
   Object.assign(p, { x, y, z })

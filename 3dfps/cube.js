@@ -155,7 +155,7 @@ function pits(r, x, z) {
 // A wire from wall to wall that goes through the room, low enough to jump over.
 function wire(b, k, c, o, axis, every, phase) {
   const { x, y, z } = c, w = W / 2
-  k.sweep(x - w, z - w, x + w, z + w, y, axis, { ...o, every, on: every, back: true, phase, deep: .17, high: .5, dmg: 26, as: 'wire' }, g => {
+  k.sweep(x - w, z - w, x + w, z + w, y, axis, { ...o, every, on: every, back: true, phase, deep: .17, high: .5, dmg: 18, as: 'wire' }, g => {
     for (const v of [.3, .46]) axis === 'x' ? g.look(x - .018, y + v, z - w, x + .018, y + v + .036, z + w, 'glow', '#ff5b48') : g.look(x - w, y + v, z - .018, x + w, y + v + .036, z + .018, 'glow', '#ff5b48')
     for (const s of [-1, 1]) axis === 'x' ? g.look(x - .09, y, z + s * (w - .09) - .09, x + .09, y + .7, z + s * (w - .09) + .09, 'hazard') : g.look(x + s * (w - .09) - .09, y, z - .09, x + s * (w - .09) + .09, y + .7, z + .09, 'hazard')
   })

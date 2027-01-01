@@ -57,7 +57,7 @@ export class Horde extends Game {
   }
   flow() {
     const { nav } = this.map
-    nav.flow(this.soldiers.filter(p => p.alive && !p.zed).map(p => nav.closest(p.x, p.y, p.z, 3, true)))
+    nav.flow(this.soldiers.filter(p => p.alive && !p.zed).map(p => { const v = nav.closest(p.x, p.y, p.z, 3, true); return v < 0 ? nav.closest(p.x, p.rung ? p.rung.y1 : p.y, p.z, 6, true) : v }))
   }
 
   // ---- coming in: only between rounds, when nothing is there yet, so any free

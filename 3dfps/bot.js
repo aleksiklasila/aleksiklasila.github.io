@@ -308,7 +308,9 @@ export class Brain {
   // Not over the edge while dodging.
   edge(want) {
     const { p } = this
-    if (!want.x && !want.z || !p.ground || this.tick % 2) { if (this.halt) { want.x = 0; want.z = 0 } return }
+    // Over the edge on purpose, onto a ladder. And in the air it is too late to stop.
+    if (!p.ground || this.way?.[this.k]?.kind === LADDER) this.halt = false
+    if (!want.x && !want.z || !p.ground || this.way?.[this.k]?.kind === LADDER || this.tick % 2) { if (this.halt) { want.x = 0; want.z = 0 } return }
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), dx = want.x * cos - want.z * sin, dz = -want.x * sin - want.z * cos
     this.halt = this.nav.world.under(p.x + dx * .9, p.y, p.z + dz * .9, .5) < p.y - 2.5
     if (this.halt) { this.dodge = -this.dodge; want.x = want.z = 0 }

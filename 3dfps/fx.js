@@ -135,6 +135,12 @@ export class Fx {
     for (let i = 0; i < 34; i++) { const a = (i + rnd(0, .6)) / 34 * 6.283, s = Math.sin(a), c = Math.cos(a), v = rnd(.5, .62); this.dot({ x: x + s * .6, y: y + .12, z: z + c * .6, vx: s * 10.5, vy: rnd(0, .3), vz: c * 10.5, r: v, g: v * .93, b: v * .82, size: rnd(.12, .2), grow: .3, life: .8, art: PUFF, spin: rnd(-3, 3) }) }
     for (let i = 0; i < 12; i++) this.dot({ x, y: y + .1, z, vx: rnd(-5, 5), vy: rnd(3, 7), vz: rnd(-5, 5), r: .3, g: .27, b: .24, size: rnd(.04, .1), life: rnd(.5, .9), fall: 14, art: DROP })
   }
+  // A fire that goes on, with its smoke and sparks.
+  burn(x, y, z, big, dt) {
+    if (Math.random() < dt * 13) this.dot({ x: x + rnd(-.5, .5) * big, y: y + rnd(0, .2), z: z + rnd(-.5, .5) * big, vx: rnd(-.2, .4), vy: rnd(1, 2.3) * big ** .5, vz: rnd(-.3, .3), r: 1, g: rnd(.26, .42), b: .06, size: rnd(.3, .55) * big, grow: -.35 * big, life: rnd(.5, .9), art: FLAME })
+    if (Math.random() < dt * 2.4) this.dot({ x, y: y + 1.5 * big, z, vx: rnd(.2, .9), vy: rnd(1.4, 2.2), vz: rnd(-.2, .2), r: .17, g: .16, b: .18, size: .5 * big, grow: .7, life: rnd(1.8, 2.8), art: PUFF })
+    if (Math.random() < dt * 4) this.dot({ x: x + rnd(-.4, .4), y: y + .6, z: z + rnd(-.4, .4), vx: rnd(-.4, 1), vy: rnd(1.8, 3.6), vz: rnd(-.5, .5), r: 1, g: .66, b: .26, size: rnd(.015, .035), life: rnd(.7, 1.6), glow: 1 })
+  }
   splash(x, y, z) { for (let i = 0; i < 26; i++) this.dot({ x: x + rnd(-.6, .6), y, z: z + rnd(-.6, .6), vx: rnd(-2, 2), vy: rnd(3, 11), vz: rnd(-2, 2), r: .8, g: .92, b: .97, size: rnd(.08, .3), grow: .1, life: rnd(.6, 1.2), fall: 10, art: DROP }) }
   flare(x, y, z, dt) {
     if (Math.random() > dt * 34) return

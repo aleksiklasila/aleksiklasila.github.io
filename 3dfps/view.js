@@ -730,6 +730,8 @@ export class View {
     this.time += dt
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
+    // What burns, near to where one is. The fifth: gone from that round on.
+    for (const [x, y, z, big, n] of this.map.fires || []) if (!(f?.stage?.n > n) && this.cams.some(c => Math.hypot(c.camera.position.x - x, c.camera.position.z - z) < 48)) this.fx.burn(x, y, z, big, dt)
     this.changes(f)
     if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
     if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map); return d.t < d.d + .1 })
