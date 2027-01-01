@@ -46,7 +46,7 @@ export const PLACES = {
   },
   winter: {
     name: 'Winter', turns: { chute: 1.1, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: 0, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
-    kinds: only('mitten snowman snowbank alps biarritz moguls spine snake valley plinko bumpers coaster rink slalom bob halfpipe boxes', 'igloo jump floes cliff stairway helix')
+    kinds: only('plough mitten snowman snowbank alps biarritz moguls spine snake valley plinko bumpers coaster rink slalom bob halfpipe boxes', 'igloo jump floes cliff stairway helix')
   },
   volcano: {
     name: 'Volcano', turns: { jag: 2.6, funnel: 0, bend: .15, esses: .1, corner: .4, hairpin: .6, sweeper: .3, plaza: .8 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
@@ -62,7 +62,7 @@ export const PLACES = {
   },
   orbit: {
     name: 'Space', turns: { comb: 2.6, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
-    kinds: only('around crescent dish step horseshoe islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
+    kinds: only('spiral around crescent dish step horseshoe islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
   }
 }
 export const SPOTS = Object.keys(PLACES)
@@ -89,7 +89,8 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot slingshot rooms maze mirrors'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral slingshot rooms maze mirrors'.split(' '))
+const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten'])
 
 class Builder {
   constructor(place, level, rnd) {
@@ -438,7 +439,8 @@ class Builder {
   }
   // The same for an outline: some of its edges, but none next to a door.
   gaps(p) {
-    if (p.bare || p.move || this.d < 1 || !this.maybe(this.level.open + .15)) return
+    // And where the wall itself is the idea, all of it stays.
+    if (p.bare || p.move || WALLED.has(this.kind) || this.d < 1 || !this.maybe(this.level.open + .15)) return
     const n = 1 + this.d, l = p.pts.length, len_ = i => { const a = p.pts[i], b = p.pts[(i + 1) % l]; return Math.hypot(b[0] - a[0], b[1] - a[1]) }
     for (let k = 0; k < n; k++) {
       let i = this.rnd() * l | 0, left = this.r(.5, .9 + this.d * .25)
@@ -1306,7 +1308,7 @@ export const KINDS = {
 
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
-export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot'.split(' '))
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral'.split(' '))
 // Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
 // most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
 const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }

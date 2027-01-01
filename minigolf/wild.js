@@ -605,6 +605,23 @@ export const MORE = {
     const p = b.shape([[-1.4, -w], [.45, -w], [.8, -w - .14], [1.35, -w - .18], [1.35, -.18], [1.22, -.1], [1.22, .22], [1.35, .46], [1.35, T - .5], [1.2, T - .12], [1, T], [.86, T - .12], [1.35 - h, T - .75], [.5, w + .1], [.3, w], [-1.4, w]].map(([s, t]) => [s * k, t * k * q]))
     b.cup(p, p.mid + 1.03 * k, b.t((T - .42) * k * q)); if (d > 1) b.post(p, p.mid + .95 * k, b.t(.3 * k * q), .07 + d * .01)
   } },
+  plough: { name: 'The snow plough', make(b) {
+    // It stands in the way with its point to the ball, and the cup is right behind it. So along
+    // a side, and the cut corner sends the ball across behind it.
+    const { d } = b, X = b.r(1.4, 1.5), Z = b.r(.95, 1.02), c = b.r(.68, .76), k = [.42, .48, .54, .6][d], e = X - c * .64; start(b)
+    const p = b.shape([[-X, -Z], [X - c, -Z], [X, c - Z], [X, Z - c], [X - c, Z], [-X, Z]]), m = p.mid, back = e - .32 + d * .02
+    for (const q of [-1, 1]) { b.bar(p, m + back - .75, 0, m + back - .12, q * k); b.bar(p, m + back - .12, q * k, m + back, q * k) }
+    b.cup(p, m + e + b.r(-.02, .04), b.r(-.1, .1)); if (d > 1) b.post(p, m + b.r(-.75, -.55), b.pick([-1, 1]) * Z * .62, .07)
+  } },
+  spiral: { name: 'The spiral', make(b) {
+    // One comes in at the edge of a hollow, not in the middle. So the ball goes around along the wall, and further in
+    // with each turn. How hard it was says where it ends.
+    const { d } = b, R = b.r(1.32, 1.45), w = b.w = b.r(.72, .8), q = b.maybe(.5) ? 1 : -1, c = R - w / 2, X = R + .25, g = Math.asin((w / 2 - c) / R), n = 40; start(b)
+    const p = b.shape([[-X, -w / 2], ...Array.from({ length: n + 1 }, (_, i) => { const a = -Math.PI / 2 + i / n * (Math.PI * 1.5 - g); return [Math.cos(a) * R, c + Math.sin(a) * R] }), [-X, w / 2]].map(([s, t]) => [s, t * q])), a = b.r(0, TAU), k = [.3, .36, .42, .46][d]
+    const C = [p.mid, b.t(c * q)], h = -.1 - d * .012
+    // A ring that leans in, and a level floor inside it.
+    p.bumps.push({ s: C[0], t: C[1], rs: R - .04, rt: R - .04, h, p: .5 }); b.cup(p, C[0] + Math.cos(a) * k, C[1] + Math.sin(a) * k); if (d > 1) b.post(p, C[0] - Math.cos(a) * .12, C[1] - Math.sin(a) * .12, .08)
+  } },
   leaf: { name: 'The leaf', make(b) {
     // A leaf with its rib as a ridge down the middle. The cup is on one half, and one starts at the stalk.
     const { d } = b, X = b.r(1.6, 1.75), Z = b.r(.98, 1.1), n = 16, q = b.maybe(.5) ? 1 : -1, edge = i => Z * Math.sin(Math.PI * (i / n) ** .8) ** .8 + .03, l = Array.from({ length: n + 1 }, (_, i) => [-X + 2 * X * i / n, edge(i)]); start(b)
