@@ -527,6 +527,23 @@ export const MORE = {
     const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.strew(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
   } },
   // Plain ones: one floor, one thought.
+  gates: { name: 'The two gates', make(b) {
+    // The floor leans, so the way through both of them is a curve.
+    const { d } = b, W = b.w + .6, L = b.r(2.7, 3.1), q = b.maybe(.5) ? 1 : -1, o = [.62, .52, .43, .36][d]; start(b, b.r(1.2, 1.5)); const p = b.line(L, { w: W, flat: true }); p.bumps.push({ s: L * .5, t: q * W / 2, rs: L * .48, rt: W * 1.02, h: b.r(.13, .17) + d * .02 })
+    for (const [s, t] of [[L * .3, q * b.r(.02, .14) * W], [L * .68, q * b.r(-.06, .1) * W]]) { b.bar(p, s, -W / 2, s, t - o / 2); b.bar(p, s, t + o / 2, s, W / 2) }
+    b.green()
+  } },
+  boxes: { name: 'The boxes', make(b) {
+    // Over them with speed, or around them with care.
+    const { d } = b, n = 2 + (d > 1), W = b.w + .5, L = n * .95 + .7; start(b); const p = b.line(L, { w: W, flat: true }); let q = b.maybe(.5) ? 1 : -1
+    for (let i = 0; i < n; i++, q = -q) p.bumps.push({ s: .75 + i * .95, t: q * W * (.1 + d * .02), rs: .38, rt: W * .42, h: .12 + d * .022, p: .55 })
+    if (d > 1) b.open(p, b.pick([-1, 1]), L * .35, L * .65); b.green()
+  } },
+  middle: { name: 'Halfway down', make(b) {
+    // The cup is on a landing, and too much goes on down to the next floor.
+    const { d } = b, W = b.w + .4, h = .22 + d * .05, y = h * 2, t = b.r(-.28, .28) * W; b.shift(y); b.at.y = y; start(b); const L = 3.6 + b.r(0, .3), p = b.line(L, { w: W, keys: [[0, y], [.35, y], [1.25, h], [2, h], [2.7, 0], [L, 0]] })
+    b.cup(p, 1.66, t); if (d) b.post(p, 1.3, t + b.r(-.06, .06), .07 + d * .01); if (d > 1) p.opens[1].push([-W * .3, W * .3])
+  } },
   offwall: { name: 'Off the wall', make(b) {
     // The cup is right behind a wall, and the only way there is off another one.
     const { d } = b, W = b.r(1.5, 1.8), L = b.r(2.3, 2.7), q = b.maybe(.5) ? 1 : -1, o = [.55, .46, .4, .34][d], s = L * b.r(.42, .5); start(b); const p = b.line(L, { w: W, flat: true })

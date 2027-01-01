@@ -15,7 +15,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { SPOTS, PLACES, PLAIN, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
-import { judge, straight, careless, Flow } from '../bot.js'
+import { judge, straight, careless, aceable, Flow } from '../bot.js'
 
 // Holes of each kind, for each way to make them. More rough ones, as even of
 // those many turn out to be easy.
@@ -71,6 +71,7 @@ if (isMainThread) {
   writeFileSync(new URL('../good.js', import.meta.url), `// Made by tools/seeds.mjs: holes that were played and found good, by place, level\n// and length, each time the easiest first. For how to read them see courses.js.\nexport const GOOD = ${JSON.stringify(GOOD, null, 1)}\n`)
 } else parentPort.on('message', ({ place, tier, long, half, well, list, until, N }) => {
   const kinds = Object.keys(PLACES[place].kinds).filter((k, i) => tier >= (KINDS[k].from || 0) && (!RARE.has(k) || (tier + long + SPOTS.indexOf(place)) % 3 === 0) && (well || (i + tier + long) % 2 === half)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, seen = { ...have }, good = [], no = {}
+  const dull = {}
   let tried = 0, clear = 0
   const most = well ? 5 : 3
   for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < most * N && seen[k] < 25 * N); seed++) {
@@ -84,6 +85,8 @@ if (isMainThread) {
     const flow = new Flow(hole), way = flow.dist(hole.tee.x, hole.tee.y - .03, hole.tee.z)
     if (way >= 99) { tries[k]++; no['no way'] = (no['no way'] || 0) + 1; continue }
     if ((careless(hole, flow) < AIM[tier] + MORE_AIM[long] || !long && straight(hole) >= .3) && (tier > 1 || clear++)) { no.straight = (no.straight || 0) + 1; continue }
+    // A hole in one should be possible on a short one. But a good idea that has none may stay.
+    if (!long && tier < 4 && (dull[k] || 0) < 2 && !aceable(hole, flow)) { dull[k] = (dull[k] || 0) + 1; no['no ace'] = (no['no ace'] || 0) + 1; continue }
     if (list) {
       // How rough it was made stands for how hard it is.
       const [from, to] = BANDS[Math.min(tier, 4)]

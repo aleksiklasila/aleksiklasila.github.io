@@ -152,6 +152,15 @@ export function straight(hole) {
   return most
 }
 
+// Whether one stroke can be enough, if one finds it: along the way, at the cup, off any
+// wall. It stops at the first one that goes in.
+export function aceable(hole, flow = new Flow(hole), tries = 260, rnd = dice(hole.seed * 17 + 3)) {
+  const { tee, cup } = hole, ball = new Ball(hole, 0, 0, 0), ways = [], direct = Math.atan2(cup.z - tee.z, cup.x - tee.x), l = Math.hypot(cup.z - tee.z, cup.x - tee.x)
+  for (let n = flow.at(tee.x, tee.y - BALL, tee.z), i = 0; n && i < 40; i++, n = n.next) if (i % 3 === 2) ways.push(Math.atan2(n.z - tee.z, n.x - tee.x))
+  for (let i = 0; i < tries; i++) { const k = i % 4, a = k === 0 ? direct + bell(rnd) * .08 : k === 1 && ways.length ? ways[rnd() * ways.length | 0] + bell(rnd) * .07 : direct + (rnd() - .5) * 3, v = Math.min(speedOf(1), Math.sqrt(2 * 1.05 * (l + .2 + rnd() * rnd() * 9))); if (roll(ball.put(tee.x, tee.y, tee.z), a, v, rnd() * hole.period).state === 'in') return true }
+  return false
+}
+
 // The strokes of someone who does not think: always at full force to the furthest
 // place in sight, and only softly when the cup is right there. If that is as good as
 // anything, there is nothing to aim for, no wall to use and no slope to read.
