@@ -15,7 +15,7 @@
 import { Build, GRAY } from './build.js'
 import { bus, gantry, heap } from './middles.js'
 import { cover, pick, between } from './props.js'
-import { PIECES, halves, ends, cars, depot, mixed, site } from './lots.js'
+import { PIECES, WALLS, halves, ends, cars, depot, mixed, site } from './lots.js'
 import { drill } from './drill.js'
 import { dice } from './shared.js'
 
@@ -26,11 +26,11 @@ const HOME = [['car', 3], ['tyres', 2], ['skip', 2], ['cubes', 2], ['pallets', 2
 
 export const YARDS = {
   scrap: { name: 'Scrapyard', make: scrap, sign: 'SCRAP BOUGHT HERE' },
-  cars: { name: 'Car yard', make: cars, sign: 'USED CARS AND PARTS', wall: ['corr', '#8d979a'] },
-  depot: { name: 'Container depot', make: depot, sign: 'DEPOT 7', wall: ['concrete', '#b4b5ae'] },
-  drill: { name: 'Training ground', make: drill, sign: 'LIVE FIRE. KEEP OUT', other: 'STAY BEHIND THE LINE', wall: ['corr', '#7f866c'] },
-  build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: ['panel', '#7f9099'] },
-  mixed: { name: 'Mixed yard', make: mixed, sign: 'WE TAKE ANYTHING', wall: ['brick', '#a98a72'] }
+  cars: { name: 'Car yard', make: cars, sign: 'USED CARS AND PARTS', wall: WALLS.cars },
+  depot: { name: 'Container depot', make: depot, sign: 'DEPOT 7', wall: WALLS.depot },
+  drill: { name: 'Training ground', make: drill, sign: 'LIVE FIRE. KEEP OUT', other: 'STAY BEHIND THE LINE', wall: WALLS.drill },
+  build: { name: 'Building site', make: site, sign: 'HARD HATS ONLY', wall: WALLS.site },
+  mixed: { name: 'Mixed yard', make: mixed, sign: 'WE TAKE ANYTHING', wall: WALLS.mixed }
 }
 
 export function yard(r, q, plan) {
@@ -104,7 +104,7 @@ function scrap(b) {
     b.spot((x1 + x2) / 2, TOP, zr); b.spot((x3 + x4) / 2, TOP, zr); b.nest(x2 - .8, TOP, zr); b.spot((x1 + x2) / 2, 0, zr + 3); b.spot((x2 + x3) / 2, 0, zr)
   })
 
-  ends(b, half, { LONG, SIDE, starts })
+  ends(b, half, { LONG, SIDE, starts, two: true })
 
   // ---- what lies around. One line through the middle stays open on each side.
   const pile = r() * 1e9 | 0

@@ -9,11 +9,12 @@ import { dice } from './shared.js'
 import { cover, pick, between, weigh, PROPS, wheel, cabin } from './props.js'
 
 const TOP = 2.6, DITCH = -1.4
+export const WALLS = { scrap: ['brick', '#b59482'], cars: ['corr', '#8d979a'], depot: ['concrete', '#b4b5ae'], drill: ['corr', '#7f866c'], site: ['panel', '#7f9099'], mixed: ['brick', '#a98a72'] }
 const PRESSED = ['#c08070', '#8fa6b4', '#c2ba96', '#a3b0a8', '#cf925e']
 
 // The ends: something tall, so that nobody shoots from home to home, and the
 // starts behind it. high: draws another tall thing than containers.
-export function ends(b, half, { LONG, SIDE, starts, high }) {
+export function ends(b, half, { LONG, SIDE, starts, high, two, more = 0, m = 4, first }) {
   const { q } = b
   half(s => {
     const walls = b.r() * 3 | 0, shift = between(b.r, -2, 2)
@@ -23,14 +24,38 @@ export function ends(b, half, { LONG, SIDE, starts, high }) {
       const c = () => pick(q, b.paints), two = (walls + (s > 0)) % 3
       high ? high(x, z, along) : (b.container(x, 0, z, along, c()), two < 2 && b.container(x + (along === 'z' ? 0 : .3), TOP, z + (along === 'z' ? .4 : 0), along, c()))
       b.take(x - w, z - d, x + w, z + d, 0, 5)
+      return true
     }
     // Three in a line that is never straight, and what closes the corners.
     const X = LONG - 7.6, j = v => between(b.r, -v, v), gap = between(b.r, 6.6, 7.6)
     tall(X + j(.6), shift, b.r() < .85 ? 'z' : 'x'); tall(X + j(1.3), shift - gap, 'z'); tall(X + j(1.3), shift + gap, 'z')
     for (const e of [-1, 1]) { const how = b.r(); if (how < .45) tall(X - .6 + j(1.6), e * (SIDE - 1.4), 'x'); else if (how < .8) tall(X + j(1.5), e * (SIDE - 3.3), 'z') }
+    // And some more in front of the gaps, for a yard where nothing else hides them.
+    if (two) for (const e of r2(b.r) ? [-1, 1] : [1, -1]) { const x = X - between(b.r, 3.5, 4.4), z = shift + e * (gap / 2 + j(.5)); tall(x, z, b.r() < .75 ? 'z' : 'x') }
+    first?.(s)
+    // Out in the field: an end to the longest views, one on each side of the middle.
+    for (let i = 0, e = r2(b.r) ? 1 : -1; i < more; i++, e = -e) for (let k = 0; k < 9; k++) if (tall(between(b.r, m + 1.4, X - 6.4), e * between(b.r, 2.4, SIDE * .6), b.r() < .8 ? 'z' : 'x')) break
     const list = []
     for (let z = -SIDE + 1.8; z <= SIDE - 1.8; z += 2.3) for (const x of [LONG - 1.6, LONG - 4]) if (b.free(x - .7, z - .7, x + .7, z + .7, 0, 2)) { list.push([x, z]); b.take(x - .8, z - .8, x + .8, z + .8, 0, 2, 'way') }
     starts[s > 0 ? 2 : 1].push(...list.map(([x, z]) => { const a = b.area(x, z, x, z); return [a[0], 0, a[1]] }))
+  })
+}
+
+const r2 = r => r() < .5
+// Workshops that stand out of the long walls, so that not each yard is a plain
+// rectangle. wall: what the one around is made of.
+export function bays(b, F, m, wall) {
+  const { LONG, SIDE } = F
+  F.half(() => {
+    for (const v of [-1, 1]) if (b.r() < .55) {
+      const l = between(b.r, 5, 9.5), d = between(b.r, 2.4, 4.6), x = between(b.r, m, LONG - 11 - l), h = 4.6 + b.q() * 1.6, z = v * (SIDE - d), x2 = x + l
+      if (x < m || !b.free(x - 1, v > 0 ? z : -SIDE, x2 + 1, v > 0 ? SIDE : z, 0, 5, 1)) continue
+      b.box(x, 0, Math.min(z, v * (SIDE + .1)), x2, h, Math.max(z, v * (SIDE + .1)), ...wall); b.look(x - .1, h, Math.min(z - v * .1, v * SIDE), x2 + .1, h + .2, Math.max(z - v * .1, v * SIDE), 'concrete', '#b7b3a6'); b.take(x, v > 0 ? z : -SIDE, x2, v > 0 ? SIDE : z, 0, 6)
+      const c = pick(b.q, b.paints), f = (u, y, e, t, k, mat, ink) => b.look(u, y, z - k, e, t, z + k, mat, ink), g = x + between(b.q, .5, l - 3.3)
+      // A door that rolls up, a lamp above it, and glass under the roof.
+      f(g, 0, g + 2.8, 2.7, .04, 'corr', c); f(g - .12, 2.7, g + 2.92, 2.95, .07, 'steel', DARK); f(g + 1.2, 3.1, g + 1.6, 3.25, .12, 'glow', '#ffd9a0')
+      for (let u = x + .5; u < x2 - 1.2; u += 1.5) f(u, 3.5, u + 1.1, 4.1, .03, 'dark', '#26343c')
+    }
   })
 }
 
@@ -165,9 +190,23 @@ export function lane(b, F, along, at, from, to, deep, list, once) {
   }
   return put
 }
+// The first piece of each half is one to climb, where there is room for it: later
+// there may be none.
+const CLIMB = ['rack', 'carrier', 'span', 'steps', 'scaffold', 'gallery', 'stage', 'pair']
+export const rise = (b, F, m, list) => s => {
+  const { r } = b, l = list.filter(([k]) => CLIMB.includes(k)); if (!l.length) return
+  for (let i = 0; i < 40; i++) {
+    const k = weigh(r, l), p = PIECES[k], along = r() < .5, w = (along ? p.l : p.d) / 2, d = (along ? p.d : p.l) / 2, lo = m + w, hi = F.LONG - 12.6 - w, Z = F.SIDE - 1.2 - d
+    if (hi < lo || Z < 0) continue
+    const x = between(r, lo, hi), z = between(r, -Z, Z), flip = r() < .5 ? 1 : -1, over = r() < .5 ? 1 : -1
+    if (!b.free(x - w, z - d, x + w, z + d, 0, p.h, 1.3)) continue
+    b.moved(x, z, () => along ? b.turned(flip, over, () => p.draw(b)) : b.across(() => b.turned(flip, over, () => p.draw(b)))); b.take(x - w, z - d, x + w, z + d, 0, p.h); (F.had ??= {})[s] = k
+    return
+  }
+}
 // The plan of a half: which way its lanes run.
-export function plan(b, F, m, list) {
-  const { SIDE, LONG } = F, E = LONG - 10.4, { r } = b, how = pick(r, ['along', 'across', 'both']), once = new Set()
+export function plan(b, F, m, list, s) {
+  const { SIDE, LONG } = F, E = LONG - 10.4, { r } = b, how = pick(r, ['along', 'across', 'both']), once = new Set(['rack', 'span', 'gallery'].filter(k => k === F.had?.[s]))
   const cut = (from, to, n) => { const w = (to - from + 2.3) / n; return Array.from({ length: n }, (_, i) => [from + i * w + (w - 2.3) / 2, w - 2.3]) }
   const S = SIDE - .7
   F.how = how
@@ -197,10 +236,12 @@ export function cars(b) {
   middle?.build(b)
   // A place for the crane or the bus to be seen, and to walk around it.
   b.take(-m + .4, -5.6, m - .4, 5.6, 0, 3, 'way')
-  F.half(() => plan(b, F, m, [['rack', 4], ['carrier', 3], ['parked', 3], ['stacks', 3], ['file', 2], ['pressed', 2], ['office', 2], ['shed', 1]]))
+  const list = [['rack', 4], ['carrier', 3], ['parked', 3], ['stacks', 3], ['file', 2], ['pressed', 2], ['office', 2], ['shed', 1]]
+  bays(b, F, m + 1, WALLS['cars'])
   // Walls of what was pressed.
   const high = (x, z, along) => { const f = () => { for (let i = 0; i < 4; i++) for (let k = 0; k < 4; k++) b.look(-3.05 + i * 1.525 + .02, k * 1.22, -1.15 + (i + k & 1) * .08, -1.56 + i * 1.525, k * 1.22 + 1.21, 1.15 - (i * k & 1) * .08, 'scrap', pick(b.q, PRESSED)); b.box(-3.05, 0, -1.15, 3.05, 4.88, 1.15) }; along === 'x' ? b.moved(x, z, f) : b.moved(x, z, () => b.across(f)) }
-  ends(b, F.half, { ...F, high })
+  ends(b, F.half, { ...F, high, two: true, more: 2, m, first: rise(b, F, m, list) })
+  F.half(s => plan(b, F, m, list, s))
   rest(b, F, 1.5, [['tyres', 3], ['car', 2], ['barrels', 3], ['block', 2], ['cubes', 1], ['skip', 1]], [['car', 3], ['tyres', 2], ['skip', 1], ['pallets', 2]], 34)
   return done(F, middle)
 }
@@ -211,8 +252,9 @@ export function depot(b) {
   ground(b, F, 'concrete', '#c3c2ba')
   middle?.build(b)
   b.take(-m + .4, -5.6, m - .4, 5.6, 0, 3, 'way')
+  bays(b, F, m + 1, WALLS['depot'])
   F.half(() => plan(b, F, m, [['stack', 3], ['pair', 3], ['span', 5], ['tunnel', 1], ['steps', 3], ['corner', 3], ['lorry', 3], ['stacker', 3], ['office', 1]]))
-  ends(b, F.half, F)
+  ends(b, F.half, { ...F, two: r() < .4 })
   // Paint on the ground.
   for (const z of [-4.6, 4.6]) b.look(-F.LONG + 6, .005, z - .06, F.LONG - 6, .015, z + .06, 'paint', '#d9b52a')
   rest(b, F, 1.5, [['reel', 2], ['pallets', 3], ['barrier', 3], ['fork', 2], ['barrels', 2], ['crates', 2]], [['fork', 1], ['pallets', 3], ['crates', 3], ['reel', 1]], 34)
@@ -260,8 +302,10 @@ export function mixed(b) {
   ground(b, F, ...pick(r, GROUNDS))
   middle?.build(b)
   b.take(-m + .4, -5.6, m - .4, 5.6, 0, 3, 'way')
-  F.half(() => plan(b, F, m, [...some(b.r, Object.keys(PIECES), 7), ...some(b.r, ['rack', 'span', 'steps', 'scaffold', 'gallery', 'stage', 'pair'], 2)]))
-  ends(b, F.half, F)
+  const list = [...some(r, Object.keys(PIECES), 7), ...some(r, ['rack', 'span', 'steps', 'scaffold', 'gallery', 'stage', 'pair'], 2)]
+  bays(b, F, m + 1, WALLS['mixed'])
+  ends(b, F.half, { ...F, two: true, more: 1 + (r() * 2 | 0), m, first: rise(b, F, m, list) })
+  F.half(s => plan(b, F, m, list, s))
   rest(b, F, 1.5, some(r, SMALL.map(([k]) => k), 6), [['pallets', 3], ['crates', 2], ['skip', 1], ['tyres', 2]], 32)
   return done(F, middle)
 }
@@ -333,8 +377,10 @@ export function site(b) {
   const side = off > 0 ? -1 : 1, w = between(r, 3.4, 4.2), free = SIDE - d - w - 3.9, a = between(r, 1.6, 6), l = between(r, 10.5, 14)
   F.half(() => b.turned(1, side, () => { const z = d + 2.6 - Math.abs(off) + b.r() * Math.max(0, free - .3); pit(b, F, a, z, a + l, z + w) }))
   ground(b, F)
-  F.half(() => plan(b, F, 1.4, [['pipes', 3], ['scaffold', 3], ['digger', 2], ['mixer', 2], ['walls', 3], ['steps', 2], ['office', 2]]))
-  ends(b, F.half, F)
+  const list = [['pipes', 3], ['scaffold', 3], ['digger', 2], ['mixer', 2], ['walls', 3], ['steps', 2], ['office', 2]]
+  bays(b, F, d + 3, WALLS.site)
+  ends(b, F.half, { ...F, two: true, first: rise(b, F, d + 2.6, list) })
+  F.half(s => plan(b, F, 1.4, list, s))
   rest(b, F, 1.5, [['pallets', 3], ['reel', 2], ['block', 3], ['bags', 2], ['pipes', 1], ['machine', 1]], [['pallets', 3], ['bags', 2], ['skip', 1], ['crates', 2]], 32)
   // The crane that will lift the rest of it.
   const X = 9, Z = -SIDE - 5, H = 27
@@ -354,3 +400,51 @@ export function parcels(r, m, W, gap) {
 }
 // Not every front is in one line with the next: how far a lot stands back on both sides.
 export const back = (r, d) => [0, 1].map(() => r() < .45 && d > 8.5 ? r() * Math.min(2.4, d - 7.5) * .5 + .3 : 0)
+
+// The roads of a half, and the lots between them. Not always two rows with a road
+// in the middle: that is one of these, and each half has one of its own.
+//
+//   rows    a road straight to the middle, rows of lots beside it
+//   bend    the road jumps to the side half way
+//   bricks  two lots in one column and three in the other: no road goes through
+//   place   one of the lots is an open place
+//
+// make(cell) builds on a lot and gives something back when one can walk on its roof.
+// place(cell) fills an open one, link(x1, x2, z) goes from roof to roof, over(x1, x2,
+// z1, z2) hangs over an alley, jut(x1, z1, x2, z2, v) is a house that sticks out of the
+// wall around. only: with the road of the middle as it is.
+export function web(b, F, m, s, { shift, lane, edge, gap, only, make, place, link, over, jut }) {
+  const r = b.r, W = F.LONG - 9.6 - m, S = F.SIDE, form = only || W < 17.2 ? 'rows' : weigh(r, [['rows', 2], ['bend', 3], ['bricks', 3], ['place', 3]]), cells = [], lanes = []
+  if (form === 'rows') {
+    for (const v of [-1, 1]) parcels(r, m, W, gap).forEach(([x1, x2], col) => { const z1 = v < 0 ? -S + edge : shift + lane, z2 = v < 0 ? shift - lane : S - edge, [p, t] = back(r, z2 - z1); cells.push({ x1, x2, z1: z1 + p, z2: z2 - t, v, col }) })
+    lanes.push({ x1: m, x2: F.LONG - 9, z: shift, w: lane })
+  } else {
+    gap = Math.max(gap, 3.3)
+    const x = m + W * between(r, .44, .56), three = form === 'bricks' ? r() * 2 | 0 : -1, side = r() < .5 ? 1 : -1, w = between(r, 1.9, 2.5), lim = Math.max(1.4, S - edge - w - 7.6)
+    for (const col of [0, 1]) {
+      const x1 = col ? x + gap / 2 : m, x2 = col ? m + W : x - gap / 2, n = col === three ? 2 : 1, k = n > 1 ? between(r, 1.6, 1.9) : w, d = (S - edge) * 2 / 3
+      const at = n > 1 ? [-d / 2 - k * .3 + between(r, -.4, .4), d / 2 + k * .3 + between(r, -.4, .4)] : [form === 'bricks' ? between(r, -1.2, 1.2) : side * (col ? -1 : 1) * between(r, .62, 1) * lim]
+      let z = -S + edge; for (const c of [...at, S - edge + k]) { cells.push({ x1, x2, z1: z, z2: c - k, v: c === at[0] ? -1 : c > S - edge ? 1 : r() < .5 ? -1 : 1, col }); z = c + k }
+      for (const c of at) lanes.push({ x1: col ? x : m, x2: col ? F.LONG - 9 : x, z: c, w: k })
+    }
+    b.take(x - 1.1, -S + edge, x + 1.1, S - edge, 0, 3, 'way')
+    if (form === 'place') pick(r, cells).open = true
+  }
+  // Which of them lie side by side, with an alley between: from one roof to the other.
+  const pairs = []
+  for (const a of cells) for (const c of cells) if (!a.open && !c.open && c.col === a.col + 1 && (form !== 'rows' || a.v === c.v && !a.col)) { const lo = Math.max(a.z1, c.z1), hi = Math.min(a.z2, c.z2); if (hi - lo > 5.3 && !a.pair && !c.pair) { a.pair = c.pair = true; a.over = c.over = between(r, lo + 2.6, hi - 2.6); pairs.push([a, c]) } }
+  // At least one roof here can be walked on, and it is not the one next to a middle that
+  // has a way up for this side only.
+  const near = cells.filter(c => !c.col && !c.open), far = cells.filter(c => c.col && !c.open)
+  if (F.climbs === -s && near.length) pick(r, near).roof = true
+  else if (F.climbs !== s && (far.length || near.length)) pick(r, far.length ? far : near).roof = true
+  if (jut) for (const v of [-1, 1]) if (r() < .5) { const l = between(r, 3.2, 6.5), x = between(r, m + 1.5, F.LONG - 10 - l), d = edge - 1.45; if (d > 1.2 && b.free(x - .6, v > 0 ? S - d : -S, x + l + .6, v > 0 ? S : -S + d, 0, 3)) { jut(x, v > 0 ? S - d : -S, x + l, v > 0 ? S + .1 : -S + d, v); b.take(x, v > 0 ? S - d : -S, x + l, v > 0 ? S : -S + d, 0, 6) } }
+  for (const c of cells) { if (c.open) { b.take(c.x1 + .6, (c.z1 + c.z2) / 2 - .8, c.x2 - .6, (c.z1 + c.z2) / 2 + .8, 0, 2, 'way'); place(c) } else c.top = make(c) }
+  for (const [a, c] of pairs) if (a.top && c.top) link(a.x2 - .3, c.x1 + .3, a.over); else over(a.x2, c.x1, Math.max(a.z1, c.z1), Math.min(a.z2, c.z2))
+  if (form === 'rows') for (const a of cells) for (const c of cells) if (c.v === a.v && c.col === a.col + 1) { const x = (a.x2 + c.x1) / 2, z1 = a.v < 0 ? -S + edge : shift + lane, z2 = a.v < 0 ? shift - lane : S - edge; b.take(x - 1.1, z1, x + 1.1, z2, 0, 3, 'way'); b.spot(x, 0, (z1 + z2) / 2); if (a.col) over(a.x2, c.x1, Math.max(a.z1, c.z1), Math.min(a.z2, c.z2)) }
+  for (const c of cells) if (c.col === 1 && form !== 'rows') b.spot(c.x1 - gap / 2, 0, (c.z1 + c.z2) / 2)
+  for (const { x1, x2, z } of lanes) { b.take(x1, z - .8, x2, z + .8, 0, 2, 'way'); b.spot(x1 + 3, 0, z); b.spot((x1 + x2) / 2, 0, z); b.spot(x2 - 3, 0, z) }
+  for (const v of [-1, 1]) { const z = v * (S - edge / 2); b.take(m, z - .7, F.LONG - 9, z + .7, 0, 2, 'way'); for (const x of [m + 4, m + W * .5, m + W - 3]) b.spot(x, 0, z) }
+  ;(F.forms ??= []).push(form)
+  return lanes
+}

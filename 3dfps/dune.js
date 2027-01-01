@@ -12,7 +12,7 @@
 // the houses is, how one gets onto the roofs, and which of them have planks.
 import { Build, DARK } from './build.js'
 import { house } from './house.js'
-import { open, ends, parcels, back } from './lots.js'
+import { open, ends, web } from './lots.js'
 import { cover, pick, between, weigh } from './props.js'
 
 const TOP = 4, BED = -2.25, WOOD = '#a07c54'
@@ -35,36 +35,29 @@ export function dune(r, q, plan) {
   b.moved(0, off, () => { m = K.make(b, F) ?? 7 })
   // Where the lane in the middle runs, and how deep the houses are.
   const lanes = () => ({ shift: between(r, -3, 3), lane: between(r, 2.4, 4.2), edge: between(r, 3.3, 5.3) }), L = { 1: lanes(), [-1]: lanes() }, inks = [0, 1, 2].map(() => pick(q, CLAY))
+  const roads = {}
   F.half(s => {
-    const { shift, lane, edge } = L[s], W = F.LONG - 9.6 - m, alley = between(b.r, 2.8, 4.4)
-    for (const v of [-1, 1]) {
-      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, alley), roofs = []
-      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, { v, first: !i, ink: pick(b.q, inks), roof: i === 1 && !roofs[0] && F.climbs !== s || !i && F.climbs === -s })) })
-      for (let i = 1; i < row.length; i++) {
-        const x1 = row[i - 1][1], x2 = row[i][0], mx = (x1 + x2) / 2
-        b.take(mx - 1.1, z1, mx + 1.1, z2, 0, 3, 'way'); b.spot(mx, 0, (z1 + z2) / 2)
-        // From roof to roof, over the alley.
-        if (i === 1 && roofs[0] && roofs[1]) { const z = roofs[0].over; b.slab(x1 - .3, z - .7, x2 + .3, z + .7, TOP + .06, .12, 'planks', '#a88a62') }
-        else over(b, x1, x2, z1, z2)
-        if (b.q() < .7) line(b, x1, x2, v < 0 ? z2 - 1.2 : z1 + 1.2)
-      }
-    }
-    // Along the lanes: always a way, never a straight view from end to end.
-    b.take(m, shift - .8, F.LONG - 9, shift + .8, 0, 2, 'way')
-    for (const v of [-1, 1]) b.take(m, v * (SIDE - edge / 2) - .7, F.LONG - 9, v * (SIDE - edge / 2) + .7, 0, 2, 'way')
-    for (const x of [m + 4, m + W * .5, m + W - 3]) { b.spot(x, 0, shift); b.spot(x, 0, SIDE - edge / 2); b.spot(x, 0, -SIDE + edge / 2) }
+    roads[s] = web(b, F, m, s, {
+      ...L[s], gap: between(b.r, 2.8, 4.4),
+      make: c => lot(b, F, c, pick(b.q, inks)),
+      place: c => square(b, c),
+      // From roof to roof, over the alley.
+      link: (x1, x2, z) => b.slab(x1, z - .7, x2, z + .7, TOP + .06, .12, 'planks', '#a88a62'),
+      over: (x1, x2, z1, z2) => { over(b, x1, x2, z1, z2); if (b.q() < .7) line(b, x1, x2, z2 - 1.2) },
+      jut: (x1, z1, x2, z2, v) => { const c = pick(b.q, inks), z = v > 0 ? z1 : z2; b.box(x1, 0, z1, x2, 4.6, z2, 'plaster', c[0]); b.look(x1 - .08, 4.6, z1 - .08, x2 + .08, 4.76, z2 + .08, 'plaster', c[1]); const x = (x1 + x2) / 2; b.look(x - .5, 0, z - .03, x + .5, 2.1, z + .03, 'planks', '#5f4a34'); for (const u of [x1 + .5, x2 - 1.2]) b.look(u, 2.7, z - .03, u + .7, 3.7, z + .03, 'dark', '#2a2622') }
+    })
   })
   // The ground comes last: by then it is known where the holes are.
   b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'sand', '#e9d9bb', F.holes)
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3, 1.1] : [1.1, 3], c = pick(b.q, inks); b.box(x - w, 0, z - d, x + w, 3.4, z + d, 'plaster', c[0]); b.look(x - w - .08, 3.4, z - d - .08, x + w + .08, 3.55, z + d + .08, 'plaster', c[1]); dead(b, x, z, w, d) } })
   F.half(s => {
-    const { shift, lane, edge } = L[s], l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
-    cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
+    const { edge } = L[s], l = [['jars', 5], ['crates', 2], ['bags', 2], ['crate', 2], ['cart', 2], ['pallets', 1], ['barrels', 1]]
+    for (const { x1, x2, z, w } of roads[s]) cover(b, x1 + .3, z - w, x2 - .4, z + w, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
     cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['car', 3], ['jars', 3], ['cart', 2], ['crates', 2]], per: 40, gap: 1.5, most: 4, sure: true })
   })
   round(b, F, inks)
-  return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, starts: F.starts, indoors: .44, levels: plan === 'wadi' ? [BED, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }
+  return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, form: F.forms.join('/'), starts: F.starts, indoors: .44, levels: plan === 'wadi' ? [BED, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }
 }
 
 // A door that is only painted on: so that a block of clay looks like a house.
@@ -78,18 +71,18 @@ function dead(b, x, z, w, d) {
 
 // What stands on a piece of ground between the lanes. Gives something back when
 // there is a roof one can walk on: where planks may start.
-function lot(b, F, x1, z1, x2, z2, { v, first, ink, roof }) {
-  const { r } = b, w = x2 - x1, d = z2 - z1
+function lot(b, F, { x1, z1, x2, z2, v, col, roof, over }, ink) {
+  const { r } = b, first = !col, w = x2 - x1, d = z2 - z1
   const kind = roof || first && r() < .55 ? 'house' : weigh(r, [['house', 5], ['court', 2], ['ruin', 2]])
-  if (kind === 'house') return home(b, x1, z1, x2, z2, v, first, ink)
+  if (kind === 'house') return home(b, x1, z1, x2, z2, v, first, ink, over)
   b.take(x1, z1, x2, z2, 0, 3.4, 'house')
   kind === 'court' ? court(b, x1, z1, x2, z2, v, ink) : ruin(b, x1, z1, x2, z2, ink)
   b.spot(x1 + w / 2, 0, z1 + d / 2)
   return null
 }
 
-function home(b, x1, z1, x2, z2, v, first, ink) {
-  const { r } = b, inner = r() < .5, near = v < 0 ? 's' : 'n', back = v < 0 ? 'n' : 's', over = between(r, z1 + 2.6, z2 - 2.6), gaps = [[first ? 'e' : 'w', over - .8, over + .8]], busy = {}
+function home(b, x1, z1, x2, z2, v, first, ink, over = between(b.r, z1 + 2.6, z2 - 2.6)) {
+  const { r } = b, inner = r() < .5, near = v < 0 ? 's' : 'n', back = v < 0 ? 'n' : 's', gaps = [[first ? 'e' : 'w', over - .8, over + .8]], busy = {}
   const X = (x1 + x2) / 2, up = first ? 'w' : 'e', lz = between(r, z1 + 1.4, z2 - 1.4)
   // One more way up, on the side away from the alley.
   const ladder = !inner || r() < .3
@@ -117,6 +110,22 @@ function dress(b, x1, z1, x2, z2, doors, ink) {
   if (q() < .6) { const x = between(q, x1 + 1, x2 - 2), n = q() < .5, z = n ? z1 - .5 : z2; b.look(x, 2.5, z, x + .9, 3.1, z + .5, 'panel', '#b9b6aa'); b.look(x + .15, 2.55, n ? z - .02 : z + .5, x + .75, 3.05, n ? z : z + .52, 'vent', '#8b8f8c') }
   // Where the plaster came off.
   for (let i = 0; i < 3; i++) { const x = between(q, x1 + .5, x2 - 2), y = between(q, .1, 2.4), n = q() < .5; if ([...doors.n || [], ...doors.s || []].some(u => Math.abs(u - x - .6) < 1.9)) continue; b.look(x, y, n ? z1 - .012 : z2 - .01, x + between(q, .6, 1.4), y + between(q, .3, .9), n ? z1 + .01 : z2 + .012, 'brick', '#b8906a') }
+}
+
+// Open ground between the houses: palms around water, or where the camels would rest.
+function square(b, { x1, z1, x2, z2 }) {
+  const { r, q } = b, X = (x1 + x2) / 2, Z = (z1 + z2) / 2, w = x2 - x1, d = z2 - z1, what = pick(r, ['oasis', 'stalls', 'stones'])
+  if (what === 'oasis') {
+    const R = Math.min(w, d) * .2 + .5
+    b.look(X - R * 1.5, 0, Z - R * 1.3, X + R * 1.5, .014, Z + R * 1.3, 'grass', '#c9c98a'); b.tube(X, 0, Z, X, .5, Z, R, 'rock', '#c9ae88', { solid: true, sides: 16 }); b.tube(X, .5, Z, X, .51, Z, R - .3, 'dark', '#3a6a72', { sides: 16 }); b.take(X - R, Z - R, X + R, Z + R, 0, 2)
+    for (let i = 0, n = 0; i < 40 && n < 5; i++) { const a = q() * 6.28, x = X + Math.cos(a) * (R + .5), z = Z + Math.sin(a) * (R + .5); if (b.free(x - .35, z - .35, x + .35, z + .35, 0, 4, .25)) { palm(b, x, z); n++ } }
+  } else if (what === 'stalls') { for (const [u, v] of w > d ? [[-.27, -.12], [.27, .12]] : [[-.1, -.27], [.1, .27]]) { const x = X + u * w, z = Z + v * d; if (b.free(x - 1.8, z - 1.8, x + 1.8, z + 1.8, 0, 3, .6)) stall(b, x, z, r() < .5) } } else {
+    // What is left of something much older.
+    for (const u of [-.32, 0, .32]) for (const v of [-.3, .3]) { const x = X + u * w, z = Z + v * d, h = pick(r, [1, 2.3, 3.6, 3.6]); b.tube(x, 0, z, x, .3, z, .62, 'plaster', '#d9c9a8', { solid: true, sides: 12 }); b.tube(x, .3, z, x, h, z, .44, 'plaster', '#e0d3b6', { solid: true, sides: 12, r2: .4 }); if (h > 3) b.look(x - .6, h, z - .6, x + .6, h + .3, z + .6, 'plaster', '#d9c9a8'); b.take(x - .6, z - .6, x + .6, z + .6, 0, 4) }
+    b.box(X - 1.3, 0, Z - .4, X + 1.3, .9, Z + .4, 'plaster', '#d9c9a8'); b.take(X - 1.3, Z - .4, X + 1.3, Z + .4, 0, 1)
+  }
+  cover(b, x1 + .3, z1 + .3, x2 - .3, z2 - .3, { l: [['jars', 3], ['cart', 2], ['crates', 2], ['bags', 1]], per: 24, gap: 1.3, most: 4, edge: false })
+  b.spot(x1 + 1.5, 0, Z); b.spot(x2 - 1.5, 0, Z)
 }
 
 // Walls around a small garden.

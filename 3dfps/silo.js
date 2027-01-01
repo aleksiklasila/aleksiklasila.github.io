@@ -11,8 +11,8 @@
 // is where, how one gets onto it, and what is stored between them.
 import { Build, DARK, GRAY, YELLOW } from './build.js'
 import { house } from './house.js'
-import { open, ends, parcels, back } from './lots.js'
-import { cover, pick, between, weigh, wheel, cabin, fir } from './props.js'
+import { open, ends, web } from './lots.js'
+import { cover, PROPS, pick, between, weigh, wheel, cabin, fir } from './props.js'
 
 const TOP = 4, DEEP = -3.25, OLIVE = ['#98a27c', '#a3a585', '#889a7e'], PALE = '#d9dbd3', STONE = '#b4b6ac'
 export const SILOS = {
@@ -34,51 +34,53 @@ export function silo(r, q, plan) {
   let m; b.moved(0, off, () => { m = K.make(b, F) })
   // What the middle needs goes for both sides.
   if (F.road) for (const o of [L[1], L[-1]]) Object.assign(o, F.road)
+  const roads = {}
   F.half(s => {
-    const { shift, lane, edge } = L[s], W = F.LONG - 9.6 - m, gap = between(b.r, 2.8, 4.4)
-    for (const v of [-1, 1]) {
-      const z1 = v < 0 ? -SIDE + edge : shift + lane, z2 = v < 0 ? shift - lane : SIDE - edge, row = parcels(b.r, m, W, gap), roofs = []
-      row.forEach(([x1, x2], i) => { const [p, t] = back(b.r, z2 - z1); roofs.push(lot(b, F, x1, z1 + p, x2, z2 - t, v, !i, i === 1 && !roofs[0])) })
-      for (let i = 1; i < row.length; i++) {
-        const a = row[i - 1][1], e = row[i][0], mid = (z1 + z2) / 2
-        b.take((a + e) / 2 - 1.1, z1, (a + e) / 2 + 1.1, z2, 0, 3, 'way'); b.spot((a + e) / 2, 0, mid)
-        if (i === 1 && roofs[0] && roofs[1]) { const z = roofs[0].over; b.slab(a - .3, z - .75, e + .3, z + .75, TOP + .06, .12, 'grate', '#c9ced0'); for (const s of [-1, 1]) b.rail(a, z + s * .75, e, z + s * .75, TOP + .06) }
-        else if (b.q() < .6 && roofs[i - 1] && roofs[i]) for (const y of [2.9, 3.25]) b.tube(a - .2, y, mid, e + .2, y, mid, .13, 'paint', y > 3 ? '#8c5a44' : '#b9b7a6', { sides: 8 })
-      }
-    }
-    b.take(m, shift - .8, F.LONG - 9, shift + .8, 0, 2, 'way')
-    for (const v of [-1, 1]) b.take(m, v * (SIDE - edge / 2) - .7, F.LONG - 9, v * (SIDE - edge / 2) + .7, 0, 2, 'way')
-    for (const x of [m + 4, m + W * .5, m + W - 3]) { b.spot(x, 0, shift); b.spot(x, 0, SIDE - edge / 2); b.spot(x, 0, -SIDE + edge / 2) }
+    roads[s] = web(b, F, m, s, {
+      ...L[s], gap: between(b.r, 2.8, 4.4), only: !!F.road,
+      make: c => lot(b, F, c),
+      place: c => ground(b, F, c),
+      link: (a, e, z) => { b.slab(a, z - .75, e, z + .75, TOP + .06, .12, 'grate', '#c9ced0'); for (const s of [-1, 1]) b.rail(a + .3, z + s * .75, e - .3, z + s * .75, TOP + .06) },
+      over: (a, e, z1, z2) => { const z = (z1 + z2) / 2; if (b.q() < .6) for (const y of [2.9, 3.25]) b.tube(a - .2, y, z, e + .2, y, z, .13, 'paint', y > 3 ? '#8c5a44' : '#b9b7a6', { sides: 8 }) },
+      // A gatehouse, or what hums behind a steel door.
+      jut: (x1, z1, x2, z2, v) => { const z = v > 0 ? z1 : z2, x = (x1 + x2) / 2; b.box(x1, 0, z1, x2, 3.5, z2, 'concrete', STONE); b.look(x1 - .08, 3.5, z1 - .08, x2 + .08, 3.68, z2 + .08, 'concrete', '#8f9288'); b.look(x - .6, 0, z - .04, x + .6, 2.15, z + .04, 'steel', F.olive); b.look(x - .12, 2.35, z - .1, x + .12, 2.5, z + .1, 'glow', '#ffd9a0'); for (const u of [x1 + .4, x2 - 1.3]) b.look(u, 2.5, z - .03, u + .9, 3.1, z + .03, 'vent', GRAY); b.look(x1 + .1, .25, z - .02, x - .75, .6, z + .02, 'hazard'); b.look(x + .75, .25, z - .02, x2 - .1, .6, z + .02, 'hazard') }
+    })
     // Lines on the road.
-    for (let x = m + 1; x < F.LONG - 9; x += 3.4) if (!F.cut || x + 1.7 < F.cut[0] || x > F.cut[1]) b.look(x, 0, shift - .09, x + 1.7, .012, shift + .09, 'paint', '#d8d2b0')
-    for (const v of [-1, 1]) b.look(m, 0, shift + v * (lane - .35) - .06, F.LONG - 9, .012, shift + v * (lane - .35) + .06, 'paint', '#c9c8bc')
+    for (const { x1, x2, z, w } of roads[s]) {
+      for (let x = x1 + 1; x < x2 - 1.5; x += 3.4) if (!F.cut || x + 1.7 < F.cut[0] || x > F.cut[1]) b.look(x, 0, z - .09, x + 1.7, .012, z + .09, 'paint', '#d8d2b0')
+      for (const v of [-1, 1]) b.look(x1, 0, z + v * (w - .35) - .06, x2, .012, z + v * (w - .35) + .06, 'paint', '#c9c8bc')
+    }
   })
-  b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'concrete', '#a9aca2', F.holes)
+  // Concrete where they drive, and the floor of the woods everywhere else.
+  const hard = [...F.floors || [], [-m, -SIDE - .4, m, SIDE + .4]]
+  F.half(s => { for (const { x1, x2, z, w } of roads[s]) hard.push(b.area(x1, z - w, x2, z + w)) })
+  for (const h of hard) b.slab(...h, 0, .5, 'concrete', '#a9aca2', F.holes)
+  b.slab(-F.LONG, -SIDE - .4, F.LONG, SIDE + .4, 0, .5, 'dirt', '#a3ad84', [...F.holes, ...hard])
   ends(b, F.half, { ...F, high: (x, z, along) => { const [w, d] = along === 'x' ? [3, 1.1] : [1.1, 3]; b.box(x - w, 0, z - d, x + w, 2.9, z + d, 'concrete', STONE); b.look(x - w - .06, 2.9, z - d - .06, x + w + .06, 3.05, z + d + .06, 'concrete', '#8f9288'); for (const s of [-1, 1]) along === 'x' ? b.look(x - w + .1, .25, z + s * (d + .01) - .01, x + w - .1, .65, z + s * (d + .01) + .01, 'hazard') : b.look(x + s * (w + .01) - .01, .25, z - d + .1, x + s * (w + .01) + .01, .65, z + d - .1, 'hazard') } })
   F.half(s => {
-    const { shift, lane, edge } = L[s], l = [['bags', 4], ['barrier', 4], ['crates', 2], ['barrels', 2], ['crate', 2], ['block', 2], ['reel', 1]]
-    cover(b, m + .3, shift - lane, F.LONG - 9.4, shift + lane, { l, per: 25, gap: 1.35, most: 5 })
+    const { edge } = L[s], l = [['bags', 4], ['barrier', 4], ['crates', 2], ['barrels', 2], ['crate', 2], ['block', 2], ['reel', 1]]
+    for (const { x1, x2, z, w } of roads[s]) cover(b, x1 + .3, z - w, x2 - .4, z + w, { l, per: 25, gap: 1.35, most: 5 })
     for (const v of [-1, 1]) cover(b, m + .3, v < 0 ? -SIDE + .1 : SIDE - edge, F.LONG - 9.4, v < 0 ? -SIDE + edge : SIDE - .1, { l, per: 27, gap: 1.35, most: 5 })
     cover(b, F.LONG - 9.2, -SIDE + .3, F.LONG - 4.6, SIDE - .3, { l: [['fork', 2], ['crates', 3], ['bags', 3], ['barrels', 1]], per: 40, gap: 1.5, most: 4, sure: true })
   })
   round(b, F)
-  return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, starts: F.starts, indoors: .46, levels: plan === 'silo' ? [DEEP, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }
+  return { b, sea: -30, drowned: -20, plan: { turn: F.turn, middle: { name: K.middle, m } }, form: F.forms.join('/'), starts: F.starts, indoors: .46, levels: plan === 'silo' ? [DEEP, 0, TOP] : [0, TOP], long: F.LONG, wide: SIDE + .5, middle: { name: K.middle, x: 6, z: 7 } }
 }
 
 // ---- between the roads
-function lot(b, F, x1, z1, x2, z2, v, first, roof) {
-  const { r } = b, kind = roof || first && r() < .55 ? 'bunker' : weigh(r, [['bunker', 5], ['tanks', 2], ['banks', 3]])
-  if (kind === 'bunker') return bunker(b, F, x1, z1, x2, z2, v, first)
-  kind === 'tanks' ? tanks(b, x1, z1, x2, z2) : banks(b, F, x1, z1, x2, z2)
+function lot(b, F, { x1, z1, x2, z2, v, col, roof, over }) {
+  const { r } = b, first = !col, kind = roof || first && r() < .55 ? 'bunker' : weigh(r, [['bunker', 5], ['tanks', 2], ['banks', 3], ['grove', 2]])
+  if (kind === 'bunker') return bunker(b, F, x1, z1, x2, z2, v, first, over)
+  kind === 'tanks' ? tanks(b, x1, z1, x2, z2) : kind === 'grove' ? grove(b, x1, z1, x2, z2) : banks(b, F, x1, z1, x2, z2)
   b.spot((x1 + x2) / 2, 0, (z1 + z2) / 2)
   return null
 }
 
-function bunker(b, F, x1, z1, x2, z2, v, first) {
-  const { r, q } = b, inner = r() < .45, near = v < 0 ? 's' : 'n', back = v < 0 ? 'n' : 's', over = between(r, z1 + 2.6, z2 - 2.6), gaps = [[first ? 'e' : 'w', over - .75, over + .75]], busy = {}, X = (x1 + x2) / 2
+function bunker(b, F, x1, z1, x2, z2, v, first, over = between(b.r, z1 + 2.6, z2 - 2.6)) {
+  const { r, q } = b, inner = r() < .45, near = v < 0 ? 's' : 'n', back = v < 0 ? 'n' : 's', gaps = [[first ? 'e' : 'w', over - .75, over + .75]], busy = {}, X = (x1 + x2) / 2
   const up = first ? 'w' : 'e', lz = between(r, z1 + 1.4, z2 - 1.4), ladder = !inner || r() < .3, stone = r() < .6
   if (ladder) { gaps.push([up, lz - .6, lz + .6]); busy[up] = [[lz - 1, lz + 1]]; b.ladder(up === 'w' ? x1 - .5 : x2 + .5, lz, up === 'w' ? 'e' : 'w', 0, TOP) }
-  b.take(x1, z1, x2, z2, 0, 3.4, 'house')
+  b.take(x1, z1, x2, z2, 0, 3.4, 'house'); (F.floors ??= []).push(b.area(x1, z1, x2, z2))
   const o = house(b, { x1, z1, x2, z2, h: TOP - .4, m: stone ? 'concrete' : 'corr', c: stone ? STONE : F.olive, c2: stone ? '#9da196' : '#b9b9a8', roofM: 'concrete', roofC: '#a4a79c', inner, doors: { [near]: [X, null], [back]: [null], [first ? 'e' : 'w']: [null], ...!ladder && { [up]: [null] } }, busy, gaps, windows: .5, deep: 1, kinds: pick(r, [['control', 'power'], ['store', 'bunks'], ['pumps', 'store', 'lockers'], ['control', 'mess', 'bunks']]), edge: pick(r, ['low', 'low', 'rail', 'high']) })
   // Its foot, a stripe, and what the number of it is.
   for (const [z, s] of [[z1, -1], [z2, 1]]) {
@@ -92,6 +94,29 @@ function bunker(b, F, x1, z1, x2, z2, v, first) {
   // On the roof: a mast, a dish, or air for the rooms below.
   if (!o.inner) for (let i = 0; i < 12; i++) { const x = between(q, x1 + 1.2, x2 - 1.2), z = between(q, z1 + 1.2, z2 - 1.2); if (!b.free(x - .8, z - .8, x + .8, z + .8, TOP, TOP + 2, .8)) continue; b.take(x - .8, z - .8, x + .8, z + .8, TOP, TOP + 2); q() < .5 ? mast(b, x, z, TOP) : dish(b, x, z, TOP); break }
   return { over }
+}
+
+// A piece of the woods that was left: trunks, and what was felled of it.
+function grove(b, x1, z1, x2, z2) {
+  const { r, q } = b, n = Math.round((x2 - x1) * (z2 - z1) / 9)
+  b.look(x1, 0, z1, x2, .015, z2, 'grass', '#8f9c6a')
+  for (let i = 0; i < 3; i++) { const t = r() < .5, l = between(r, 1.6, 2.4), w = t ? .55 : l, d = t ? l : .55, x = between(r, x1 + w + .4, x2 - w - .4), z = between(r, z1 + d + .4, z2 - d - .4); if (!b.free(x - w, z - d, x + w, z + d, 0, 2, 1.1)) continue; b.box(x - w, 0, z - d, x + w, .95, z + d, null, ''); for (const [k, y] of [[-.3, .27], [.3, .27], [0, .74]]) t ? b.tube(x + k, y, z - l, x + k, y, z + l, .28, 'planks', '#7a5f43', { sides: 9 }) : b.tube(x - l, y, z + k, x + l, y, z + k, .28, 'planks', '#7a5f43', { sides: 9 }); b.take(x - w, z - d, x + w, z + d, 0, 1) }
+  for (let i = 0, k = 0; i < 60 && k < n; i++) { const x = between(r, x1 + .5, x2 - .5), z = between(r, z1 + .5, z2 - .5); if (!b.free(x - .25, z - .25, x + .25, z + .25, 0, 3, 1.05)) continue; k++; b.box(x - .24, 0, z - .24, x + .24, 4, z + .24); const h = 8 + q() * 5; fir(b, x, z, h, 7, { low: 2.3 / h }); b.take(x - .25, z - .25, x + .25, z + .25, 0, 3) }
+}
+
+// Open ground: where a helicopter comes down, where they stand in rows, or a pit in
+// front of it all with what they dug out.
+function ground(b, F, { x1, z1, x2, z2 }) {
+  const { r, q } = b, X = (x1 + x2) / 2, Z = (z1 + z2) / 2, w = x2 - x1, d = z2 - z1, what = pick(r, ['pad', 'flag', 'store'])
+  if (what === 'pad') {
+    const R = Math.min(w, d) / 2 - .5
+    b.look(X - R, 0, Z - R, X + R, .012, Z + R, 'concrete', '#6f736b'); for (const s of [-1, 1]) { b.look(X + s * R * .35 - .14, .012, Z - R * .5, X + s * R * .35 + .14, .022, Z + R * .5, 'paint', '#d8d2b0'); for (const u of [-1, 1]) b.look(X + s * R - .12, 0, Z + u * R - .12, X + s * R + .12, .2, Z + u * R + .12, 'glow', '#ffcf7a') } b.look(X - R * .35, .012, Z - .14, X + R * .35, .022, Z + .14, 'paint', '#d8d2b0')
+    for (const s of [-1, 1]) { const x = X + s * (w / 2 - 1.2), z = Z - s * (d / 2 - 1.2); PROPS.bags[3](b, q, x, 0, z, r() < .5); b.take(x - 1, z - 1, x + 1, z + 1, 0, 1.2) }
+  } else if (what === 'flag') {
+    b.box(X - .9, 0, Z - .9, X + .9, .35, Z + .9, 'concrete', STONE, { step: true }); b.box(X - .5, .35, Z - .5, X + .5, 1.3, Z + .5, 'concrete', '#a4a79c'); b.tube(X, 1.3, Z, X, 8, Z, .07, 'steel', GRAY, { sides: 8 }); for (let i = 0; i < 5; i++) b.beam(X + .1 + i * .4, 7.1 - i * .03, Z + (i % 2) * .12, X + .5 + i * .4, 7.07 - i * .03, Z + ((i + 1) % 2) * .12, .02, '#a8452f', 1.3, 'cloth'); b.take(X - 1, Z - 1, X + 1, Z + 1, 0, 2)
+  } else if (w > 8.6 && d > 4) { b.moved(X, Z + (r() < .5 ? .14 : -.14) * d, () => { launcher(b, F, false, 4); b.take(-4.2, -1.4, 4.2, 1.4, 0, 3) }) }
+  cover(b, x1 + .3, z1 + .3, x2 - .3, z2 - .3, { l: [['crates', 3], ['bags', 3], ['barrier', 2], ['barrels', 2], ['reel', 1]], per: 22, gap: 1.35, most: 5, edge: false })
+  b.spot(x1 + 1.5, 0, Z); b.spot(x2 - 1.5, 0, Z)
 }
 
 // Fuel in tanks, in a basin with a low wall.

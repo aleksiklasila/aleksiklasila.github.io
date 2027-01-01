@@ -2,7 +2,7 @@
 // around, targets, tyres, and in the middle a tower or a crossing of low walls.
 // The lanes and the pieces in them work as those of the other yards, see lots.js.
 import { DARK } from './build.js'
-import { ends, open, ground, plan, rest, done, PIECES } from './lots.js'
+import { bays, rise, WALLS, ends, open, ground, plan, rest, done, PIECES } from './lots.js'
 import { pick, between } from './props.js'
 
 const TOP = 2.6, H = 2.45, PLY = '#cfae78', STUD = '#a98755', INK = ['#b5483a', '#3f6b8c', '#d0a02c']
@@ -86,8 +86,12 @@ export function drill(b) {
   ground(b, F, 'sand', '#cbb48c')
   middle.build(b)
   b.take(-m + .4, -5.6, m - .4, 5.6, 0, 3, 'way')
-  F.half(() => plan(b, F, m, [['rooms', 9], ['gallery', 5], ['corner2', 3], ['screens', 2], ['wall', 1], ['range', 2], ['stage', 3]]))
-  ends(b, F.half, F)
+  // Boards on frames, higher than anybody, with a hole that somebody shot into them.
+  const list = [['rooms', 9], ['gallery', 5], ['corner2', 3], ['screens', 2], ['wall', 1], ['range', 2], ['stage', 3]]
+  const high = (x, z, along) => { const f = () => { for (let i = 0; i < 5; i++) b.look(-3 + i * 1.2 + .02, .1, -.5, -1.8 + i * 1.2 - .02, 2.9 + (i % 2) * .12, -.42, 'planks', i % 2 ? PLY : pick(b.q, b.paints)); b.box(-3, 0, -.5, 3, 2.9, -.4, null, ''); for (const u of [-2.6, 0, 2.6]) { b.beam(u, 2.7, -.4, u, .05, .9, .1, STUD); b.box(u - .07, 0, -.4, u + .07, .8, .9, 'planks', STUD); b.box(u - .3, .0, .5, u + .3, .35, 1, 'cloth', '#b9a981') } }; along === 'x' ? b.moved(x, z, f) : b.moved(x, z, () => b.across(f)) }
+  ends(b, F.half, { ...F, high, two: true, more: 2, m, first: rise(b, F, m, list) })
+  bays(b, F, m + 1, WALLS.drill)
+  F.half(s => plan(b, F, m, list, s))
   // Lines on the ground, as for a drill.
   for (const s of [-1, 1]) b.look(s * (F.LONG - 9.7) - .05, .005, -F.SIDE + 1, s * (F.LONG - 9.7) + .05, .015, F.SIDE - 1, 'paint', '#d8d6c8')
   rest(b, F, 1.5, [['tyres', 3], ['bags', 3], ['crate', 2], ['block', 2], ['barrels', 2], ['pallets', 1]], [['bags', 3], ['crates', 2], ['tyres', 2], ['pallets', 1]], 22)
