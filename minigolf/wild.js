@@ -159,6 +159,38 @@ const bendy = {
     for (let i = 0; i < n; i++) b.bar(p, Math.cos(i / n * TAU) * r, Math.sin(i / n * TAU) * r, Math.cos((i + 1) / n * TAU) * r, Math.sin((i + 1) / n * TAU) * r)
     b.hole.deco.push({ kind: 'bed', p: b.hole.patches.indexOf(p), s: 0, t: 0, r }); b.leave(p, q * deg * RAD); b.line(b.r(.4, .7))
   } },
+  mound: { home: true, in: ['garden'], make(b) {
+    // A round lawn that rises in the middle: over the side of it, or around.
+    const R = b.r(1.15, 1.3), deg = b.r(45, 100), q = b.side(deg), p = b.disc(R); p.bumps.push({ s: 0, t: 0, rs: R - .3, rt: R - .3, h: .15 + b.d * .025 }); b.leave(p, q * deg * RAD); b.line(b.r(.4, .7))
+  } },
+  wash: { home: true, in: ['canyon'], make(b) {
+    // A bend with a groove that water has left. What rolls gently in it is led around.
+    const deg = b.r(70, 115), q = b.side(deg), p = b.arc(b.r(1.25, 1.5), q * deg, { w: b.w + .25 }), n = Math.ceil(p.L / .14), k = b.r(-.12, .12) * b.w
+    for (let i = 3; i < n - 2; i++) p.bumps.push({ s: i / n * p.L, t: k, rs: .3, rt: .3, h: -.05 - b.d * .003 }); b.line(b.r(.4, .8))
+  } },
+  drift: { home: true, in: ['winter'], make(b) {
+    // Snow has blown against the outer wall of a bend: up there it slows down, and comes back.
+    const deg = b.r(75, 120), q = b.side(deg), w = b.w + .35, p = b.arc(b.r(1.3, 1.55), q * deg, { w }), n = Math.round(p.L / .3)
+    for (let i = 2; i < n - 1; i++) p.bumps.push({ s: i / n * p.L, t: -p.q * w / 2, rs: .48, rt: w * .52, h: .1 + b.d * .008 }); b.line(b.r(.4, .8))
+  } },
+  cracks: { home: true, in: ['volcano'], make(b) {
+    // Lava holes in a row across a wide floor, at a slant: around one end of it or the other.
+    const W = b.w + .5, p = b.line(1.8, { w: W, flat: true }), q = b.maybe(.5) ? 1 : -1, k = W / 2 - [.38, .34, .31, .29][b.d], n = Math.round(k * 2 / .33), r = k * 1.02 / n
+    for (let i = 0; i < n; i++) { const t = (i * 2 + 1 - n) * k / n; b.drop(p, .85 + t * .45, q * t, r); b.hole.pools.at(-1).y += .08 }
+    b.corner(b.side(90), 'cut'); b.line(b.r(.4, .7))
+  } },
+  mast: { home: true, in: ['harbor'], make(b) {
+    // A deck with cut corners and the foot of a mast, just where one would like to roll.
+    const deg = b.r(50, 100), q = b.side(deg), p = b.shape(OUTLINES.eight(b.r(1.15, 1.3)), [[q * deg * RAD, b.w]]), a = q * b.m * deg * RAD; b.post(p, p.mid + Math.cos(a) * .12 - .1, Math.sin(a) * .12, .15 + b.d * .015); b.door(p, 1); b.line(b.r(.4, .8))
+  } },
+  bastion: { home: true, in: ['fort'], make(b) {
+    // A wall in the corner keeps one from cutting it. So off the far side, or around its end.
+    const q = b.side(90), R = b.r(1.25, 1.4), p = b.shape(OUTLINES.eight(R), [[q * Math.PI / 2, b.w]]), a = q * b.m * Math.PI * .75, k = [-.02, -.08, -.14, -.18][b.d]; b.bar(p, p.mid + Math.cos(a) * R * .95, Math.sin(a) * R * .95, p.mid + Math.cos(a) * k, Math.sin(a) * k); b.door(p, 1); b.line(b.r(.4, .8))
+  } },
+  pull: { home: true, in: ['orbit'], make(b) {
+    // A shallow crater bends the way of whatever passes it.
+    const R = b.r(1.15, 1.3), deg = b.r(45, 95), q = b.side(deg), p = b.disc(R); p.bumps.push({ s: 0, t: 0, rs: R - .28, rt: R - .28, h: -.14 - b.d * .02 }); b.leave(p, q * deg * RAD); b.line(b.r(.4, .7))
+  } },
   fall: { home: true, in: ['canyon'], make(b) {
     // Over a ledge, down to a wide floor, and on to a side from there.
     const h = b.r(.25, .4), deg = b.r(60, 105), q = b.side(deg), l = b.line(b.r(.5, .8)); open(b); go(b, .02); b.at.y -= h; b.last = { kind: 'disc', w: b.w }
