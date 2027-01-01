@@ -414,10 +414,51 @@ function barn(r, q) {
   return done(k, { levels: [-H, 0, H], foes: [...shuffle(r, ['hound', 'hulk', 'gasser']), 'boss'], cast: { army: .75, pests: ['rats'], boss: 'boss', mix: { hound: .28 } }, boss: pick(r, ['The Farmhand', 'The Slaughterer', 'Old Bessie']) })
 }
 
+// What became of the high room of a church. X1: where the gallery ends.
+const nave = {
+  // A wall across it, with a wide arch in the middle and a way past on both sides.
+  choir(k, r, q, X1, X, Z, top, W) {
+    const { b } = k
+    for (let i = 0; i < 40; i++) {
+      const x = between(r, X1 + 2, X - 3.6), m = between(r, -1, .6), z1 = -Z + 2.5, z2 = Z - 2.6
+      if (!b.free(x - .2, z1, x + .2, z2, 0, 3) || !b.free(x - 1.2, m - 1.3, x + 1.2, m + 1.3, 0, 2.3)) continue
+      b.take(x - 1.2, m - 1.3, x + 1.2, m + 1.3, 0, 2.6, 'way')
+      b.wall('z', x, z1, z2, 0, top - 1.6, W[0], W[1], [[m - 1.3, m + 1.3, 0, 2.9]], .24); b.take(x - .2, z1, x + .2, z2, 0, 3)
+      for (const s of [-1, 1]) b.look(x - .2, 0, m + s * 1.3 - .12, x + .2, 3, m + s * 1.3 + .12, 'concrete', '#a39c8d'); b.look(x - .2, 2.9, m - 1.5, x + .2, 3.2, m + 1.5, 'concrete', '#a39c8d')
+      return
+    }
+  },
+  // Small rooms along the walls, open to the middle, each with a light of its own.
+  chapels(k, r, q, X1, X, Z, top, W) {
+    const { b } = k
+    for (const s of [-1, 1]) for (let x = X1 + 1; x < X - 1.4; x += 3.3) {
+      const z1 = s < 0 ? -Z + .15 : Z - 2.9, z2 = s < 0 ? -Z + 2.9 : Z - .15; if (!b.free(x - .15, z1, x + .15, z2, 0, 3, .9)) continue
+      b.box(x - .13, 0, z1, x + .13, 3.4, z2, W[0], W[1]); b.look(x - .2, 3.4, z1, x + .2, 3.6, z2, 'concrete', '#a39c8d'); b.take(x - .15, z1, x + .15, z2, 0, 3)
+      for (let i = 0; i < 3; i++) { const u = x + .35 + i * .16, z = s * (Z - .35); b.tube(u, 0, z, u, .2 + i * .1, z, .05, 'paint', '#e6dcc0', { sides: 6 }); b.look(u - .02, .21 + i * .1, z - .02, u + .02, .3 + i * .1, z + .02, 'glow', '#ffc45a') } b.lamps.push({ x: b.at(x + .5, s * (Z - .4))[0], y: .9, z: b.at(x + .5, s * (Z - .4))[1], bright: .35 })
+    }
+  },
+  // Thick pillars in two rows.
+  arcade(k, r, q, X1, X, Z, top, W) {
+    const { b } = k, v = Z * .42; for (let x = X1 + 1.6; x < X - 1.5; x += 3) for (const z of [-v, v]) if (b.free(x - .5, z - .5, x + .5, z + .5, 0, 3, .7)) { b.box(x - .42, 0, z - .42, x + .42, top, z + .42, W[0], W[1]); for (const y of [0, 3.6]) b.look(x - .52, y, z - .52, x + .52, y + .3, z + .52, 'concrete', '#a39c8d'); b.take(x - .5, z - .5, x + .5, z + .5, 0, top) }
+  },
+  // The roof has come down in the middle, and they come after it.
+  ruin(k, r, q, X1, X, Z, top) {
+    const { b } = k
+    for (let i = 0, n = 0; i < 24 && n < 3; i++) {
+      const x = between(r, X1 + 2, X - 4), z = between(r, -Z + 3, Z - 3.6), s = between(r, .9, 1.5); if (!b.free(x - s, z - s * .8, x + s, z + s * .8, 0, 3, 1.1)) continue
+      b.rock(x, 0, z, s * 2, s * .95, s * 1.6, n % 2 ? 'concrete' : 'brick', n % 2 ? '#8f897c' : '#7d6a5f'); b.take(x - s, z - s * .8, x + s, z + s * .8, 0, 3)
+      b.beam(x - s * 1.3, .1, z - .4, x + s * .8, top - .6, z + .7, .2, '#4f3f30', .2, 'planks'); b.beam(x + s, .1, z + .5, x - .3, 3.4, z - .6, .17, '#5a4836', .17, 'planks')
+      if (n < 2) { b.look(x - 1, top - .04, z - 1, x + 1, top - .01, z + 1, 'dark', '#05070a'); k.drops(x, top - .3, z, 0, { near: 5, late: n ? 4 : 2 }, x + (x > 0 ? -s - 1 : s + 1), z); b.lamp(x, top - .1, z, .5) } n++
+    }
+  },
+  // They took the sick in here.
+  ward(k, r, q, X1, X, Z) { const { b } = k; for (let x = X1 + 2; x < X - 3; x += between(r, 2.8, 3.6)) { const z = between(r, -2, .5); if (b.free(x - .1, z - 1.2, x + .1, z + 1.2, 0, 2.3, 1)) { b.look(x - .03, .25, z - 1.2, x + .03, 2, z + 1.2, 'cloth', pick(q, ['#b9c4bd', '#c9c2b0', '#a9b8c0'])); for (const s of [-1, 1]) b.beam(x, 0, z + s * 1.2, x, 2.05, z + s * 1.2, .05, '#8a949a'); b.beam(x, 2.05, z - 1.2, x, 2.05, z + 1.2, .05, '#8a949a') } } }
+}
+
 // One high room with a gallery to jump down from, a crypt, and a side room.
 function church(r, q) {
   const b = Object.assign(new Build(r, q), { bar: '#5e4a3a' }), k = new Keep(b), W = pick(r, [['brick', '#857c72', '#54504e'], ['concrete', '#b7b2a4', '#5a4f48'], ['planks', '#a7a49a', '#4c5558']])
-  const X = 9.2 + (r() * 3 | 0), Z = 6.2 + (r() * 2 | 0), first = r() < .6, crypt = first ? 10 : 15, side = first ? 15 : 10, top = 7.2, len = Math.round(H / .25) * .36
+  const X = 9.2 + (r() * 3 | 0), Z = 6.2 + (r() * 2 | 0), form = pick(r, ['nave', 'choir', 'chapels', 'arcade', 'ruin', 'ward']), first = r() < .6, crypt = first ? 10 : 15, side = first ? 15 : 10, top = 7.2, len = Math.round(H / .25) * .36
   const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
   const make = () => b.turned(fx, fz, () => {
     // Down into the crypt along one long side.
@@ -453,7 +494,9 @@ function church(r, q) {
     furnish(b, X + .4, w1 + .3, X + depth - .3, w2 - .3, 0, pick(r, KINDS)); b.lamp(X + depth / 2, H - .02, (w1 + w2) / 2, .55)
     // Pews, an altar, candles.
     b.box(X - 2.6, 0, -1.1 + (dz < 1 ? 3 : -1.5), X - 1.6, 1.05, 1.1 + (dz < 1 ? 3 : -1.5), 'planks', '#b8a888')
-    cover(b, -X + 1, -Z + .4, X - 3, Z - 2.4, { l: [['seats', 6], ['bench', 1], ['crates', 1]], per: 15, gap: 1.5, most: 8 })
+    nave[form]?.(k, r, q, -X + deep, X, Z, top, W)
+    const rows = { ward: [['bunk', 6], ['lockers', 1], ['crates', 1]], ruin: [['seats', 3], ['crates', 1]] }[form] || [['seats', 6], ['bench', 1], ['crates', 1]]
+    cover(b, -X + 1, -Z + .4, X - 3, Z - 2.4, { l: rows, per: form === 'ward' ? 9 : form === 'nave' ? 13 : 20, gap: 1.5, most: form === 'ward' ? 11 : form === 'nave' ? 9 : 6 })
     for (const u of [-X * .6, 0, X * .6]) b.lamp(u, top - 1.2, -.5, u ? .2 : .6)
     b.lamp(-X + deep / 2, H - .32, 0, .35); b.lamp((gx - X) / 2, H - .32, Z - 1.3, .4)
     k.region(-X - .9, -Z - .9, X + .5, Z + .9, -.7, top + 2, {}, [1, 0, 0]); k.region(X - .5, w1 - .9, X + depth + .9, w2 + .9, -.7, H, { from: side }, [X + depth / 2, 0, (w1 + w2) / 2])
@@ -470,7 +513,7 @@ function church(r, q) {
     outside(k, -X, -Z, X, Z, [[X, w1, X + depth, w2]])
   })
   turn ? b.across(make) : make()
-  return done(k, { levels: [-H, 0, H], foes: [...shuffle(r, ['hound', 'hulk', pick(r, ['gasser', 'gasser'])]), 'boss'], cast: { army: .7, pests: ['rats'], boss: 'boss' }, boss: pick(r, ['The Sexton', 'The Bishop']) })
+  return done(k, { form, levels: [-H, 0, H], foes: [...shuffle(r, ['hound', 'hulk', pick(r, ['gasser', 'gasser'])]), 'boss'], cast: { army: .7, pests: ['rats'], boss: 'boss' }, boss: pick(r, ['The Sexton', 'The Bishop']) })
 }
 
 function done(k, more) {
