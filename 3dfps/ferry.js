@@ -2,6 +2,7 @@
 // bottom, and goes up a deck whenever the next hatch gives way. The water comes up
 // every round, it leans over, and what was in the sea is now in the ship: out of
 // the bilge, the ducts and the holes in its side.
+import { PLANS, divide } from './shelter.js'
 import { Build, DARK, RUST, YELLOW } from './build.js'
 import { Keep, between, pick, shuffle, TALL as H } from './keep.js'
 import { cover, furnish } from './props.js'
@@ -94,9 +95,12 @@ function below(k, r, q, leaks, fires, P, X, n, hole, up) {
   const { b } = k, y = Y[n], I = INSIDE[P.decks[n]], o = { from: OPEN[n], until: OPEN[n + 1] + 1 }, h = H - .3
   b.slab(-X, -Z, X, Z, y, .3, I.floor[0], I.floor[1], hole ? [hole] : [])
   k.region(-X - .4, -Z - .4, X + .4, Z + .4, y - .7, y + H - .7, { from: OPEN[n], until: OPEN[n + 1] }, [0, y, 0])
-  // Walls across the ship.
+  // Divided like a house, with a corridor or a room in the middle, or else with
+  // walls across the ship.
+  let parts = null
+  if (r() < (I.names ? .75 : .45)) for (const name of shuffle(r, I.names ? ['hall', 'hall', 'four', 'core', 'corner', 'row'] : ['core', 'corner', 'row'])) { const plan = PLANS[name](r, X, Z, 0); if (parts = plan && divide(k, r, plan, y, h, X, Z, I.wall)) break }
   const cuts = []
-  for (let i = 0; i < 30 && cuts.length < I.rooms; i++) { const x = Math.round(between(r, -X + 5, X - 5)); if (cuts.every(c => Math.abs(c - x) > 5)) cuts.push(x) }
+  for (let i = 0; i < 30 && cuts.length < I.rooms && !parts; i++) { const x = Math.round(between(r, -X + 5, X - 5)); if (cuts.every(c => Math.abs(c - x) > 5)) cuts.push(x) }
   cuts.sort((a, c) => a - c)
   for (const x of cuts) {
     const doors = []
@@ -131,7 +135,8 @@ function below(k, r, q, leaks, fires, P, X, n, hole, up) {
   // Water through the side, and a fire it has not reached.
   for (let i = 0; i < 5; i++) { const s = q() < .5 ? -1 : 1, x = between(q, -X + 1, X - 1); if ((cut[s < 0 ? 'n' : 's'] || []).some(d => x > d[0] - .5 && x < d[1] + .5)) continue; const v = y + between(q, .9, 2.4), [A, C] = b.at(x, s * (Z - .1)), [D, E] = b.at(x, s * (Z - 1.1)); leaks.push([A, v, C, D - A, E - C, OPEN[n] + (q() * 3 | 0), OPEN[n + 1], y]); b.look(x - .1, v - .06, s * (Z - .07), x + .1, v + .06, s * (Z - .1), 'dark', '#0a0c0d') }
   const e = [-X, ...cuts, X]
-  if (I.names) e.slice(1).forEach((x, i) => furnish(b, e[i] + .2, -Z + .2, x - .2, Z - .2, y, I.names[i % 4]))
+  if (I.names && parts) parts.forEach((p, i) => furnish(b, p[0] + .2, p[1] + .2, p[2] - .2, p[3] - .2, y, I.names[i % 4]))
+  else if (I.names) e.slice(1).forEach((x, i) => furnish(b, e[i] + .2, -Z + .2, x - .2, Z - .2, y, I.names[i % 4]))
   else cover(b, -X + .3, -Z + .3, X - .3, Z - .3, { y, l: I.l, per: 24, gap: 1.6, most: 11 })
   for (let i = 0; i < 4; i++) b.lamp(-X + (i + .5) * X / 2, y + h - .02, 0, 1.6)
   for (const s of [-1, 1]) { b.tube(-X + .2, y + h - .3, s * 2, X - .2, y + h - .3, s * 2, .12, 'paint', s > 0 ? RUST : '#7d8a8c') }

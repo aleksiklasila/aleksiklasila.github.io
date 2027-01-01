@@ -197,7 +197,7 @@ function rooms(k, parts, y, names, h, dim = 1) {
 // How a floor is divided. Each gives walls: [along, at, from, to, doorways], and
 // the rooms between them. p: where the small side begins. Where a stair is in the
 // way a wall ends, and one can pass there.
-const PLANS = {
+export const PLANS = {
   // One large and one small, and the large one may be two.
   two(r, X, Z, p) {
     const w = [['z', p, -Z, Z, 2]], s = half(r, -Z + 5, Z - 4.2)
@@ -237,7 +237,7 @@ const PLANS = {
 const half = (r, a, c) => Math.round(between(r, a, Math.max(a, c)) * 2) / 2
 
 // Puts the walls of a plan up. Returns the rooms, or nothing if it does not fit.
-function divide(k, r, plan, y, h, X, Z, [m, c]) {
+export function divide(k, r, plan, y, h, X, Z, [m, c]) {
   const { b } = k, free = (w, a, e, d) => w[0] === 'x' ? b.free(a, w[1] - d, e, w[1] + d, y + .1, y + 2) : b.free(w[1] - d, a, w[1] + d, e, y + .1, y + 2)
   const all = plan.w.map(w => {
     // What of it stands, between what has to stay open.
