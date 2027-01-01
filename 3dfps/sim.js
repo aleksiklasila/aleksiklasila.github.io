@@ -355,7 +355,7 @@ export class Game extends Field {
       else if (p.here) this.act(p, p.want || STILL)
       else if (p.zed && !p.turned) { /* see zeds.js */ }
       else if (p.brain) this.act(p, p.brain.think(this))
-      else if (p.link) { p.carry?.(p); p.safe = Math.max(0, p.safe - STEP); if (p.y < this.map.drowned) this.drown(p) }
+      else if (p.link) { p.carry?.(p, this.world); p.safe = Math.max(0, p.safe - STEP); if (p.y < this.map.drowned) this.drown(p) }
       if (p.alive && !p.zed && p.hp < this.heals && this.time - p.hurtAt > this.healing.after) p.hp = Math.min(this.heals, p.hp + this.healing.rate * STEP)
       if (p.link || p.brain || p.here || p === this.me) { p.past.push({ t: this.time, x: p.x, y: p.y, z: p.z, low: p.low }); if (p.past.length > BACK) p.past.shift() }
     }
