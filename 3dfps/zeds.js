@@ -122,7 +122,8 @@ export class Dead {
       this.lost = this.still || this.at < 0 && !this.straight || this.at >= 0 && this.nav.next[this.at] < 0 && d > 3 ? this.lost + .5 : 0
       // Going in circles, or jumping on the spot, gets it nowhere either.
       const far = this.at < 0 ? this.best : this.nav.far[this.at]
-      if (d < 5 && level || !(far > this.best - 1)) { this.best = far; this.stale = 0 }
+      // Who is led around is not lost, only who stays where they are.
+      if (d < 5 && level || !(far > this.best - 1) || Math.hypot(p.x - (this.ax ?? 1e9), p.z - this.az) > 6) { this.best = far; this.stale = 0; this.ax = p.x; this.az = p.z }
       else if ((this.stale += .5) > 9) { this.lost = 9; this.stale = 0; this.best = 1e9 }
     }
   }
