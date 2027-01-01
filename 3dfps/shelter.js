@@ -3,7 +3,7 @@
 // the attic, and later there is one more part. Outside one does not last.
 import { Build } from './build.js'
 import { Keep, between, pick, shuffle, TALL as H } from './keep.js'
-import { furnish, cover, fir } from './props.js'
+import { furnish, cover, fir, PROPS } from './props.js'
 
 // floors: what is above and below, and when it opens. find: a gun that somebody
 // left there, see rack.js: which, in what part, and how it is told.
@@ -138,6 +138,7 @@ function outside(k, x1, z1, x2, z2, more = []) {
   for (let i = 0; i < 14; i++) {
     const s = i % 4, u = ((i >> 2) + between(r, .2, .8)) / 4, x = s < 2 ? x1 + (x2 - x1) * u : s === 2 ? x1 - far : x2 + far, z = s < 2 ? s ? z2 + far : z1 - far : z1 + (z2 - z1) * u
     k.hole(Math.max(-EDGE + 1.5, Math.min(EDGE - 1.5, x)), 0, Math.max(-EDGE + 1.5, Math.min(EDGE - 1.5, z)), { near: 7 })
+    b.take(x - 1, z - 1, x + 1, z + 1, 0, 2, 'way')
   }
   // Those one gets close to are thicker, and bare as far up as one can reach.
   const inks = o.white ? ['#55715f', '#4c6a5c', '#5f7a66'] : ['#3c4f42', '#465a4c', '#38493f'], bark = '#5a4c40'
@@ -192,12 +193,132 @@ function rooms(k, parts, y, names, h, dim = 1) {
   })
 }
 
+// How a floor is divided. Each gives walls: [along, at, from, to, doorways], and
+// the rooms between them. p: where the small side begins. Where a stair is in the
+// way a wall ends, and one can pass there.
+const PLANS = {
+  // One large and one small, and the large one may be two.
+  two(r, X, Z, p) {
+    const w = [['z', p, -Z, Z, 2]], s = half(r, -Z + 5, Z - 4.2)
+    if (r() < .5) return { w, l: [[-X, -Z, p, Z], [p, -Z, X, Z]] }
+    return { w: [...w, ['x', s, -X, p, 2]], l: [[-X, -Z, p, s], [-X, s, p, Z], [p, -Z, X, Z]] }
+  },
+  // A corridor through the middle, with doors on both sides.
+  hall(r, X, Z) {
+    if (Z < 5.7) return null
+    const a = half(r, -Z + 4, -Z + 4.6), c = a + between(r, 2.1, 2.5), u = half(r, -X * .4, X * .4), v = half(r, -X * .4, X * .4)
+    return { w: [['x', a, -X, X, 3], ['x', c, -X, X, 3], ['z', u, -Z, a, 1], ['z', v, c, Z, 1]], l: [[-X, -Z, u, a], [u, -Z, X, a], [-X, c, v, Z], [v, c, X, Z], [-X, a, X, c]], bare: 1 }
+  },
+  // Four rooms, each with a way into the next.
+  four(r, X, Z) {
+    const u = half(r, -X * .25, X * .25), a = half(r, -Z * .05, Z * .3), c = half(r, -Z * .25, Z * .3)
+    return { w: [['z', u, -Z, Z, 2], ['x', a, -X, u, 1], ['x', c, u, X, 1]], l: [[-X, -Z, u, a], [-X, a, u, Z], [u, -Z, X, c], [u, c, X, Z]] }
+  },
+  // One after the other.
+  row(r, X, Z) {
+    if (X < 9) return null
+    const u = half(r, -X * .42, -X * .22), v = half(r, X * .2, X * .4)
+    return { w: [['z', u, -Z, Z, 2], ['z', v, -Z, Z, 2]], l: [[-X, -Z, u, Z], [u, -Z, v, Z], [v, -Z, X, Z]] }
+  },
+  // A small one in the middle, and one can run all around it.
+  core(r, X, Z) {
+    const u = half(r, -X * .3, 0) - 1.5, a = half(r, -Z + 3.9, -Z + 4.4), c = Math.min(a + between(r, 3.4, 4.6), Z - 2), v = u + between(r, 3.6, 5)
+    return { w: [['z', u, a, c, 1], ['z', v, a, c, 1], ['x', a, u, v, 0], ['x', c, u, v, 0]], l: [[u, a, v, c], [-X, -Z, u, Z], [v, -Z, X, Z]] }
+  },
+  // All of it is one, with a chimney in the middle and posts.
+  open(r, X, Z) { return { w: [], l: [[-X, -Z, 0, Z], [0, -Z, X, Z]], posts: true } },
+  // Only a corner is closed off.
+  corner(r, X, Z) {
+    const u = half(r, -X + 4.4, -X * .2), a = half(r, -Z * .1, Z - 4)
+    return { w: [['z', u, a, Z, 1], ['x', a, -X, u, 1]], l: [[-X, a, u, Z], [-X, -Z, u, a], [u, -Z, X, Z]] }
+  }
+}
+const half = (r, a, c) => Math.round(between(r, a, Math.max(a, c)) * 2) / 2
+
+// Puts the walls of a plan up. Returns the rooms, or nothing if it does not fit.
+function divide(k, r, plan, y, h, X, Z, [m, c]) {
+  const { b } = k, free = (w, a, e, d) => w[0] === 'x' ? b.free(a, w[1] - d, e, w[1] + d, y + .1, y + 2) : b.free(w[1] - d, a, w[1] + d, e, y + .1, y + 2)
+  const all = plan.w.map(w => {
+    // What of it stands, between what has to stay open.
+    const l = []
+    for (let t = w[2]; t < w[3] - .24; t += .25) { const e = Math.min(w[3], t + .25); if (!free(w, t, e, .2)) continue; const o = l.at(-1); if (o && t - o[1] < .01) o[1] = e; else l.push([t, e]) }
+    return { w, l: l.filter(([a, e]) => e - a > .9), doors: [] }
+  })
+  const junction = (w, u) => plan.w.some(o => o !== w && o[0] !== w[0] && Math.abs(o[1] - u) < .45 && w[1] > o[2] - .3 && w[1] < o[3] + .3)
+  for (const o of all) for (let i = 0; i < 80 && o.doors.length < o.w[4]; i++) {
+    const [a, e] = pick(r, o.l.length ? o.l : [[0, 0]]), wide = between(r, 1.6, 2.2), u = between(r, a + .5, e - .5 - wide)
+    if (e - a < wide + 1 || junction(o.w, u) || junction(o.w, u + wide) || junction(o.w, u + wide / 2) || o.doors.some(d => u < d[1] + 1.2 && u + wide > d[0] - 1.2) || !free(o.w, u, u + wide, 1.1)) continue
+    o.doors.push([u, u + wide, 0, 2.4])
+  }
+  if (all.some(o => o.w[4] && !o.doors.length)) return null
+  for (const { w, l, doors } of all) {
+    for (const [a, e] of l) { b.wall(w[0], w[1], Math.max(a, w[0] === 'x' ? -X + .15 : -Z + .15), Math.min(e, w[0] === 'x' ? X - .15 : Z - .15), y, y + h, m, c, doors.filter(d => d[0] > a && d[1] < e), .2); w[0] === 'x' ? b.take(a, w[1] - .15, e, w[1] + .15, y, y + 2.4, 'way') : b.take(w[1] - .15, a, w[1] + .15, e, y, y + 2.4, 'way') }
+    for (const [a, e] of doors) w[0] === 'x' ? b.take(a, w[1] - 1.1, e, w[1] + 1.1, y, y + 2.4, 'way') : b.take(w[1] - 1.1, a, w[1] + 1.1, e, y, y + 2.4, 'way')
+  }
+  if (plan.posts) {
+    const u = between(r, -1.5, 1.5), v = between(r, 0, 1)
+    if (b.free(u - 1, v - .7, u + 1, v + .7, y, y + 2)) { b.box(u - .8, y, v - .5, u + .8, y + h, v + .5, 'brick', '#8a6a5a'); for (const s of [-1, 1]) { b.look(u - .5, y + .1, v + s * .52 - .02, u + .5, y + .95, v + s * .52 + .02, 'dark', '#14110f'); b.look(u - .7, y + 1.15, v + s * .6 - .12, u + .7, y + 1.25, v + s * .6 + .12, 'planks', '#5f4936') } b.lamp(u, y + .5, v + .75, .35); b.take(u - .8, v - .5, u + .8, v + .5, y, y + h) }
+    for (const x of [-X * .55, X * .55]) for (const z of [-Z * .25, Z * .4]) if (b.free(x - .2, z - .2, x + .2, z + .2, y, y + 2)) { b.box(x - .16, y, z - .16, x + .16, y + h, z + .16, 'planks', '#6d5943'); b.take(x - .2, z - .2, x + .2, z + .2, y, y + h) }
+  }
+  return plan.l
+}
+
+// What was built on to the house later. It lies behind boards, or is open from
+// the start. s: on the long side, or else at the end.
+const WINGS = {
+  garage: { wall: ['concrete', '#8d8a82'], floor: ['concrete', '#85827a'], name: ['shop'], car: true, windows: 1, doors: 1 },
+  garden: { wall: ['planks', '#8f968c'], floor: ['concrete', '#8c897e'], name: ['store', 'living'], windows: 5, doors: 0 },
+  shed: { wall: ['planks', '#6f6253'], floor: ['planks', '#756b5e'], name: ['store', 'shop', 'kitchen'], windows: 2, doors: 1 },
+  porch: { porch: true }
+}
+function wing(k, r, X, Z, W, p) {
+  const { b } = k, { q } = b, key = pick(r, Object.keys(WINGS)), o = WINGS[key], s = r() < .55, A = s ? X : Z, D = o.porch ? between(r, 2.6, 3.4) : between(r, 5, 6.4), len = Math.min(2 * A - 1, o.porch ? between(r, 8, 14) : between(r, 6.4, 9)), a = between(r, -A + .4, A - .4 - len), e = a + len, B = s ? Z : -X, d = s ? 1 : -1, top = 2.95
+  const on = (u1, v1, u2, v2) => s ? [u1, B + v1, u2, B + v2] : [B - v2, u1, B - v1, u2], rect = on(a, 0, e, D), from = o.porch ? 0 : pick(r, [0, 3, 6, 8]), at = (u, v) => s ? [u, B + v] : [B - v, u]
+  const box = (u1, y1, v1, u2, y2, v2, ...m) => { const [x1, z1, x2, z2] = on(u1, v1, u2, v2); b.box(x1, y1, z1, x2, y2, z2, ...m) }
+  const [fx1, fz1, fx2, fz2] = on(a - .1, .15, e + .1, D + .1); b.slab(fx1, fz1, fx2, fz2, 0, .3, ...o.floor || ['planks', '#7d6c56'])
+  k.wing = key + from
+  // Its roof leans on the house.
+  box(a - .2, top, .15, e + .2, top + .12, D + .2, 'planks', '#6f5a45')
+  const [mx, mz] = at((a + e) / 2, D + .5), [nx, nz] = at((a + e) / 2, 0); b.beam(mx, top + .05, mz, nx, H - .05, nz, len + .8, W[2], .12, 'planks')
+  const cut = [], out = { rect, side: s ? 's' : 'w', a, e, high: 1, low: !o.porch, cut }
+  if (o.porch) {
+    for (let i = 0, n = Math.round(len / 3); i <= n; i++) box(a + len * i / n - .09, 0, D - .2, a + len * i / n + .09, top, D - .02, 'planks', '#6d5943')
+    const g = between(r, a + .4, e - 2.6), rail = (u1, u2) => { if (u2 - u1 > .5) { const [x1, z1, x2, z2] = on(u1, D - .11, u2, D - .11); b.rail(s ? x1 : x2, z1, s ? x2 : x1, z2, 0, '#6b5a48') } }
+    rail(a, g); rail(g + 2.2, e)
+    const l = on((a + e) / 2, D / 2, (a + e) / 2, D / 2); b.lamp(l[0], top - .05, l[1], .3)
+    furnishAlong(b, q, on, a, e, D)
+  } else {
+    // One way in, or two when it is wide.
+    const n = len > 7.4 ? 2 : 1, w = 1.9
+    for (let i = 0; i < 60 && cut.length < n; i++) {
+      const u = between(r, a + .8, e - .8 - w), [x1, z1, x2, z2] = on(u, -1.3, u + w, 1.4)
+      if (cut.some(g => u < g[1] + 1.6 && u + w > g[0] - 1.6) || !b.free(x1, z1, x2, z2, 0, 2.2) || s && Math.abs(u + w / 2 - p) < 2) continue
+      cut.push([u, u + w, 0, 2.4]); b.take(x1, z1, x2, z2, 0, 2.4, 'way')
+      if (from) k.boards(s ? 'x' : 'z', B, u, u + w, 0, 2.4, from)
+    }
+    const t = top, far = B + d * D, sides = s ? [['s', 'x', far, a, e], ['w', 'z', a, B, far], ['e', 'z', e, B, far]] : [['w', 'z', far, a, e], ['n', 'x', a, far, B], ['s', 'x', e, far, B]]
+    const holes = openings(k, r, sides, 0, o.windows, o.doors, { boards: () => r() < .3 ? 3 + (r() * 5 | 0) : 0 })
+    for (const [f, along, v, c1, c2] of sides) b.wall(along, v, c1 + (along === (s ? 'x' : 'z') ? -.15 : .15), c2 + (along === (s ? 'x' : 'z') ? .15 : -.15), 0, t, ...o.wall, holes[f] || [])
+    const [x1, z1, x2, z2] = on(a + .3, .4, e - .3, D - .3)
+    if (o.car) { const t = !s, [cx, cz] = at((a + e) / 2, D * .55); const [l, w, h, draw] = PROPS.car, hw = (t ? w : l) / 2, hd = (t ? l : w) / 2; if (b.free(cx - hw, cz - hd, cx + hw, cz + hd, .1, h, .9)) { draw(b, q, cx, 0, cz, t); b.take(cx - hw, cz - hd, cx + hw, cz + hd, 0, h) } }
+    furnish(b, x1, z1, x2, z2, 0, pick(q, o.name))
+    const [lx, lz] = at((a + e) / 2, D / 2); b.lamp(lx, t - .02, lz, .45)
+  }
+  const [r1, r2, r3, r4] = on(a - .9, .5, e + .9, D + .9), c = at((a + e) / 2, D / 2)
+  out.region = () => k.region(r1, r2, r3, r4, -.7, H - .1, from ? { from } : {}, [c[0], 0, c[1]])
+  return out
+}
+// A bench and barrels at the wall of a porch.
+function furnishAlong(b, q, on, a, e, D) {
+  for (let i = 0, n = 0; i < 20 && n < 2; i++) { const u = between(q, a + .6, e - 2.4), [x1, z1, x2, z2] = on(u, .3, u + 1.8, .85); if (!b.free(x1, z1, x2, z2, 0, 1, .5)) continue; n++; b.box(x1, .42, z1, x2, .5, z2, 'planks', '#8d7250'); b.box(x1, 0, z1, x2, .42, z2, 'planks', '#5f4f3d'); b.take(x1, z1, x2, z2, 0, 1) }
+}
+
 function house(r, q, o) {
-  const b = Object.assign(new Build(r, q), { bar: '#5e4a3a' }), k = new Keep(b), W = pick(r, WALLS), X = 8.2 + (r() * 3 | 0), Z = 5.2 + (r() * 3 | 0), floors = o.floors(r), small = between(r, 5.4, 6.6), p = X - small
+  const shape = pick(r, [[8.2, 3, 5.2, 3], [8.2, 3, 5.2, 3], [10.4, 3, 5, 1.5], [7.6, 1.5, 6.8, 2]])
+  const b = Object.assign(new Build(r, q), { bar: '#5e4a3a' }), k = new Keep(b), W = pick(r, WALLS), X = shape[0] + (r() * shape[1] | 0), Z = shape[2] + (r() * shape[3] | 0), floors = o.floors(r), small = between(r, 4.4, 7), p = X - small
   const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
   const make = () => b.turned(fx, fz, () => {
-    // Two places for stairs: along the back of the large room, and along the
-    // outer wall of the small one.
+    // Two places for stairs: along the back, and along the wall at the end.
     const len = Math.round(H / .25) * .36, a = r() < .5, dirA = r() < .5 ? 'e' : 'w', dirB = r() < .5 ? 'n' : 's', wide = 1.9
     const ax = between(r, -X + 1.8, p - 1.8 - len), bz = between(r, -Z + 1.7, Z - 1.7 - len)
     const flights = floors.map(([f, open], i) => {
@@ -206,41 +327,31 @@ function house(r, q, o) {
     })
     const holes = {}
     for (const g of flights) holes[g.y1 + H] = k.flight(...g.args)
-    const levels = [0, ...floors.map(f => f[0])].sort((m, n) => m - n), names = shuffle(r, KINDS)
-    for (const f of levels) {
+    const levels = [0, ...floors.map(f => f[0])].sort((m, n) => m - n), names = shuffle(r, KINDS), plans = shuffle(r, Object.keys(PLANS)), more = r() < .7 ? wing(k, r, X, Z, W, p) : null
+    // The ground floor first: it gets what the others then do without.
+    for (const f of [...levels].sort((m, n) => Math.abs(m) - Math.abs(n))) {
       const y = f * H, open = f ? floors.find(g => g[0] === f)[1] : 0, under = f < 0, top = f === levels.at(-1), h = top && f > 0 ? 2.9 : H - .3
       b.slab(-X, -Z, X, Z, y, .3, under ? 'concrete' : 'planks', under ? '#8d8b84' : pick(q, ['#756b5e', '#6d6459', '#7d7365']), holes[y] ? [holes[y]] : [])
-      // Between the rooms: a wall with two ways through, or none at all, so that
-      // one can run in a circle.
-      const doors = [], n = 2
-      for (let i = 0; i < 40 && doors.length < n; i++) { const w = between(r, 1.6, 2.4), z = between(r, -Z + 2.6, Z - .6 - w); if (doors.every(d => z > d[1] + 1 || z + w < d[0] - 1)) { doors.push([z, z + w, 0, 2.4]); b.take(p - 1.1, z, p + 1.1, z + w, y, y + 2.4, 'way') } }
-      const open_ = f && r() < .3
-      if (!open_) b.wall('z', p, -Z + .15, Z - .15, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#8f8878', doors, .2)
-      else for (const z of [-Z * .35, Z * .4]) b.box(p - .18, y, z - .18, p + .18, y + h, z + .18, 'planks', '#6d5943')
-      // The large room may be two, one behind the other, with two ways through as well.
-      const parts = [[-X, -Z, p, Z], [p, -Z, X, Z]], s = Math.round(between(r, -Z + 5, Z - 4.2) * 2) / 2
-      if (!open_ && r() < .45 && doors.every(d => s < d[0] - .4 || s > d[1] + .4)) {
-        const through = []
-        for (let i = 0; i < 40 && through.length < 2; i++) { const w = between(r, 1.7, 2.4), x = between(r, -X + .7, p - .7 - w); if (through.every(d => x > d[1] + 2 || x + w < d[0] - 2)) through.push([x, x + w, 0, 2.4]) }
-        for (const [a, c] of through) b.take(a, s - 1.1, c, s + 1.1, y, y + 2.4, 'way')
-        b.wall('x', s, -X + .15, p - .1, y, y + h, under ? 'brick' : 'planks', under ? '#8a7a70' : '#8f8878', through, .2)
-        parts.splice(0, 1, [-X, -Z, p, s], [-X, s, p, Z])
-      }
-      const sides = [['n', 'x', -Z, -X, p], ['s', 'x', Z, -X, p], ['s', 'x', Z, p, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z], ['n', 'x', -Z, p, X]]
-      if (under) {
-        cellar(k, r, -X, -Z, X, Z, open, sides, y)
-      } else {
-        const cut = openings(k, r, sides, y, f ? 4 + (r() * 2 | 0) : 5 + (r() * 3 | 0), f ? 0 : 2 + (r() < .35), { boards: () => f ? 0 : r() < .45 ? 3 + (r() * 5 | 0) : 0 })
+      let parts = null
+      for (let i = 0; i < 24 && !parts; i++) { const name = plans[i % plans.length], plan = PLANS[name](r, X, Z, p); parts = plan && divide(k, r, plan, y, h, X, Z, under ? ['brick', '#8a7a70'] : ['planks', '#8f8878']); if (parts) { (k.plans ??= []).push(name + (f || '')); plans.splice(i % plans.length, 1) } }
+      parts ??= [[-X, -Z, 0, Z], [0, -Z, X, Z]]
+      // Where something is built on there are no windows.
+      const sides = [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z]].flatMap(s => more && !under && s[0] === more.side && (f || more.low) ? [[...s.slice(0, 3), s[3], more.a - .3], [...s.slice(0, 3), more.e + .3, s[4]]].filter(t => t[4] - t[3] > 3.9) : [s])
+      if (under) cellar(k, r, -X, -Z, X, Z, open, [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z]], y)
+      else {
+        const cut = openings(k, r, shuffle(r, [...sides, ...sides.filter(s => s[4] - s[3] > 14)]), y, f ? 4 + (r() * 2 | 0) : 5 + (r() * 3 | 0), f ? 0 : 2 + (r() < .35), { boards: () => f ? 0 : r() < .45 ? 3 + (r() * 5 | 0) : 0 })
+        if (more && !f) cut[more.side] = [...cut[more.side] || [], ...more.cut]
         walls(k, -X, -Z, X, Z, y, y + (top ? h : H), W, cut)
       }
       if (f) k.region(-X - .6, -Z - .6, X + .6, Z + .6, y - .7, y + H - .7, { from: open }, [(p - X) / 2, y, .8]); else k.region(-X - .9, -Z - .9, X + .9, Z + .9, -.7, H - .7, {}, [(p - X) / 2, 0, .8])
-      rooms(k, parts, y, under ? ['store', 'power', 'pumps'] : [3, 4, 5].map(i => names[(f + i) % 8]), h, under ? .95 : 1)
+      rooms(k, parts, y, under ? ['store', 'power', 'pumps'] : names.slice((f + 3) % 4).concat(names), h, under ? .95 : 1)
     }
+    more?.region()
     const hi = levels.at(-1), y = hi * H + (hi > 0 ? 2.9 : H)
     if (hi <= 0) b.box(-X, H - .3, -Z, X, H, Z, 'planks', '#6b6255')
     const peak = roof(b, -X, -Z, X, Z, y, W, between(r, .5, .85))
     if (r() < .8) b.box(p - 1.4, y, -Z + 1, p - .4, peak + .9, -Z + 2, 'brick', '#8d6a58')
-    outside(k, -X, -Z, X, Z)
+    outside(k, -X, -Z, X, Z, more ? [more.rect] : [])
   })
   turn ? b.across(make) : make()
   return done(k, { levels: [...new Set([...floors.map(f => f[0] * H), 0])].sort((a, c) => a - c), foes: [...shuffle(r, ['hound', 'gasser', pick(r, ['hulk', 'hulk'])]), 'boss'], cast: { army: .85, pests: ['rats'], boss: 'boss', mix: { rats: .16 } }, boss: pick(r, ['The Butcher', 'The Farmer', 'The Widower']) })
@@ -307,5 +418,5 @@ function church(r, q) {
 
 function done(k, more) {
   const { b } = k
-  return { b, ...k.parts, sky: k.sky, land: k.land, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, ends: 'Help is here', middle: { name: 'House', x: 6, z: 6 }, much: .66, warn: 'Get back inside!', ...more }
+  return { b, ...k.parts, murk: [1.2, 6.5], sky: k.sky, land: k.land, plans: k.plans, wing: k.wing, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, ends: 'Help is here', middle: { name: 'House', x: 6, z: 6 }, much: .66, warn: 'Get back inside!', ...more }
 }

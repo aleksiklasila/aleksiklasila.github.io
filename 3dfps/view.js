@@ -23,7 +23,7 @@ import { shut, hot, goes } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
-import { Ink, lined } from './ink.js'
+import { Ink, lined, LIVES } from './ink.js'
 import { dice, clamp, lerp, ahead, TEAMS } from './shared.js'
 
 const NOISE = `
@@ -294,7 +294,12 @@ export class View {
     this.eyes.look.uniforms.much.value = dark(m)
     a.wet.value = m.wet; a.lamps.value = m.lamps; a.cloud.value = m.clouds
     Object.assign(this.scene.fog, { near: m.far[0], far: m.far[1] })
-    this.scene.fog.color.set(m.haze)
+    // Mist has a color of its own, a little of the sky.
+    this.murkInk = new Color(m.haze); if (map.murk) this.murkInk.lerp(new Color(m.above).multiplyScalar(.09), .55)
+    this.scene.fog.color.copy(this.murkInk); this.fogInk = this.scene.fog.color
+    // What is drawn by ink.js takes it as it is on the screen.
+    if (map.murk) for (const c of ['r', 'g', 'b']) this.fogInk[c] = this.fogInk[c] < .0031 ? this.fogInk[c] * 12.92 : 1.055 * this.fogInk[c] ** .4167 - .055
+    this.fogInk = this.fogInk.clone()
     s.color.set(m.glow); s.intensity = m.power
     s.position.copy(a.sun.value).multiplyScalar(130)
     this.dome_.color.set(m.above); this.dome_.groundColor.set(m.below); this.dome_.intensity = m.fill
@@ -429,18 +434,18 @@ export class View {
     }
     if (map.inside) return
     // Far away: other rigs and a ship, mountains, or a town.
-    const away = new Group(), haze = new Color(this.mood.haze), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps } },
+    const away = new Group(), haze = this.murkInk.clone(), gray = new ShaderMaterial({ uniforms: { ink: { value: haze.clone().multiplyScalar(.8) }, haze: { value: haze }, sunAt: { value: this.air.sun.value }, town: { value: ['ferry', 'rig', 'missile', 'house', 'dune'].includes(map.site) ? 0 : 1 }, lamps: { value: this.mood.lamps }, deep: { value: map.murk ? 24 : 13 }, mistInk: { value: this.scene.fog.color }, thick: { value: map.murk ? 1 : .62 } },
       vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
       // A side in the sun and one that is not, paler at its foot, and rows of windows on
       // a town: some of them lit at night.
-      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform float town, lamps;
+      fragmentShader: `precision highp float; varying vec3 at; uniform vec3 ink, haze, sunAt; uniform vec3 mistInk; uniform float town, lamps, deep, thick;
         void main() { vec3 n = normalize(cross(dFdx(at), dFdy(at))), c = ink * (dot(n, sunAt) > .12 ? 1.13 : n.y > .6 ? 1.05 : .84);
           if (town > .5 && abs(n.y) < .5) {
             float u = dot(at.xz, vec2(-n.z, n.x)); vec2 g = vec2(u / 3.6, at.y / 3.9), i = floor(g), k = fract(g), e = fwidth(g); float r = fract(sin(dot(i, vec2(12.99, 78.23))) * 43758.5);
             float w = smoothstep(.24 - e.x, .24 + e.x, k.x) * smoothstep(.8 + e.x, .8 - e.x, k.x) * smoothstep(.3 - e.y, .3 + e.y, k.y) * smoothstep(.78 + e.y, .78 - e.y, k.y) * smoothstep(1.1, .5, max(e.x, e.y));
             c = mix(c, r < min(lamps, 1.) * .12 ? vec3(1., .72, .34) * .8 : c * .74, w);
           }
-          gl_FragColor = vec4(mix(c, haze, .62 * exp(-max(at.y, 0.) / 13.)), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }` })
+          float low = thick * exp(-max(at.y, 0.) / deep); gl_FragColor = vec4(mix(c, haze, low), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n if (thick > .9) gl_FragColor.rgb = mix(gl_FragColor.rgb, mistInk, min(1., low * 1.15)); }` })
     const far = (x, z, l, y = map.sea) => { const g = new Group(); for (const [a, b, c, w, h, d] of l) { const m = new Mesh(new BoxGeometry(w, h, d), gray); m.position.set(a, b, c); g.add(m) } g.position.set(x, y, z); away.add(g); return g }
     if (map.site === 'ferry') for (const [x, z, s] of [[-240, -330, 1], [330, 120, .8], [-90, 420, 1.2]]) far(x, z, [[0, 4, 0, 96, 9, 14], [-36, 14, 0, 13, 13, 12], [6, 11, 0, 58, 6, 13], [-36, 24, 0, 3, 8, 3]]).scale.setScalar(s)
     else if (map.site === 'rig') {
@@ -737,7 +742,7 @@ export class View {
     for (const l of this.map.leaks || []) if (f?.stage && f.stage.n >= l[5] && f.stage.n <= l[6] && f.stage.water < l[1] && this.cams.some(c => Math.hypot(c.camera.position.x - l[0], c.camera.position.z - l[2]) < 22 && Math.abs(c.camera.position.y - l[1]) < 4)) this.fx.leak(l, dt, l[7])
     // What burns, near to where one is. The fifth: gone from that round on.
     for (const [x, y, z, big, n] of this.map.fires || []) if (!(f?.stage?.n > n) && this.cams.some(c => Math.hypot(c.camera.position.x - x, c.camera.position.z - z) < 48)) this.fx.burn(x, y, z, big, dt)
-    this.changes(f); this.turns(f, dt)
+    this.changes(f); this.turns(f, dt); this.closes(f, dt)
     if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
     if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map, f?.stage?.water ?? -99); return d.t < d.d + .1 })
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
@@ -777,8 +782,29 @@ export class View {
     Object.assign(this.scene.fog, { near: m.far[0] + (Math.min(.5, m.far[0]) - m.far[0]) * mist, far: m.far[1] + (Math.min(17, m.far[1]) - m.far[1]) * mist })
     const gray = this.ink_ ??= new Color(), a = this.air
     gray.set(m.above).multiplyScalar(.4 + .15 * Math.min(1, m.low[1] * 3))
-    this.scene.fog.color.set(m.haze).lerp(gray, mist)
+    this.scene.fog.color.copy(this.fogInk).lerp(gray, mist)
     a.skyLow.value.setRGB(...m.low).lerp(gray, mist * .9); a.skyTop.value.setRGB(...m.top).lerp(gray, mist * .75)
+  }
+  // The dark mist around what one can live in: it takes what is lost, and gives way
+  // where a part opens. map.murk: from how far off, and where it is thick.
+  closes(f, dt) {
+    const { lived, off, murkAt, murkT } = this.ink.fog, m = this.map.murk
+    murkT.value = this.time
+    if (!m || !f?.stage || f.map !== this.map) { murkAt.value[3] = 0; return }
+    const first = this.murky !== this.map, same = (a, c) => a && a.x1 === c.x1 && a.z1 === c.z1 && a.x2 === c.x2 && a.z2 === c.z2
+    if (first) { this.murky = this.map; this.lives_ = Array(LIVES).fill(null); off.value.fill(99) }
+    const l = this.lives_, now = f.stage.regions().filter((o, i, a) => a.findIndex(q => same(q, o)) === i).slice(-LIVES)
+    for (const o of now) if (!l.some(q => same(q, o))) {
+      const i = l.includes(null) ? l.indexOf(null) : off.value.indexOf(Math.max(...off.value))
+      l[i] = o; lived.value.set([o.x1, o.z1, o.x2, o.z2], i * 4); off.value[i] = first ? 0 : m[1]
+    }
+    l.forEach((q, i) => { if (!q) return; off.value[i] = now.some(o => same(o, q)) ? Math.max(0, off.value[i] - dt * 2.5) : off.value[i] + dt * 1.6; if (off.value[i] > m[1] + 20) { l[i] = null; off.value[i] = 99 } })
+    murkAt.value.set([m[0], m[1], m[2] || 15, 1])
+    // Banks of it drift by, where it begins.
+    if (this.map.site === 'house' && Math.random() < dt * 9) {
+      const o = l.find(q => q && off.value[l.indexOf(q)] < 1), a = Math.random() * 6.283, w = m[0] + 2 + Math.random() * 6, c = this.scene.fog.color, k = 1.05 + Math.random() * .3
+      if (o) this.fx.dot({ x: (o.x1 + o.x2) / 2 + Math.cos(a) * ((o.x2 - o.x1) / 2 * 1.2 + w), y: .5 + Math.random() * 1.6, z: (o.z1 + o.z2) / 2 + Math.sin(a) * ((o.z2 - o.z1) / 2 * 1.2 + w), vx: Math.cos(a + 1.6) * .5, vz: Math.sin(a + 1.6) * .5, r: c.r * k, g: c.g * k, b: c.b * k, a: .3, size: 1.6 + Math.random() * 1.4, grow: .25, life: 5 + Math.random() * 3 })
+    }
   }
   // The light goes where one looks, a little late, and now and then it fails for a moment.
   hold(c) {

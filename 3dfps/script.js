@@ -9,7 +9,7 @@ import { dice } from './shared.js'
 export const TWISTS = {
   dark: { name: 'Lights out', dim: 1, much: .85 },
   mist: { name: 'Fog', mist: 1, much: .9 },
-  swarm: { name: 'Swarm', only: ['rats', 'crawler'], much: 1, pace: { gap: .45, most: 1.4 } },
+  swarm: { name: 'Swarm', only: ['rats', 'crawler'], much: 1.2, pace: { gap: .45, most: 1.4 } },
   pack: { name: 'The pack', only: ['hound', 'raptor', 'spider'], much: .55, pace: { gap: .8, burst: 4, lull: 5 } },
   march: { name: 'The march', only: ['walker'], much: 1.25, pace: { gap: .5, most: 1.35, swift: .8 } },
   fever: { name: 'Fever', much: .7, pace: { gap: 1.1, most: .8, swift: 1.35 } },

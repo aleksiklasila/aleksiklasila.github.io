@@ -57,7 +57,7 @@ export function ferry(r, q, kind) {
     open(k, r, P, X, holes, side, A, ox)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)
-  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: rising(), leaks, fires, heels: r() < .5 ? 1 : -1, ends: 'In the lifeboat', mark: n => NAMES[open_.findLastIndex(o => o <= n)], pace: { gap: .9, most: .75, swift: 1.02 }, much: .8, long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: [...shuffle(r, ['crab', ...shuffle(r, ['spitter', 'hulk', 'gasser', 'hound']).slice(0, 2)]), 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: rising(), leaks, fires, heels: r() < .5 ? 1 : -1, ends: 'In the lifeboat', mark: n => NAMES[open_.findLastIndex(o => o <= n)], pace: { gap: .9, most: .75, swift: 1.02 }, much: .9, long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: [...shuffle(r, ['crab', ...shuffle(r, ['spitter', 'hulk', 'gasser', 'hound']).slice(0, 2)]), 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
 }
 
 // What is left of a wall from a to c between its doors, for what is fixed to it.

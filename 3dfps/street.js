@@ -50,7 +50,7 @@ export function street(r, q, kind) {
   }
   const L = GRID * S / 2 + 1
   return {
-    b, ...k.parts, plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 150, fires, middle: { name: 'City', x: 6, z: 6 }, warn: 'They are right behind you: go on!', ends: 'Flown out', mark: n => n < 20 ? `${(21 - n) * 20} m to go` : 'The landing ground',
+    b, ...k.parts, murk: [2, 15, 12], plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 150, fires, middle: { name: 'City', x: 6, z: 6 }, warn: 'They are right behind you: go on!', ends: 'Flown out', mark: n => n < 20 ? `${(21 - n) * 20} m to go` : 'The landing ground',
     // Many of them, and fast, in one wave after the other.
     much: 1.2, lies: 1.1, pace: { gap: .5, most: 1.35, swift: 1.16, burst: 9, lull: 4.5 },
     foes: [...shuffle(r, shuffle(r, ['hound', 'gasser', 'hulk', 'spitter']).slice(0, 3)), 'boss'], cast: { army: .3, pests: ['rats', 'hound'], boss: 'boss', mix: { rats: .12, hound: .12 } }, boss: pick(r, P.boss)

@@ -20,7 +20,18 @@ vec3 tone(vec3 c, float strong) {
 // The same for all that is painted by a stock material.
 ShaderChunk.tonemapping_pars_fragment = ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `${TONE.replace('tone(', 'stockTone(')} vec3 CustomToneMapping( vec3 color ) { return pow(stockTone(color, 1.2), vec3(2.2)); }`)
 
-const HAZE = 'uniform vec3 fogInk, fogAt; float haze(float far) { return smoothstep(fogAt.x, fogAt.y, far); }'
+// murk: a dark mist around where one can live. lived: those places, and from how far
+// off it is there. Whoever is in it sees only what is right in front.
+export const LIVES = 6
+export const MURK = `uniform vec4 lived[${LIVES}]; uniform float off[${LIVES}]; uniform vec4 murkAt; uniform float murkT;
+  float murk(vec3 p) {
+    if (murkAt.w <= 0.) return 0.;
+    float d = 99.; for (int i = 0; i < ${LIVES}; i++) { vec2 q = max(max(lived[i].xy - p.xz, p.xz - lived[i].zw), 0.); d = min(d, length(q) + off[i]); }
+    d += sin(p.x * .43 + murkT * .31) * .7 + sin(p.z * .57 - murkT * .23 + p.x * .21) * .7;
+    return smoothstep(murkAt.x, murkAt.y, d) * (1. - smoothstep(murkAt.z * .12, murkAt.z, p.y)) * murkAt.w;
+  }`
+const HAZE = `uniform vec3 fogInk, fogAt; ${MURK}
+  float haze(float far, vec3 p) { return max(max(smoothstep(fogAt.x, fogAt.y, far), murk(p)), murk(cameraPosition) * smoothstep(1.5, 8., far) * .93); }`
 const LINE = 'vec3(.055, .045, .075)'
 // Threads and scratches, spots of camouflage (at.z below 0) or blood (above).
 const GRAIN = `
@@ -85,7 +96,7 @@ function spots() {
 export class Ink {
   constructor(air) {
     const v = value => ({ value })
-    this.fog = { fogInk: v(new Color()), fogAt: v(new Vector3(60, 420, 0)) }
+    this.fog = { fogInk: v(new Color()), fogAt: v(new Vector3(60, 420, 0)), lived: v(new Float32Array(LIVES * 4)), off: v(new Float32Array(LIVES).fill(99)), murkAt: v(new Float32Array([0, 1, 1, 0])), murkT: v(0) }
     this.lights = { sunAt: air.sun, sunInk: v(new Color()), above: v(new Color()), below: v(new Color()) }
     // What lamps shine like, and the light in someone's hand: where, which way, how much.
     this.lights.lampInk = v(new Color(1, .82, .58))
@@ -128,7 +139,7 @@ export class Ink {
           ${kind === 'screen' ? 'base += vec3(.062, .457, .8);' : ''}
           edge = rim; old = vec4(grimeAt(position, normal), ao, step(abs(normal.y), .7));
           sunned = color * sunny(normal); own = color * (.55 + .45 * ao); side = normal; place = (modelMatrix * vec4(position, 1.)).xyz;
-          vec4 q = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * q; far = haze(-q.z);
+          vec4 q = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * q; far = haze(-q.z, place);
           #ifdef GLOSS
           vec3 eye = normalize(cameraPosition - position), r = reflect(-eye, normal); float g = 1. - max(dot(normal, eye), 0.), g2 = g * g;
           back = (r.y > 0. ? above_(r) : skyLow * .4) * (.04 + .8 * g2 * g2 * g) * open * open;
@@ -184,7 +195,7 @@ export class Ink {
       vertexShader: `attribute vec3 bone; attribute vec4 feel; uniform mat4 bones[${bones}]; varying vec3 ink, n, eye, place; varying vec4 at; varying float far; ${HAZE}
         void main() {
           mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec4 w = modelMatrix * own * vec4(position, 1.), q = viewMatrix * w; gl_Position = projectionMatrix * q;
-          n = mat3(own) * normal; eye = cameraPosition - w.xyz; place = w.xyz; ink = color; at = feel; far = haze(-q.z);
+          n = mat3(own) * normal; eye = cameraPosition - w.xyz; place = w.xyz; ink = color; at = feel; far = haze(-q.z, place);
         }`,
       fragmentShader: `uniform sampler2D grain; uniform vec3 fogInk, sunAt, sunInk, above, below, lampInk; uniform float sunny_, room; varying vec3 ink, n, eye, place; varying vec4 at; varying float far; ${TONE} ${GRAIN} ${BODY} ${TORCH}
         void main() { vec3 c = grained(ink, at.xyz, 1.), N = normalize(n); gl_FragColor = vec4(mix(tone(bodied(c, N, normalize(eye), vec3(0., 1., 0.), room, sunny_, at.w) + c * torched(place, N), 1.32), fogInk, far), 1.); }`
@@ -196,8 +207,8 @@ export class Ink {
       side: 1, uniforms: { ...this.fog, bones: own.bones },
       vertexShader: `attribute vec3 bone; uniform mat4 bones[${bones}]; varying float far; ${HAZE}
         void main() {
-          mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec4 q = viewMatrix * modelMatrix * own * vec4(position, 1.);
-          q.xyz += normalize(mat3(viewMatrix) * mat3(own) * normal) * clamp(-q.z * .0022, .004, .02); far = haze(-q.z); gl_Position = projectionMatrix * q;
+          mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec4 w = modelMatrix * own * vec4(position, 1.), q = viewMatrix * w;
+          q.xyz += normalize(mat3(viewMatrix) * mat3(own) * normal) * clamp(-q.z * .0022, .004, .02); far = haze(-q.z, w.xyz); gl_Position = projectionMatrix * q;
         }`,
       fragmentShader: `uniform vec3 fogInk; varying float far; void main() { gl_FragColor = vec4(mix(${LINE}, fogInk, far), 1.); }`
     })
