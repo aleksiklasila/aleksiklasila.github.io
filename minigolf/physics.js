@@ -132,8 +132,9 @@ export class Ball {
       this.pushed = g === 'boost'
       // Some only throw it up now and then.
       if (g === 'spring' && (z.pulse ? blows(z.pulse, t) : len(this.vx, this.vz) > .5)) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); this.vx = Math.cos(a) * z.on; this.vz = Math.sin(a) * z.on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
-      const v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (g === 'belt' || g === 'table' ? .15 : 1) * dt
-      if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 ? this.rest + dt : 0 }
+      // After ten seconds it tires, or it would roll to and fro for half a minute on what rocks.
+      const taken = g === 'belt' || g === 'table', v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (taken ? .15 : 1 + Math.max(0, this.time - 10) * .5) * dt
+      if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 + clamp(this.time - 10, 0, 5) * .025 ? this.rest + dt : 0 }
       // Nobody plays on from there: sooner or later it gets off.
       if (on) { this.vx += on.vx; this.vy += on.vy; this.vz += on.vz; this.rest = 0 }
       // It lies still, unless something comes by that would sweep it away.
@@ -141,7 +142,7 @@ export class Ball {
         let wait = 0
         for (const m of hole.movers) if (len(this.x - m.x, this.z - m.z) < reach(m) + BALL && this.y < m.y + 1) wait = Math.max(wait, period(m) * (m.kind === 'slide' || m.kind === 'swing' ? 1 : 1.05))
         if (f.p.timed) wait = Math.PI * 2 / f.p.timed.w
-        if (this.rest > wait + .12) this.end('still')
+        if (this.rest > (this.time > 14 ? 0 : wait) + .12) this.end('still')
       }
     } else { this.rest = 0; this.air += dt }
     if (this.y - BALL < hole.low || this.air > .05 && this.sunk()) { says?.('out', this.speed, this.over()); this.end('out') }
