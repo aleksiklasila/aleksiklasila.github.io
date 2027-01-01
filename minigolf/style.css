@@ -132,3 +132,7 @@ footer{display:flex;align-items:center;justify-content:space-between;gap:12px;fo
 footer a{color:var(--dim);padding:10px 0}footer a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 footer button{min-height:38px;font-size:14px}
 #pages.home footer{grid-column:1/-1}
+/* a room with friends */
+.invite{display:flex;gap:14px;align-items:center}.qr svg{display:block;width:min(170px,38vw);height:min(170px,38vw);background:#fff;border-radius:8px;stroke:none;fill:#000}
+.invite output{font:800 30px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;user-select:text;-webkit-user-select:text}
+.invite .stack{display:grid;gap:8px}.letters{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}.letters button{padding:0}

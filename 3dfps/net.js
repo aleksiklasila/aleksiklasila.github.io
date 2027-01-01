@@ -3,19 +3,19 @@
 // faster way for what is old a moment later anyway.
 export const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const PREFIX = 'rig3d-'
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 export const MOST = 7
 // The relays that PeerJS brings along are gone, see xrscanner/src/room.ts. Two
 // networks that let nothing in would need one here.
 const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
-const PIECE = 12000, SILENCE = 12000
+const PIECE = 12000, SILENCE = 12000, WAITS = 2500
 
 const letters = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('')
 export const tidy = text => String(text).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)
 export const valid = code => code.length === 5 && [...code].every(c => LETTERS.includes(c))
 
 // One data channel. Long messages go in pieces, some browsers need that.
-class Link {
+export class Link {
   constructor(c, limit) {
     this.c = c
     this.limit = limit
@@ -34,10 +34,12 @@ class Link {
       f.onclose = () => { this.fast = null }
     } catch { }
   }
-  quick(text) {
-    const f = this.fast
-    if (f?.readyState !== 'open') return this.send(text)
-    if (f.bufferedAmount < 30000) try { f.send(text) } catch { }
+  // One message, or the parts of one. Where the last ones still wait, these would
+  // only be old when they get there: then none of them go.
+  quick(list) {
+    const f = this.fast?.readyState === 'open' ? this.fast : null
+    if (((f || this.c.dataChannel)?.bufferedAmount || 0) > WAITS) return
+    for (const text of [].concat(list)) if (f) try { f.send(text) } catch { } else this.send(text)
   }
 
   send(text) {

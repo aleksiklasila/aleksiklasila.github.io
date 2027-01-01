@@ -15,7 +15,7 @@ import { Own } from './own.js'
 import { DOES, WALKS, PADS, KEYS, CURVES, bind, padMap, keyMap, buttonName, keyName } from './binds.js'
 import { Hud, table } from './hud.js'
 import { Room, LETTERS, tidy, valid } from './net.js'
-import { Mirror, welcome, state, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
+import { Mirror, welcome, states, told, heard, carry, partyOf, kitOf, EVERY } from './sync.js'
 import { near } from './rack.js'
 import { WEAPONS, PRIMARY, SIDE, RACE, ARMS, given } from './weapons.js'
 import { MODES, sided, TEAMS, LEVELS, HEALING, HEALS_AS, STEP, clamp, ahead } from './shared.js'
@@ -554,7 +554,7 @@ function sounds(g) {
 const queue = []
 let heardAt = 0
 function broadcast(g) {
-  const s = state(g), ev = queue.splice(0)
+  const s = states(g), ev = queue.splice(0)
   for (const l of others()) {
     if (!l.soldiers) continue
     const e = ev.length && told(ev, l.soldiers.map(p => p.id))

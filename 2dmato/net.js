@@ -1,27 +1,46 @@
 // A room: one host, and the others connected straight to it with PeerJS. Its
 // server only introduces them to each other.
 const PREFIX = 'mato2d-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-export const PROTOCOL = 4
+export const PROTOCOL = 5
 export const MOST = 7
 // The relays that PeerJS brings along are gone, see xrscanner/src/room.ts. Two
 // networks that let nothing in would need one here.
 const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }]
-const PIECE = 12000, SILENCE = 12000
+// So much may wait to be sent of what is only good when it is new.
+const PIECE = 12000, SILENCE = 12000, WAITS = 6000
 
 const letters = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), v => LETTERS[v % LETTERS.length]).join('')
 export const tidy = text => String(text).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)
 export const valid = code => code.length === 5 && [...code].every(c => LETTERS.includes(c))
 
 // One data channel. Long messages go in pieces, some browsers need that.
-class Link {
+export class Link {
   constructor(c, limit) {
     this.c = c
     this.limit = limit
     this.heard = performance.now()
     this.parts = []
-    this.queue = []
-    this.ack = 0
-    this.worm = this.info = null
+    this.worm = this.info = this.fast = null
+  }
+
+  // Next to the channel of PeerJS, where nothing is lost and everything waits
+  // for what was: one that drops what comes too late. Both sides open it.
+  hurry(on) {
+    try {
+      const f = this.c.peerConnection.createDataChannel('fast', { negotiated: true, id: 99, ordered: false, maxRetransmits: 0 })
+      f.onmessage = e => on(e.data)
+      f.onopen = () => { this.fast = f }
+      f.onclose = () => { this.fast = null }
+    } catch { }
+  }
+
+  // For what the next message makes old. Where the way is full it is left out,
+  // as waiting would only make everything later.
+  quick(text) {
+    const f = this.fast, open = f?.readyState === 'open' && text.length <= PIECE
+    if (((open ? f : this.c.dataChannel)?.bufferedAmount ?? 0) > WAITS) return
+    if (!open) return this.send(text)
+    try { f.send(text) } catch { }
   }
 
   send(text) {
@@ -137,16 +156,17 @@ export class Room {
   // ---- both
 
   wire(link) {
-    const { c } = link
+    const { c } = link, got = d => { const m = link.read(d); if (m && m.t !== 'p' && this.links.has(link)) this.on.message(link, m) }
     c.on('open', () => {
       if (this.closed || link.over) return c.close()
       link.heard = performance.now()
       this.links.add(link)
       this.tries = 0
       this.met = true
+      link.hurry(got)
       this.on.join(link)
     })
-    c.on('data', d => { const m = link.read(d); if (m && m.t !== 'p' && this.links.has(link)) this.on.message(link, m) })
+    c.on('data', got)
     c.on('close', () => this.drop(link))
     c.on('error', () => this.drop(link))
   }
