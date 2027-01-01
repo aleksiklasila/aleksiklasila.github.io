@@ -132,7 +132,7 @@ export class Ball {
       }
       this.pushed = g === 'boost'
       // Some only throw it up now and then.
-      if (g === 'spring' && (z.pulse ? blows(z.pulse, t) : len(this.vx, this.vz) > .5)) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); this.vx = Math.cos(a) * z.on; this.vz = Math.sin(a) * z.on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
+      if (g === 'spring' && (z.pulse ? blows(z.pulse, t) : len(this.vx, this.vz) > .5)) { this.vy = z.v; if (z.on) { const a = f.p.way(f.s) + (z.a || 0); const on = z.land ? (z.land - f.s) / z.time : z.on; this.vx = Math.cos(a) * on; this.vz = Math.sin(a) * on } this.y += .004; this.on = false; this.rest = 0; says?.('spring', 1); return }
       // After ten seconds it tires, or it would roll to and fro for half a minute on what rocks.
       const taken = g === 'belt' || g === 'table', v = this.speed, less = (DRAG[g] ?? DRAG.turf) * (taken ? .15 : 1 + Math.max(0, this.time - 10) * .5) * dt
       if (v <= less) { this.vx = this.vy = this.vz = 0; this.rest += dt } else { const k = 1 - less / v; this.vx *= k; this.vy *= k; this.vz *= k; this.rest = v < .045 + clamp(this.time - 10, 0, 5) * .025 ? this.rest + dt : 0 }

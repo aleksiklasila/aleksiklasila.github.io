@@ -258,6 +258,13 @@ export function mover(m, look, mat) {
   const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
   if (m.train !== undefined) { g.beast = train(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
+  // A knight on his horse, who looks where he rides. The lance goes over the ball.
+  if (m.knight) {
+    const o = new Group(), coat = mat({ color: m.knight > 0 ? '#c8323a' : '#2f63c0' }), horse = mat({ color: m.knight > 0 ? '#efe9df' : '#4a3628' }), steel = mat({ color: '#c3cad4' }), wood = mat({ color: '#b98a52' }), ball = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const t = solid(new SphereGeometry(r, 16, 12), k, x, y, z); t.scale.set(a, h, w); o.add(t) }, rod = (r, l, x, y, z, k, rz = 0) => { const t = solid(new CylinderGeometry(r, r, l, 10), k, x, y, z); t.rotation.z = rz; o.add(t) }
+    ball(.1, 0, .13, 0, coat, 1.65, .85, 1); for (const x of [-.1, .1]) for (const z of [-.055, .055]) rod(.022, .17, x, -.01, z, horse); rod(.045, .17, .17, .22, 0, horse, -.7); ball(.055, .25, .29, 0, horse, 1.5, .8, .8); rod(.016, .16, -.19, .1, 0, horse, -.5)
+    rod(.055, .15, 0, .28, 0, steel); ball(.058, 0, .4, 0, steel); ball(.03, -.02, .47, 0, coat, 1, 1.6, .7); rod(.012, .62, .22, .29, .085, wood, Math.PI / 2 + .06); const t = solid(new BoxGeometry(.02, .12, .09), coat, .05, .28, -.08); o.add(t)
+    g.beast = o; g.add(o); g.rods = []; return g
+  }
   if (m.keeper) { g.beast = beast({ ...m, r: .13 }, look, mat); g.beast.faces = -m.a; g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'lift') {

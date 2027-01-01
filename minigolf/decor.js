@@ -157,6 +157,13 @@ export function adorn(hole, look, mat, group) {
       const o = new Heap(), q = hole.patches[d.p], n = 30, c = ['#e0453a', '#f08a2c', '#f5d33b', '#4caf50', '#3d84d6', '#8a4fc0'].map(k => col(k)), at = (i, j) => { const s = d.L * i / n, [x, z] = q.world(s, (j / 6 - .5) * d.w); return [x, q.h(s, 0) + .004, z] }
       for (let i = 0; i < n; i++) for (let j = 0; j < 6; j++) o.quad(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), c[j]); group.add(o.mesh(mat({ side: DoubleSide })))
       const u = hole.cup, k = solid(new TorusGeometry(u.r + .02, .012, 8, 30), gold(), u.x, u.y + .006, u.z); k.rotation.x = Math.PI / 2; group.add(k); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = u.r + .07 + (i % 3) * .035; group.add(solid(cyl(.024, .024, .008, 12), gold(), u.x + Math.cos(a) * r, u.y + .005, u.z + Math.sin(a) * r)) }
+    } else if (d.kind === 'joust') {
+      // The fence between them, striped, with posts.
+      const l = d.b - d.a, n = Math.round(l / .2); for (let i = 0; i < n; i++) g.add(solid(new BoxGeometry(l / n, .09, .05), mat({ color: i % 2 ? '#f2ead8' : '#c8323a' }), d.a + (i + .5) * l / n, .22, 0)); for (let i = 0; i <= 3; i++) g.add(solid(cyl(.03, .03, .32, 10), wood(), d.a + l * i / 3, .16, 0))
+    } else if (d.kind === 'hat') {
+      // A band around the crown, and a seam along the brim.
+      const o = new Heap(), q = hole.patches[d.p], n = 60, ring = (rs, rt, k0, k1, c, up) => { const at = (i, k) => { const a = i / n * TAU, s = d.s + Math.cos(a) * rs * k, t = d.t + Math.sin(a) * rt * k, [x, z] = q.world(s, t); return [x, q.h(s, t) + up, z] }; for (let i = 0; i < n; i++) o.quad(at(i, k0), at(i, k1), at(i + 1, k1), at(i + 1, k0), c) }
+      ring(d.rs, d.rt, .74, .9, col('#7a2f22'), .004); ring(d.X, d.Z, .9, .915, col('#f3e2bd'), .004); ring(d.X, d.Z, .87, .885, col('#f3e2bd'), .004); group.add(o.mesh(mat({ side: DoubleSide })))
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))
