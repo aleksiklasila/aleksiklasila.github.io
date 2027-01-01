@@ -556,6 +556,22 @@ export const MORE = {
     const { d } = b, W = b.w + .4, h = .22 + d * .05, y = h * 2, t = b.r(-.28, .28) * W; b.shift(y); b.at.y = y; start(b); const L = 3.6 + b.r(0, .3), p = b.line(L, { w: W, keys: [[0, y], [.35, y], [1.25, h], [2, h], [2.7, 0], [L, 0]] })
     b.cup(p, 1.66, t); if (d) b.post(p, 1.3, t + b.r(-.06, .06), .07 + d * .01); if (d > 1) p.opens[1].push([-W * .3, W * .3])
   } },
+  step: { name: 'The long step', make(b) {
+    // Low on one side and high on the other, all the way. The ball starts low, the cup is up there.
+    const { d } = b, W = b.r(1.7, 1.95), L = b.r(3, 3.4), q = b.maybe(.5) ? 1 : -1, h = .28 + d * .02; start(b); const p = b.line(L, { w: W, flat: true })
+    p.bumps.push({ s: L * .5 + .45, t: q * W / 2, rs: L * .5 - .2, rt: W * .78, h, p: .58 }); b.cup(p, L - b.r(.85, 1.1), q * W * b.r(.24, .32))
+    if (d > 1) p.opens[1].push(q > 0 ? [.1, W / 2 - .12] : [-W / 2 + .12, -.1])
+  } },
+  alps: { name: 'The alps', make(b) {
+    // A hill one cannot see over, and a hollow behind it that gathers what comes down.
+    const { d } = b, W = b.w + .3, H = b.r(.34, .4) + d * .04, y = .25; b.shift(y); b.at.y = y; start(b, b.r(1.4, 1.8)); b.line(2.15, { w: W, keys: [[0, y], [.1, y], [.8, y + H], [.95, y + H], [1.6, y], [2.15, y]] })
+    const R = W / 2 + b.r(.4, .5), p = b.disc(R), g = b.r(0, TAU), k = [.08, .14, .2, .24][d], r = Math.sqrt(R * R - W * W / 4) - .02; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -.23, p: .4 }); b.cup(p, Math.cos(g) * k, Math.sin(g) * k)
+    if (d > 1) p.opens.o.push([b.r(-.4, .4), .5 + d * .12])
+  } },
+  camber: { name: 'The wrong lean', make(b) {
+    // A bend that leans outwards: close along the inside, or off the outer wall if there is one.
+    const { d } = b, w = b.w + .25, q = b.side(90); start(b, b.r(1.5, 1.9)); const p = b.arc(b.r(1.35, 1.6), q * b.r(95, 130), { w, bank: -(.17 + d * .025) }); if (d > 1) b.open(p, -Math.sign(q), p.L * .3, p.L * (.5 + d * .07)); b.line(.3); b.green({ s: b.r(-.1, .4) })
+  } },
   redan: { name: 'The redan', make(b) {
     // As on old links: the whole green leans, and a wall guards the cup on the low side.
     // So not at the cup, but up the slope, which brings the ball there.
