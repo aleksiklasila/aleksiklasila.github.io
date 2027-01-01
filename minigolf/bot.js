@@ -141,3 +141,32 @@ export function judge(hole, quick = false, rnd = dice(hole.seed * 31 + 7)) {
   const some = quick ? games(hole, SOME, 4, 12, limit, rnd, flow, 3, 2) : games(hole, SOME, hole.long > 1 ? 6 : 8, 45, limit, rnd, flow)
   return { way, par, good: good.mean, some: some.mean, outs: some.outs, aces: aces / N, hard: some.mean * 2 - good.mean, bad: '' }
 }
+
+// Whether it is enough to aim at the cup and hit it well: of some strokes straight at
+// it, or just beside, how many go in. From 0 to 1.
+export function straight(hole) {
+  const { tee, cup } = hole, a = Math.atan2(cup.z - tee.z, cup.x - tee.x), far = Math.hypot(cup.z - tee.z, cup.x - tee.x), ball = new Ball(hole, 0, 0, 0)
+  let most = 0
+  // Any power counts, as one finds the right one after a try.
+  for (const more of [.3, .9, 2, 4]) { let n = 0; for (const off of [-.012, 0, .012]) for (const t of [0, hole.period * .37]) if (roll(ball.put(tee.x, tee.y, tee.z), a + off, Math.sqrt(2 * 1.05 * (far + more)), t).state === 'in') n++; most = Math.max(most, n / 6) }
+  return most
+}
+
+// The strokes of someone who does not think: always at full force to the furthest
+// place in sight, and only softly when the cup is right there. If that is as good as
+// anything, there is nothing to aim for, no wall to use and no slope to read.
+export function careless(hole, flow = new Flow(hole), most = 12) {
+  const { tee, cup } = hole, b = new Ball(hole, tee.x, tee.y, tee.z), over = (p, q) => {
+    const l = Math.hypot(q.x - p.x, q.z - p.z), n = Math.ceil(l / .14), far = Math.max(p.y - BALL, q.y)
+    for (let i = 1; i < n; i++) { const x = p.x + (q.x - p.x) * i / n, z = p.z + (q.z - p.z) * i / n, m = flow.at(x, p.y - BALL + (q.y - p.y + BALL) * i / n, z); if (!m || Math.hypot(m.x - x, m.z - z) > .3 || hole.taken(x, m.y + BALL + .01, z, .03)) return false }
+    return far > -99
+  }
+  let t = 0
+  for (let n = 1; n <= most; n++) {
+    const from = { x: b.x, y: b.y, z: b.z }, sees = over(from, cup); let to = cup
+    if (!sees) { let m = flow.at(b.x, b.y - BALL, b.z); if (!m) return most; to = m.next || m; for (let i = 0; m && i < 90; i++, m = m.next) if (i % 2 && over(from, m)) to = m }
+    const l = Math.hypot(to.x - b.x, to.z - b.z), soft = Math.sqrt(2 * 1.05 * (l + .9))
+    for (const v of [sees ? soft : speedOf(1), soft]) { roll(b, Math.atan2(to.z - from.z, to.x - from.x), v, t); t += b.time; if (b.state === 'in') return n; if (b.state !== 'out') break; b.put(from.x, from.y, from.z); n++ }
+  }
+  return most
+}

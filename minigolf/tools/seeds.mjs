@@ -15,7 +15,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { SPOTS, PLACES, PLAIN, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
-import { judge, Flow } from '../bot.js'
+import { judge, straight, careless, Flow } from '../bot.js'
 
 // Holes of each kind, for each way to make them. More rough ones, as even of
 // those many turn out to be easy.
@@ -27,7 +27,15 @@ const BANDS = [[0, 3.1], [3.4, 5.9], [6.4, 9.6], [10.2, 13.8], [14.6, 99]], WAY 
 // No more than so many holes for each place, level and length, and of each kind.
 // NARROW: the part of them that may be hard by being narrow, there are better ways.
 // A plain idea may be there SAME times, a showpiece twice: the third one is boring.
+// The carousel once, as a round has no second one.
 const MOST = 64, SAME = 4, NARROW = .12
+
+// These are only in one of three lists, and once: nice to see, but not often.
+const RARE = new Set(['orchard'])
+
+// How many strokes it has to take someone who does not aim, see careless(): by how
+// rough it was made, and how many more on longer ones.
+const AIM = [2, 2, 3, 3, 4, 4], MORE_AIM = [0, 1, 2, 3]
 
 // What a hole is made of, and the rules it was played by.
 const hash = t => { let a = 2166136261, b = 5381; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b, 33) ^ c } return (a >>> 0).toString(36) + (b >>> 0).toString(36) }
@@ -56,25 +64,29 @@ if (isMainThread) {
   const GOOD = Object.fromEntries(SPOTS.map(p => [p, LEVELS.map((_, level) => LONGS.map((_, long) => {
     const [from, to] = BANDS[level], had = {}, fit = all[p + long].map(h => ({ ...h, hard: Math.max(0, h.hard - WAY[long]) })).filter(h => h.hard >= from && h.hard <= to).sort((a, b) => a.hard - b.hard || a.seed - b.seed)
     // Of each kind some from its whole range, and then as many as there is room for.
-    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1))]), sort = l => l.sort((a, b) => a.hard - b.hard || a.seed - b.seed), most = [...kinds.values()].flatMap(l => even(l, PLAIN.has(l[0].kind) ? SAME : 2)), wide = most.filter(h => h.style !== 'narrow'), some = even(sort([...even(sort(wide), MOST), ...even(sort(most.filter(h => h.style === 'narrow')), Math.round(Math.min(wide.length, MOST) * NARROW))]), MOST)
+    const kinds = Map.groupBy(fit, h => h.kind), even = (l, n) => l.length <= n ? l : Array.from({ length: n }, (_, i) => l[Math.round(i * (l.length - 1) / (n - 1 || 1))]), sort = l => l.sort((a, b) => a.hard - b.hard || a.seed - b.seed), most = [...kinds.values()].flatMap(l => even(l, PLAIN.has(l[0].kind) ? SAME : l[0].kind === 'carousel' ? 1 : 2)), wide = most.filter(h => h.style !== 'narrow'), some = even(sort([...even(sort(wide), MOST), ...even(sort(most.filter(h => h.style === 'narrow')), Math.round(Math.min(wide.length, MOST) * NARROW))]), MOST)
     console.log(p, LONGS[long].name, LEVELS[level].name, some.length, 'holes of', fit.length, new Set(some.map(h => h.kind)).size, 'kinds, hard', some[0]?.hard.toFixed(1), 'to', some.at(-1)?.hard.toFixed(1))
     return some.map(h => h.tier + Math.min(1295, Math.round(h.hard * 20)).toString(36).padStart(2, '0') + h.par + h.seed.toString(36)).join(' ')
   }))]))
   writeFileSync(new URL('../good.js', import.meta.url), `// Made by tools/seeds.mjs: holes that were played and found good, by place, level\n// and length, each time the easiest first. For how to read them see courses.js.\nexport const GOOD = ${JSON.stringify(GOOD, null, 1)}\n`)
 } else parentPort.on('message', ({ place, tier, long, half, well, list, until, N }) => {
-  const kinds = Object.keys(PLACES[place].kinds).filter((k, i) => tier >= (KINDS[k].from || 0) && (well || (i + tier + long) % 2 === half)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, seen = { ...have }, good = [], no = {}
-  let tried = 0
+  const kinds = Object.keys(PLACES[place].kinds).filter((k, i) => tier >= (KINDS[k].from || 0) && (!RARE.has(k) || (tier + long + SPOTS.indexOf(place)) % 3 === 0) && (well || (i + tier + long) % 2 === half)), have = Object.fromEntries(kinds.map(k => [k, 0])), tries = { ...have }, seen = { ...have }, good = [], no = {}
+  let tried = 0, clear = 0
   const most = well ? 5 : 3
   for (let seed = 1; seed < 46655 && kinds.some(k => have[k] < N && tries[k] < most * N && seen[k] < 25 * N); seed++) {
     const k = kindOf(place, tier, seed)
+    if (RARE.has(k) && have[k]) continue
     if (!(k in have) || have[k] >= N || tries[k] >= most * N || seen[k]++ >= 25 * N) continue
     const hole = build(place, tier, seed, long), why = clash(hole)
     tried++
     if (why) { no[why] = (no[why] || 0) + 1; continue }
+    // One that needs no aiming is no idea. One easy one may be like that.
+    const flow = new Flow(hole), way = flow.dist(hole.tee.x, hole.tee.y - .03, hole.tee.z)
+    if (way >= 99) { tries[k]++; no['no way'] = (no['no way'] || 0) + 1; continue }
+    if ((careless(hole, flow) < AIM[tier] + MORE_AIM[long] || !long && straight(hole) >= .3) && (tier > 1 || clear++)) { no.straight = (no.straight || 0) + 1; continue }
     if (list) {
       // How rough it was made stands for how hard it is.
-      const way = new Flow(hole).dist(hole.tee.x, hole.tee.y - .03, hole.tee.z), [from, to] = BANDS[Math.min(tier, 4)]
-      if (way >= 99) { tries[k]++; no['no way'] = (no['no way'] || 0) + 1; continue }
+      const [from, to] = BANDS[Math.min(tier, 4)]
       good.push({ tier, seed, par: Math.max(2, Math.min(9, Math.round(1.6 + way * .09 + tier * .25))), hard: WAY[long] + from + (Math.min(to, 22) - from) * Math.min(.99, .1 + have[k] * .25 + way / 100 + (tier > 4 ? .2 : 0)), kind: k, style: hole.style }); have[k]++; continue
     }
     const id = made(hole)

@@ -527,6 +527,21 @@ export const MORE = {
     const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.strew(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
   } },
   // Plain ones: one floor, one thought.
+  offwall: { name: 'Off the wall', make(b) {
+    // The cup is right behind a wall, and the only way there is off another one.
+    const { d } = b, W = b.r(1.5, 1.8), L = b.r(2.3, 2.7), q = b.maybe(.5) ? 1 : -1, o = [.55, .46, .4, .34][d], s = L * b.r(.42, .5); start(b); const p = b.line(L, { w: W, flat: true })
+    b.bar(p, s, -q * W / 2, s + b.r(-.12, .12), q * (W / 2 - o)); b.cup(p, s + b.r(.35, .5), -q * W * b.r(.2, .32)); if (d > 1) b.bar(p, s + .72, q * W / 2, s + .72, q * W * .12); if (d) b.post(p, s - .55, q * W * b.r(.05, .25), .08)
+  } },
+  swerves: { name: 'The swerves', make(b) {
+    // It leans one way, then the other. Straight is never straight.
+    const { d } = b, n = 2 + (d > 1), W = b.w + .55, L = n * 1.15 + .3, h = .17 + d * .025; start(b); const p = b.line(L, { w: W, flat: true }); let q = b.maybe(.5) ? 1 : -1
+    for (let i = 0; i < n; i++, q = -q) { const s = .7 + i * 1.15; p.bumps.push({ s, t: q * W / 2, rs: .62, rt: W * .98, h }); if (d) b.drop(p, s + .1, -q * W * .3, .13 + d * .012) } b.green()
+  } },
+  pocket: { name: 'The billiards', make(b) {
+    // A room with walls at a slant, and the cup around the corner of it.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, X = b.r(1.3, 1.5), Z = b.r(1.2, 1.4); start(b); const p = b.shape([[-X, -Z * .45], [X * .55, -Z * .45], [X, 0], [X, Z], [-X * .1, Z], [-X * .1, Z * .45], [-X, Z * .45]].map(([s, t]) => [s, q * t])), m = p.mid
+    b.cup(p, m + X * b.r(.05, .2), q * b.m * Z * .76); b.bar(p, m + X * .32, q * b.m * Z * .42, m + X * (.55 + d * .05), q * b.m * Z * .5); if (d) b.strew(p, d, .55, (s, t) => b.post(p, s, t, .08, b.maybe(.4) ? 1.2 : 0))
+  } },
   funnel: { name: 'The funnel', make(b) {
     // All of it leads to the cup, or to what is behind it.
     const { d } = b, L = b.r(1.9, 2.4), W = b.r(1.8, 2.1), o = [.52, .44, .38, .34][d]; start(b, b.r(1.2, 1.6)); const p = b.line(L, { w: W, flat: true }), t = b.r(-.35, .35), s = L - .75

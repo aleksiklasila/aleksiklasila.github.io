@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SPOTS, PLACES, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
-import { judge, Flow } from '../bot.js'
+import { judge, careless, Flow } from '../bot.js'
 import { pool, holes, plan, make, codeOf, courseOf, fresh, swap, one, LENGTHS, TOUR, MIXED } from '../courses.js'
 import { Records, idOf, medal } from '../records.js'
 
@@ -94,4 +94,7 @@ test('skipping a hole changes only that one, for one that was not there', () => 
 test('one can try each kind, at its own place', () => {
   for (const p of SPOTS) for (const kind of Object.keys(PLACES[p].kinds)) { const h = one(p, 2, 0, kind); if (h) { assert.equal(h.kind, kind); assert.equal(h.place, p); assert.ok(make(h).cup) } }
   assert.equal(one('garden', 2, 0, 'gatehouse')?.place ?? 'fort', 'fort')
+})
+test('full force straight ahead does not get one far', () => {
+  for (const p of SPOTS) for (const l of [2, 4]) for (const long of [0, 1]) for (const h of holes(p, l, long).filter((_, i) => i % 12 === 5)) assert.ok(careless(make(h)) > 2, `${p} ${l} ${long} ${h.kind} ${h.seed}`)
 })
