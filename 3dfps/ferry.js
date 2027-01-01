@@ -41,7 +41,7 @@ export function ferry(r, q, kind) {
     // The stairs go up on one side and then on the other.
     const side = r() < .5 ? 1 : -1, holes = {}
     // How long the house on the deck is, and how far to the bow or the stern.
-    const A = between(r, 7.4, 10), room = X + 3 - A - 3.5, ox = Math.round(between(r, -room, room))
+    const A = between(r, 6.8, 11), room = X + 3 - A - 3.5, ox = Math.round(between(r, -room, room))
     for (let n = 0; n < 4; n++) {
       const dir = r() < .5 ? 'e' : 'w', most = n === 3 ? A - 1.6 : X - 2, x = Math.round(between(r, -most, most - len)) + (n === 3 ? ox : 0), s = (n % 2 ? 1 : -1) * side, z = s * (n === 3 ? 2.2 : Z - 1.2)
       holes[n + 1] = k.flight(dir === 'e' ? x : x + len, z, dir, Y[n], Y[n + 1], 1.9, OPEN[n + 1], { m: 'plate', c: '#a3abae' })
@@ -147,7 +147,17 @@ function open(k, r, P, X, holes, side, A, ox) {
   b.look(E, -10, -U * .6, E + 3, -.02, U * .6, 'panel', P.ink); b.look(E + 3, -8, -U * .25, E + 5.5, -.02, U * .25, 'panel', P.ink)
   k.region(-E - .3, -U - .3, E + .3, U + .3, -.7, H - .7, { from: OPEN[3], until: OPEN[4] }, [ox + (ox > 0 ? -A - 2 : A + 2), 0, 0])
   const o = { from: OPEN[3], until: OPEN[4] + 1 }, doors = {}
-  b.moved(ox, 0, () => {
+  // What is under the last deck: a house, one of several rooms, or only posts with
+  // cargo between them, open to all sides.
+  const form = pick(r, ['house', 'rooms', 'rooms', 'posts']), low = form === 'posts'
+  if (low) b.moved(ox, 0, () => {
+    for (let x = -A; x <= A + .1; x += A / 2) for (const z of [-D, D]) if (b.free(x - .2, z - .2, x + .2, z + .2, 0, 2.2)) { b.box(x - .16, 0, z - .16, x + .16, H - .3, z + .16, 'steel', '#8d989b'); b.look(x - .18, .3, z - .18, x + .18, 1.3, z + .18, 'hazard'); b.take(x - .2, z - .2, x + .2, z + .2, 0, 3) }
+    // Nets and low walls on one side or the other.
+    for (const s of [-1, 1]) for (const [x1, x2] of [[-A, -A / 2], [A / 2, A]]) if (r() < .5 && b.free(x1, s * D - .15, x2, s * D + .15, 0, 1, .2)) { b.box(x1, 0, s * D - .1, x2, 1.1, s * D + .1, 'panel', c); b.take(x1, s * D - .15, x2, s * D + .15, 0, 1.2) }
+    cover(b, -A + .4, -D + .4, A - .4, D - .4, { l: pick(r, [[['crates', 4], ['pallets', 2], ['barrels', 2]], [['car', 5], ['tyres', 1]], [['container', 3], ['reel', 2], ['crates', 1]]]), per: 17, gap: 1.5, most: 7 })
+    for (const s of [-1, 0, 1]) b.lamp(s * A * .6, H - .32, 0, s ? .6 : 1.5)
+  })
+  else b.moved(ox, 0, () => {
     for (const f of ['n', 's', 'e', 'w']) { const long = f === 'n' || f === 's' ? A : D, w = 1.8; for (let i = 0; i < 12 && !doors[f]; i++) { const u = between(r, -long + .6, long - .6 - w), [x1, z1, x2, z2] = f === 'n' ? [u, -D - 1, u + w, -D + 1] : f === 's' ? [u, D - 1, u + w, D + 1] : f === 'w' ? [-A - 1, u, -A + 1, u + w] : [A - 1, u, A + 1, u + w]; if (b.free(x1, z1, x2, z2, 0, 2.4)) { doors[f] = [[u, u + w, 0, 2.4]]; b.take(x1, z1, x2, z2, 0, 2.4, 'way') } } }
     // Windows, to see and shoot through.
     const win = (f, long) => { const l = doors[f] || [], out = l.slice(); for (let u = -long + 1; u < long - 2; u += 2.6) if (l.every(d => u > d[1] + .5 || u + 1.5 < d[0] - .5)) out.push([u, u + 1.5, 1, 2.1]); return out }
@@ -156,7 +166,14 @@ function open(k, r, P, X, holes, side, A, ox) {
     // Inside it is lighter than the hull: between the windows, and above them.
     const all = { n: win('n', A), s: win('s', A), w: win('w', D), e: win('e', D) }
     lining(b, A, D, all, 'panel', '#d5ccb4', .97, 2.14, .085); lining(b, A, D, {}, 'panel', '#d5ccb4', 2.34, H - .3, .085); lining(b, A, D, doors, 'panel', '#d5ccb4', 2.14, 2.34, .085)
-    furnish(b, -A + .2, -D + .2, A - .2, D - .2, 0, pick(r, ['mess', 'wait', 'control']))
+    // Walls across it, each with a way through, where the stairs let them be.
+    const split = [-A, A]
+    if (form === 'rooms') for (let i = 0; i < 30 && split.length < (A > 9 ? 4 : 3); i++) {
+      const x = between(r, -A + 3.2, A - 3.2), z = between(r, -D + .5, D - 2.4)
+      if (split.some(u => Math.abs(u - x) < 3) || !b.free(x - .2, -D + .2, x + .2, D - .2, 0, 2.4) || !b.free(x - 1, z, x + 1, z + 1.9, 0, 2.4)) continue
+      split.push(x); b.wall('z', x, -D + .15, D - .15, 0, H - .3, 'panel', '#d5ccb4', [[z, z + 1.9, 0, 2.3]], .16); b.take(x - 1, z, x + 1, z + 1.9, 0, 2.4, 'way'); b.take(x - .1, -D, x + .1, D, 0, 2.4, 'way')
+    }
+    split.sort((a, c) => a - c).slice(1).forEach((x, i) => furnish(b, split[i] + .2, -D + .2, x - .2, D - .2, 0, pick(r, ['mess', 'wait', 'control', 'bunks', 'kitchen', 'store'])))
     for (const s of [-1, 1]) b.lamp(s * A * .5, H - .32, 0, 1.5)
   })
   over(0, E, U, 9, -3, { ...o, time: 2.2 })

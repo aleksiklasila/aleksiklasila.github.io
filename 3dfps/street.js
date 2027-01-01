@@ -9,9 +9,9 @@ import { cover, PROPS, footed } from './props.js'
 // S: one stretch of the road, R: half as wide as the road is, D: how deep the houses.
 const S = 20, GRID = 5, PARTS = 21, h = S / 2, D = 3.5, R = h - D
 export const STREETS = {
-  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['brick', '#8d6a62'], ['concrete', '#b3a68f']], road: ['gravel', '#77767a'], parts: ['jam', 'square', 'market', 'tram', 'works', 'crash', 'trees', 'fallen', 'fair'], l: [['car', 5], ['barrier', 2], ['crates', 1], ['bags', 1], ['skip', 1]], boss: ['Old Colossus', 'The Bell Breaker'], old: true },
-  docks: { name: 'Harbour road', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], road: ['concrete', '#84857f'], parts: ['stacks', 'jam', 'overpass', 'works', 'crash', 'post', 'stacks', 'fallen', 'fuel', 'camp'], l: [['container', 2], ['crates', 3], ['fork', 2], ['car', 3], ['barrels', 2], ['bags', 1]], boss: ['The Quay Tyrant', 'Old Colossus'] },
-  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], road: ['concrete', '#6c6f74'], parts: ['jam', 'overpass', 'tram', 'post', 'crash', 'square', 'works', 'camp', 'fuel', 'fallen'], l: [['car', 6], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
+  town: { name: 'Old town', walls: [['brick', '#a8755f'], ['brick', '#b59a80'], ['brick', '#8d6a62'], ['concrete', '#b3a68f']], road: ['gravel', '#77767a'], parts: ['jam', 'square', 'market', 'tram', 'works', 'crash', 'trees', 'fallen', 'fair', 'narrow', 'island', 'hall', 'yard'], l: [['car', 5], ['barrier', 2], ['crates', 1], ['bags', 1], ['skip', 1]], boss: ['Old Colossus', 'The Bell Breaker'], old: true },
+  docks: { name: 'Harbour road', walls: [['corr', '#7d95a2'], ['corr', '#a06a52'], ['brick', '#9a7a66'], ['panel', '#8f9b94']], road: ['concrete', '#84857f'], parts: ['stacks', 'jam', 'overpass', 'works', 'crash', 'post', 'stacks', 'fallen', 'fuel', 'camp', 'narrow', 'hall', 'hall', 'maze'], l: [['container', 2], ['crates', 3], ['fork', 2], ['car', 3], ['barrels', 2], ['bags', 1]], boss: ['The Quay Tyrant', 'Old Colossus'] },
+  centre: { name: 'City centre', walls: [['concrete', '#a9a9a4'], ['panel', '#77868f'], ['concrete', '#8f938f'], ['panel', '#9a8f80']], road: ['concrete', '#6c6f74'], parts: ['jam', 'overpass', 'tram', 'post', 'crash', 'square', 'works', 'camp', 'fuel', 'fallen', 'island', 'hall', 'narrow', 'hall'], l: [['car', 6], ['barrier', 3], ['block', 3], ['bags', 2], ['skip', 1]], boss: ['The Block Eater', 'Old Colossus'] }
 }
 
 export function street(r, q, kind) {
@@ -29,7 +29,8 @@ export function street(r, q, kind) {
     let what = !n ? 'start' : end ? 'goal' : bag.pop()
     // Long things lie along a road that goes straight on.
     c.straight = came && !end && other[came] === on
-    if (!c.straight && /tram|overpass/.test(what)) what = 'jam'
+    if (!c.straight && /tram|overpass|hall|island|narrow/.test(what)) what = pick(r, ['jam', 'crash', 'post'])
+    c.roofed = what === 'hall'; (k.list ??= []).push([what, x, z])
     road(b, c, P, what)
     // Where one came from, and where one goes, stays free.
     for (const f of [came, c.on]) if (f) { const [p, s, t, w] = from(f, x, z, h, h)(-R + .4, -1, R - .4, 2.6); b.take(p, s, t, w, 0, 3, 'way') }
@@ -50,7 +51,7 @@ export function street(r, q, kind) {
   }
   const L = GRID * S / 2 + 1
   return {
-    b, ...k.parts, murk: [2, 15, 12], plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 150, fires, middle: { name: 'City', x: 6, z: 6 }, warn: 'They are right behind you: go on!', ends: 'Flown out', mark: n => n < 20 ? `${(21 - n) * 20} m to go` : 'The landing ground',
+    b, ...k.parts, list: k.list, murk: [2, 15, 12], plan: { way: way.length }, sea: -30, drowned: -20, long: L, wide: L, levels: [0, 3.4], least: 150, fires, middle: { name: 'City', x: 6, z: 6 }, warn: 'They are right behind you: go on!', ends: 'Flown out', mark: n => n < 20 ? `${(21 - n) * 20} m to go` : 'The landing ground',
     // Many of them, and fast, in one wave after the other.
     much: 1.2, lies: 1.1, pace: { gap: .5, most: 1.35, swift: 1.16, burst: 9, lull: 4.5 },
     foes: [...shuffle(r, shuffle(r, ['hound', 'gasser', 'hulk', 'spitter']).slice(0, 3)), 'boss'], cast: { army: .3, pests: ['rats', 'hound'], boss: 'boss', mix: { rats: .12, hound: .12 } }, boss: pick(r, P.boss)
@@ -87,7 +88,7 @@ function houses(k, c, f, P) {
     if (side) { const a = s > 0 ? u1 : u2 - 2.2, e = s > 0 ? u1 + 2.2 : u2; box(u1, 0, 1.9, u2, H, D, ...w); if (s > 0) box(e, 0, 0, u2, H, 1.9, ...w); else box(u1, 0, 0, a, H, 1.9, ...w); box(a, 2.6, 0, e, H, 1.9, ...w) } else box(u1, 0, 0, u2, H, D, ...w)
     front(see, u1, u2, H, w, P, q)
     // From the roof of a low one.
-    if (H < 5 && n) for (const g of [.3, .7].slice(r() < .5 ? 1 : 0)) { const u = u1 + (u2 - u1) * g, [a, d] = on(u, D - .5, u, D - .5), [e, j] = on(u, D + 1.6, u, D + 1.6); if (Math.abs(u) < R - .6) k.drops(a, H, d, 0, { ...o, near: 4 }, Math.round(e), Math.round(j)) }
+    if (H < 5 && n && !c.roofed) for (const g of [.3, .7].slice(r() < .5 ? 1 : 0)) { const u = u1 + (u2 - u1) * g, [a, d] = on(u, D - .5, u, D - .5), [e, j] = on(u, D + 1.6, u, D + 1.6); if (Math.abs(u) < R - .6) k.drops(a, H, d, 0, { ...o, near: 4 }, Math.round(e), Math.round(j)) }
   })
   if (alley !== null) {
     box(alley - 1.2, 0, 0, alley + 1.2, 3.2, .25, 'brick', '#6d5a50')
@@ -159,6 +160,27 @@ function wreck(b, k, c, x, z, t = false, full = true) {
 }
 const tree = (b, x, z, i) => { b.tube(x, 0, z, x, 3, z, .2, 'planks', '#54483c', { solid: true, sides: 7 }); for (let k = 0; k < 5; k++) { const a = (i * 7 + k * 3) % 8, [u, v] = [[1, 0], [.7, .7], [0, 1], [-.7, .7], [-1, 0], [-.7, -.7], [0, -1], [.7, -.7]][a]; b.beam(x, 2.2 + k * .35, z, x + u * 1.6, 3.6 + k * .4, z + v * 1.6, .08, '#4a4036', .08, 'planks') } b.take(x - .3, z - .3, x + .3, z + .3) }
 
+// A house that stands by itself, with windows all around.
+function block(b, q, x1, z1, x2, z2, H, [m, i]) {
+  b.box(x1, 0, z1, x2, H, z2, m, i); b.take(x1, z1, x2, z2, 0, H)
+  for (const y of [2.95, H - .3]) b.look(x1 - .1, y, z1 - .1, x2 + .1, y + .2, z2 + .1, 'concrete', '#a9a59a')
+  const c = pick(q, SHADES)
+  for (const along of [1, 0]) { const a = along ? x1 : z1, e = along ? x2 : z2, n = Math.max(1, Math.floor((e - a) / 2.4)), w = (e - a) / n
+    for (let j = 0; j < n; j++) for (const s of [0, 1]) for (let y = .5; y < H - 1.6; y += y < 1 ? 3.05 : 2.7) {
+      const u = a + w * (j + .5), g = q(), lit = g < .07, low = y < 1, v = along ? s ? z2 : z1 : s ? x2 : x1, t = low ? w * .4 : .5, h = low ? 1.9 : 1.45
+      const see = (u1, y1, u2, y2, d, ...k) => along ? b.look(u1, y1, v - d, u2, y2, v + d, ...k) : b.look(v - d, y1, u1, v + d, y2, u2, ...k)
+      see(u - t, y, u + t, y + h, .03, lit ? 'glow' : 'dark', lit ? '#9a6a34' : '#2a363d'); see(u - t - .1, y - .12, u + t + .1, y, .12, 'concrete', '#b9b1a0')
+      if (low && g > .5) for (const p of [.35, .95, 1.45]) see(u - t - .05, y + p, u + t + .05, y + p + .25, .07, 'planks', '#8d6f4c'); else if (low && g > .3) see(u - t, y + h, u + t, y + h + .4, .06, 'paint', c)
+    } }
+}
+// Halls the road leads through. l: what stands in rows there, ink: floor and walls.
+const HALLS = {
+  garage: { text: 'PARKING', bg: '#2c4a7a', wall: ['concrete', '#8f8d86'], floor: ['concrete', '#73736f'], l: [['car', 6], ['barrier', 1]], band: true },
+  store: { text: 'SUPERMARKET', bg: '#7a2e26', wall: ['panel', '#b9b5a6'], floor: ['concrete', '#a5a297'], rows: 'shelf' },
+  station: { text: 'CENTRAL STATION', bg: '#2e5a3e', wall: ['brick', '#8d7566'], floor: ['concrete', '#9a9488'], rows: 'seats' },
+  depot: { text: 'DEPOT 4', bg: '#4a3a2a', wall: ['corr', '#7d8a8c'], floor: ['plate', '#85867f'], l: [['crates', 4], ['pallets', 3], ['fork', 2], ['container', 1]], band: true }
+}
+
 // What there is on a stretch. Along the road is x, from -h to h.
 const PARTS_ = {
   start(b, k, c) { wreck(b, k, c, -4.5, 3); wreck(b, k, c, 4, -3.4); c.fires.push([...b.at(4, -3.4), .9].toSpliced(1, 0, 1.1)) },
@@ -169,6 +191,45 @@ const PARTS_ = {
     for (const [x, z] of shuffle(r, [[-6.6, -3.6], [6.6, 3.6], [-6.6, 3.6], [6.6, -3.6]]).slice(0, 2)) wreck(b, k, c, x, z, true)
   },
   trees(b, k, c, P, r) { b.look(-h, 0, -1, h, .03, 1, 'cloth', '#4f5e3f'); let i = 0; for (const x of [-7, -3.5, 0, 3.5, 7]) if (b.free(x - .3, -.3, x + .3, .3, 0, 3)) tree(b, x, 0, i++); for (const [x, z] of [[-4, 3.8], [3, -3.8], [6, 3.8]]) if (r() < .7) wreck(b, k, c, x, z) },
+  // Houses that stand out into the road, so that it winds between them.
+  narrow(b, k, c, P, r) {
+    const s = r() < .5 ? 1 : -1, both = r() < .35, l = both ? [[-4.4, 4.4, 1], [-4.4, 4.4, -1]] : [[-6.6, -.8, s], [1.2, 6.8, -s]]
+    for (const [x1, x2, t] of l) for (const d of both ? [3.9, 3.2, 2.6] : [6.6, 5.2, 4]) { const a = t > 0 ? R - d : -R, e = t > 0 ? R : d - R; if (!b.free(x1, a, x2, e, 0, 3)) continue; block(b, b.q, x1, a, x2, e, between(r, 6.4, 11), pick(r, P.walls)); if (c.n) k.drops((x1 + x2) / 2, 5, t * (R - d - .2), 0, { ...c.o, near: 4 }, (x1 + x2) / 2, t * (R - d - 1.3)); break }
+  },
+  // The road goes by on both sides of it.
+  island(b, k, c, P, r) {
+    const a = between(r, 2.6, 5), z = between(r, -.5, .5), w = between(r, 1.2, 1.9)
+    for (const e of [a, 2.4]) if (b.free(-e, z - w, e, z + w, 0, 3)) { block(b, b.q, -e, z - w, e, z + w, r() < .4 ? 3.6 : between(r, 6.4, 10), pick(r, P.walls)); break }
+    for (const s of [-1, 1]) if (r() < .7) wreck(b, k, c, s * between(r, 2, 6), s * 4.4)
+    for (const [x, t] of [[-6.6, 1], [6.6, -1]]) k.rises(x, 0, t * 1.2, { ...c.o, near: 4 })
+  },
+  // Through a building: dark, full of rows, and they are in there.
+  hall(b, k, c, P, r) {
+    const K = HALLS[pick(r, P === STREETS.docks ? ['depot', 'depot', 'garage'] : Object.keys(HALLS).slice(0, 3))], X = 6.9, H = 4.1, top = between(r, 7, 11), g = shuffle(r, [-4.4, 0, 4.4]).slice(0, r() < .4 ? 3 : 2).sort((p, q) => p - q).map(z => [z - 1.4, z + 1.4, 0, 2.9])
+    b.look(-X, 0, -R, X, .02, R, ...K.floor)
+    for (const s of [-1, 1]) {
+      const l = s < 0 ? g : shuffle(r, [-4.4, 0, 4.4]).slice(0, 2).map(z => [z - 1.4, z + 1.4, 0, 2.9])
+      for (const [z1, z2] of l) b.take(s * X - 1.6, z1, s * X + 1.6, z2, 0, 3, 'way')
+      b.wall('z', s * X, -R, R, 0, H, ...K.wall, l); b.box(s * X - .15, H, -R, s * X + .15, top, R, ...K.wall)
+      for (let z = -R + 1.4; z < R - 1; z += 2.4) for (let y = H + .8; y < top - 1.5; y += 2.4) { const lit = b.q() < .08; b.look(s * X - .2, y, z - .6, s * X + .2, y + 1.3, z + .6, lit ? 'glow' : 'dark', lit ? '#9a6a34' : '#2a363d') }
+      b.sign({ x: s * (X + .2), y: 3.55, z: 0, face: s > 0 ? 'e' : 'w', w: 5.4, h: .7, text: K.text, bg: K.bg })
+    }
+    b.box(-X, H, -R, X, H + .3, R, 'concrete', '#7d7b74'); b.look(-X, top, -R, X, top + .25, R, 'concrete', '#8f8b82')
+    for (const x of [-3.4, 3.4]) for (const z of [-2.2, 2.2]) if (b.free(x - .3, z - .3, x + .3, z + .3, 0, 3)) { b.box(x - .25, 0, z - .25, x + .25, H, z + .25, 'concrete', '#a09d94'); if (K.band) b.look(x - .27, .3, z - .27, x + .27, 1.3, z + .27, 'hazard'); b.take(x - .3, z - .3, x + .3, z + .3, 0, H) }
+    if (K.rows) { const [w, d, t, draw] = PROPS[K.rows]; for (const x of [-4.6, -1.6, 1.6, 4.6]) for (const z of [-4, -1.3, 1.3, 4]) if (r() < .72 && b.free(x - d / 2, z - w / 2, x + d / 2, z + w / 2, .1, t, .35)) { draw(b, b.q, x, 0, z, true); b.take(x - d / 2, z - w / 2, x + d / 2, z + w / 2, 0, t) } }
+    else cover(b, -X + .8, -R + .2, X - .8, R - .2, { l: K.l, per: 18, gap: 1.5, most: 7 })
+    for (const [x, v] of [[-4.6, .5], [0, 1.2], [4.6, .3]]) b.lamp(x, H - .03, 0, v)
+    for (let i = 0, n = 0; i < 30 && n < 3; i++) { const x = between(r, -5, 5), z = between(r, -5, 5); if (!b.free(x - .9, z - .9, x + .9, z + .9, 0, 2)) continue; n++; b.look(x - .6, H - .04, z - .6, x + .6, H - .01, z + .6, 'dark', '#06080a'); k.drops(x, H - .2, z, 0, { ...c.o, near: 3.6 }) }
+  },
+  // A park that grew over, with a low wall around it.
+  yard(b, k, c, P, r) {
+    b.look(-6, 0, -4.4, 6, .03, 4.4, 'cloth', '#4a5a3b'); let i = 0
+    for (const [x1, z1, x2, z2] of [[-6, -4.4, -1.6, -4.1], [1.6, -4.4, 6, -4.1], [-6, 4.1, -1.6, 4.4], [1.6, 4.1, 6, 4.4]]) if (b.free(x1, z1, x2, z2, 0, 1)) { b.box(x1, 0, z1, x2, .7, z2, 'brick', '#8d7f72'); b.take(x1, z1, x2, z2, 0, 1) }
+    for (let n = 0; n < 9; n++) { const x = between(r, -5.4, 5.4), z = between(r, -3.5, 3.5); if (b.free(x - .4, z - .4, x + .4, z + .4, 0, 3, .9)) { tree(b, x, z, i++); b.take(x - .3, z - .3, x + .3, z + .3, 0, 3) } }
+    for (let n = 0, g = 0; n < 20 && g < 3; n++) { const x = between(r, -5, 5), z = between(r, -3, 3); if (b.free(x - .9, z - .9, x + .9, z + .9, 0, 2)) { g++; k.rises(x, 0, z, { ...c.o, near: 3.6 }) } }
+  },
+  // Containers as they were left, and one way through them.
+  maze(b, k, c, P, r) { for (const x of [-5.2, 0, 5.2]) for (const z of shuffle(r, [-4.9, -1.6, 1.7, 4.9]).slice(0, 2)) if (b.free(x - 1.3, z - 1.3, x + 1.3, z + 1.3, .1, 3, .8)) { const i = pick(r, b.paints); b.box(x - 1.22, 0, z - 1.22, x + 1.22, 2.6, z + 1.22, 'corr', i); if (r() < .5) b.box(x - 1.22, 2.6, z - 1.22, x + 1.22, 5.2, z + 1.22, 'corr', pick(r, b.paints)); b.take(x - 1.3, z - 1.3, x + 1.3, z + 1.3, 0, 3); if (r() < .6) k.drops(x, 2.7, z, 0, { ...c.o, near: 4 }, x + (r() < .5 ? 2.1 : -2.1), z) } },
   // Stalls in rows, with cloth over them.
   market(b, k, c, P, r) { for (const z of [-3.4, 3.4]) for (const x of [-4.4, 0, 4.4]) { if (r() < .25 || !b.free(x - 1.5, z - .7, x + 1.5, z + .7)) continue; const ink = pick(r, SHADES); b.box(x - 1.3, 0, z - .5, x + 1.3, .95, z + .5, 'planks', '#9a7c55'); b.take(x - 1.4, z - .8, x + 1.4, z + .8, 0, 3); for (const s of [-1, 1]) for (const t of [-1, 1]) b.beam(x + s * 1.35, 0, z + t * .8, x + s * 1.35, 2.5 - t * .2, z + t * .8, .06, '#6d553c'); for (let i = 0; i < 6; i++) b.beam(x - 1.3 + i * .52, 2.72, z - .95, x - 1.3 + i * .52, 2.28, z + .95, .5, i % 2 ? '#c9c2ae' : ink, .03, 'cloth'); for (let i = 0; i < 4; i++) b.look(x - 1.1 + i * .6, .95, z - .3, x - .7 + i * .6, 1.15, z + .25, 'crate', ['#b08a5c', '#8a9a5c', '#b0643c'][i % 3]) } },
   // A house that came down over half of the road, and still burns.

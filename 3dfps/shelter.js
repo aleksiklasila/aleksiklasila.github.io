@@ -11,7 +11,8 @@ export const HOUSES = {
   cottage: { name: 'Farmhouse', make: house, floors: r => r() < .6 ? [[-1, 10], [1, 15]] : [[1, 10], [-1, 15]], find: ['barb', o => o.at[1] > 1, 'in the attic, left by a hunter'] },
   cellars: { name: 'House with two cellars', make: house, floors: () => [[-1, 10], [-2, 15]] },
   manor: { name: 'Old manor', make: house, floors: () => [[1, 10], [2, 15]], find: ['urchin', o => o.from === 15, 'in the attic'] },
-  church: { name: 'Church', make: church }
+  church: { name: 'Church', make: church },
+  barn: { name: 'Old barn', make: barn }
 }
 const WALLS = [['planks', '#7d7568', '#57504a'], ['brick', '#86706a', '#4d4542'], ['planks', '#727b79', '#48504f'], ['concrete', '#989286', '#565049']]
 const KINDS = ['kitchen', 'living', 'bedroom', 'study', 'living', 'office', 'mess', 'shop']
@@ -355,6 +356,62 @@ function house(r, q, o) {
   })
   turn ? b.across(make) : make()
   return done(k, { levels: [...new Set([...floors.map(f => f[0] * H), 0])].sort((a, c) => a - c), foes: [...shuffle(r, ['hound', 'gasser', pick(r, ['hulk', 'hulk'])]), 'boss'], cast: { army: .85, pests: ['rats'], boss: 'boss', mix: { rats: .16 } }, boss: pick(r, ['The Butcher', 'The Farmer', 'The Widower']) })
+}
+
+// One high hall with a loft around three sides, stalls below it, and hay. Its
+// large doors hold for a while. There is a cellar for roots.
+function barn(r, q) {
+  const b = Object.assign(new Build(r, q), { bar: '#6b4a34' }), k = new Keep(b), W = pick(r, [['planks', '#8a4a3c', '#57504a'], ['planks', '#7d7568', '#4a5054'], ['planks', '#6f7a72', '#5a4f48']])
+  const X = 9.4 + (r() * 3 | 0), Z = 6.6 + (r() * 2 | 0), top = 6.6, len = Math.round(H / .25) * .36, low = r() < .5 ? 10 : 12, gate = 5 + (r() * 3 | 0)
+  const fx = r() < .5 ? -1 : 1, fz = r() < .5 ? -1 : 1, turn = r() < .4
+  const make = () => b.turned(fx, fz, () => {
+    const cx = between(r, -X + 1.8, X - 2.2 - len), dir = r() < .5 ? 'e' : 'w', hole = k.flight(dir === 'e' ? cx : cx + len, -Z + 1.2, dir, -H, 0, 1.9, low)
+    b.slab(-X, -Z, X, Z, 0, .3, 'planks', pick(q, ['#7a6a52', '#70624e']), [hole])
+    // The loft: over one end and along both sides, with a bridge from one to the other.
+    const deep = between(r, 2.6, 4), wide = between(r, 2.3, 2.9), gx = between(r, 0, X - 2 - len), nx = between(r, 0, X - 1), s = Z - wide, n = -Z + wide, bridge = nx > 2.5 && gx > 2.5 ? between(r, -X + deep + 3, Math.min(nx, gx) - 1.6) : null, c = ['planks', '#6b5a44'], a = -X + deep
+    b.stairs(gx + len, Z - 1.2, 'w', 0, H, 1.9, 'planks', '#a5835c'); b.box(gx, 0, Z - 2.1, gx + len * .5, 1.35, Z - .3, 'planks', '#8d7250'); b.take(gx - 1.5, Z - 2.1, gx + len + 1.7, Z, 0, H + 2, 'way')
+    for (const [x1, z1, x2, z2] of [[-X, -Z, a, Z], [a, s, gx, Z], [a, -Z, nx, n], ...bridge === null ? [] : [[bridge, n, bridge + 1.6, s]]]) b.box(x1, H - .25, z1, x2, H, z2, ...c)
+    const rail = (x1, z1, x2, z2) => { if (Math.hypot(x2 - x1, z2 - z1) > .6) b.rail(x1, z1, x2, z2, H, '#7a5a3c') }
+    // One can jump down where there is none.
+    const gap = between(r, n + .4, s - 2.2); rail(a, n, a, gap); rail(a, gap + 1.8, a, s)
+    for (const [z, to] of [[s, gx], [n, nx]]) if (bridge === null) rail(a, z, to - 1.8, z); else { rail(a, z, bridge, z); rail(bridge + 1.6, z, to - 1.8, z) }
+    if (bridge !== null) { rail(bridge, n, bridge, s); rail(bridge + 1.6, n, bridge + 1.6, s) }
+    const post = (x, z, y = H - .25) => { if (!b.free(x - .2, z - .2, x + .2, z + .2, 0, 2.2)) return; b.box(x - .14, 0, z - .14, x + .14, y, z + .14, 'planks', '#5f4c38'); b.take(x - .15, z - .15, x + .15, z + .15, 0, y) }
+    for (let x = a; x < X - 1; x += 3.2) { if (x < gx) post(x, s + .14); if (x < nx) post(x, n - .14) }
+    const annex = r() < .6 ? wing(k, r, X, Z, W, 99) : null
+    // The large doors, and who waits behind them.
+    const gz = between(r, -1.4, 1.4) - 1.5
+    b.take(X - 2.5, gz, X + 2.5, gz + 3, 0, 3, 'way'); k.boards('z', X, gz, gz + 3, 0, 2.7, gate, { text: gate }); k.hold(X - 4, 0, gz + 1.5)
+    const all = [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, gx - 1], ['w', 'z', -X, -Z, Z]], own = y => all.flatMap(t => annex && t[0] === annex.side && (y || annex.low) ? [[...t.slice(0, 3), t[3], annex.a - .3], [...t.slice(0, 3), annex.e + .3, t[4]]].filter(t => t[4] - t[3] > 3.9) : [t])
+    const down = openings(k, r, own(0), 0, 4 + (r() * 3 | 0), 2, { boards: () => r() < .45 ? 3 + (r() * 5 | 0) : 0 }), up = openings(k, r, [['w', 'z', -X, -Z, Z], ['s', 'x', Z, -X, gx - 1], ['n', 'x', -Z, -X, nx]].filter(t => t[4] - t[3] > 4 && t[0] !== annex?.side), H, 2 + (r() * 2 | 0), 0, { boards: () => 4 + (r() * 4 | 0) })
+    if (annex) down[annex.side] = [...down[annex.side] || [], ...annex.cut]
+    walls(k, -X, -Z, X, Z, 0, H, W, { ...down, e: [[gz, gz + 3, 0, 2.7]] }); walls(k, -X, -Z, X, Z, H, top, W, up)
+    // White beams over the boards, as barns have them.
+    for (const z of [-Z - .2, Z + .2]) for (let x = -X; x < X - 1; x += 3.6) if (![...down[z < 0 ? 'n' : 's'] || [], ...up[z < 0 ? 'n' : 's'] || []].some(g => x > g[0] - .25 && x < g[1] + .25)) b.look(x - .08, 0, z - .03, x + .08, top, z + .03, 'planks', '#a39c8c')
+    // Stalls along one side: low walls, and straw in them.
+    for (let x = a + .6; x < X - 3; x += between(r, 2.6, 3.4)) { if (!b.free(x - .1, -Z + .2, x + .1, n - .1, .1, 1.4, .3)) continue; b.box(x - .07, 0, -Z + .2, x + .07, 1.35, n - .1, 'planks', '#7a6248'); b.take(x - .07, -Z + .2, x + .07, n - .1, 0, 1.4) }
+    // Hay, in bales one can stand behind or climb.
+    const bale = (x, y, z, t) => { const w = t ? .42 : .7, d = t ? .7 : .42; b.box(x - w, y, z - d, x + w, y + .75, z + d, 'cloth', pick(q, ['#9a8148', '#a38a4f', '#8d7540'])); b.look(x - w - .01, y + .33, z - d - .01, x + w + .01, y + .38, z + d + .01, 'cloth', '#6b5530') }
+    for (let i = 0, n = 0; i < 60 && n < 6; i++) {
+      const u = i % 3 === 2, y = u ? H : 0, x = u ? between(q, -X + 1, a - 1) : between(q, -X + 1.5, X - 4), z = u ? between(q, -Z + 1, Z - 1) : between(q, -Z + 1.5, Z - 1.5), t = q() < .5
+      if (!b.free(x - 1.5, z - .9, x + 1.5, z + .9, y + .1, y + 1.6, 1.3)) continue
+      n++; bale(x - .74, y, z, false); bale(x + .74, y, z, false); if (q() < .6) bale(x - .5, y + .75, z, false); b.take(x - 1.5, z - .5, x + 1.5, z + .5, y, y + 1.6)
+      if (t && !u && b.free(x - .5, z + .5, x + .5, z + 2, .1, 1, .2)) { bale(x, 0, z + 1.15, true); b.take(x - .5, z + .5, x + .5, z + 1.9, 0, .8) }
+    }
+    cover(b, -X + 1, -Z + .6, X - 3, Z - 2.4, { l: [['cart', 3], ['barrels', 1], ['crates', 1], ['bench', 1]], per: 40, gap: 1.5, most: 3 })
+    for (const u of [-X * .55, X * .1, X * .7]) b.lamp(u, top - 1.1, 0, u === X * .1 ? .6 : .2)
+    b.lamp(-X + deep / 2, H - .28, 0, .35); b.lamp((gx - X) / 2, H - .28, Z - 1.2, .3)
+    k.region(-X - .9, -Z - .9, X + .9, Z + .9, -.7, top + 2, {}, [1, 0, 0]); annex?.region()
+    b.slab(-X, -Z, X, Z, -H, .3, 'concrete', '#7f776a')
+    const plan = divide(k, r, PLANS[pick(r, ['two', 'four', 'row', 'corner'])](r, X, Z, X * .3), -H, H - .3, X, Z, ['brick', '#83735f']) || [[-X, -Z, 0, Z], [0, -Z, X, Z]]
+    cellar(k, r, -X, -Z, X, Z, low, [['n', 'x', -Z, -X, X], ['s', 'x', Z, -X, X], ['w', 'z', -X, -Z, Z], ['e', 'z', X, -Z, Z]])
+    rooms(k, plan, -H, ['store', 'shop', 'pumps'], H - .3, .95)
+    k.region(-X - .6, -Z - .6, X + .6, Z + .6, -H - .7, -.7, { from: low }, [0, -H, 1])
+    roof(b, -X, -Z, X, Z, top, W, between(r, .6, .8))
+    outside(k, -X, -Z, X, Z, annex ? [annex.rect] : [])
+  })
+  turn ? b.across(make) : make()
+  return done(k, { levels: [-H, 0, H], foes: [...shuffle(r, ['hound', 'hulk', 'gasser']), 'boss'], cast: { army: .75, pests: ['rats'], boss: 'boss', mix: { hound: .28 } }, boss: pick(r, ['The Farmhand', 'The Slaughterer', 'Old Bessie']) })
 }
 
 // One high room with a gallery to jump down from, a crypt, and a side room.
