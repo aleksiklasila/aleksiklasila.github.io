@@ -1174,7 +1174,7 @@ export const MORE = {
   log: { name: 'The log', make(b) {
     // A round trunk that floats in the harbour. On its top one goes straight, and everything else rolls off it.
     const { d } = b, L = [1.55, 1.7, 1.85, 2][d] * b.r(.97, 1.05), w = [.62, .58, .54, .5][d], h = [.02, .03, .04, .05][d]; b.fork(L, ({ at }) => {
-      const keep = b.w, p = b.line(L, { w, bare: true, thin: true }); p.opens[1].push(all); p.bumps.push({ s: L / 2, t: 0, rs: 1e6, rt: w * .62, h }); b.hole.deco.push({ kind: 'log', p: b.hole.patches.indexOf(p), s: L / 2, t: 0, l: L, w, h })
+      const keep = b.w, p = b.line(L, { w, bare: true, thin: true, keys: [[0, -h], [L, -h]] }); b.at.y = 0; p.opens[1].push(all); p.bumps.push({ s: L / 2, t: 0, rs: 1e6, rt: w * .62, h }); b.hole.deco.push({ kind: 'log', p: b.hole.patches.indexOf(p), s: L / 2, t: 0, l: L, w, h })
       b.last = { meets: true, kind: 'line', w, opens: { 1: [] } }; b.w = keep; const m = L / 2; b.pool(at.x + Math.cos(at.a) * m, at.z + Math.sin(at.a) * m, at.a, L + .1, b.w + .4)
     }, { enter: w, s: b.r(-.1, .5) })
   } },
