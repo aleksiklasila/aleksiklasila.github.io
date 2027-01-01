@@ -31,7 +31,7 @@ export function shut(g, n, t) {
 }
 export const hot = (h, n, t) => has(h, n) && (t + h.phase) % h.every < h.on
 // Where one that moves is now.
-export function goes(h, t) { const u = (t + h.phase) % h.every / h.on; return u > 1 ? null : h.back ? h.a + (h.b - h.a) * (1 - Math.abs(u * 2 - 1)) : h.a + (h.b - h.a) * u }
+export function goes(h, t) { const u = (t + h.phase) % h.every / h.on, v = 1 - Math.abs(u * 2 - 1); return u > 1 ? null : h.back ? h.a + (h.b - h.a) * v * v * (3 - 2 * v) : h.a + (h.b - h.a) * u }
 // About to get hot, for a sign that it does.
 export const water = (map, n, t) => {
   if (!map.flood) return -Infinity

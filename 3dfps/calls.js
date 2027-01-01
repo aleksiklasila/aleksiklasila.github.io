@@ -3,7 +3,7 @@
 import { ZEDS, formOf } from './zeds.js'
 import { caught } from './brief.js'
 
-const HOW = { heat: 'burnt', gas: 'stayed outside too long', sea: 'drowned', nade: 'blew up', fall: 'fell', wire: 'cut by the wire', spikes: 'run through', train: 'met the train' }
+const HOW = { heat: 'burnt', gas: 'stayed outside too long', sea: 'drowned', nade: 'blew up', fall: 'fell', wire: 'cut by the wire', spikes: 'run through', train: 'met the train', hook: 'hit by the hook', steam: 'boiled' }
 // How someone fell, or '' when it is not one of these.
 export const how = (f, e) => { const by = f.find(e.by), c = caught(f, e); return c ? c : e.w === 'claw' ? `torn down by ${by?.zed ? (ZEDS[by.zed].boss ? by.name : `a ${by.name.toLowerCase()}`) : 'the dead'}` : f.rules.horde ? HOW[e.w] || '' : '' }
 export const named = (g, kind) => kind === 'boss' ? g.map.boss : ZEDS[kind]?.name || ''

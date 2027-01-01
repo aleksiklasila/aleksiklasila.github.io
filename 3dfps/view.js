@@ -40,7 +40,8 @@ const LIES = .65, FADES = .22
 const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
 
 // What one sees where one of them comes out: earth, or dust where it lands.
-function fxOf(fx, d, dt, map) {
+function fxOf(fx, d, dt, map, sea) {
+  if (sea > d.y - .1) { if (Math.random() < dt * 26) fx.ripple(d.x + Math.random() - .5, sea, d.z + Math.random() - .5); return }
   const rnd = (a, b) => a + Math.random() * (b - a), v = rnd(.16, .3), wet = map.site === 'ferry'
   if (d.how === 'rise' && Math.random() < dt * 40) {
     for (let i = 0; i < 2; i++) fx.dot({ x: d.x + rnd(-.45, .45), y: d.y + .05, z: d.z + rnd(-.45, .45), vx: rnd(-1.4, 1.4), vy: rnd(1.4, 4), vz: rnd(-1.4, 1.4), r: v, g: v * (wet ? 1.3 : .8), b: v * (wet ? 1.5 : .62), size: rnd(.03, .09), life: rnd(.4, .8), fall: 11 })
@@ -270,6 +271,7 @@ export class View {
     for (const o of this.gated || []) {
       const h = o.g.trap
       if (s && h?.axis) { const at = goes(h, s.t); if (at !== null) for (const m of o.list) m.position[h.axis] = at - h.mid }
+      else if (s && h?.as === 'steam' && hot(h, s.n, s.t + 1)) this.fx.steam(h, hot(h, s.n, s.t))
       // Sparks before the fire, for who looks where they walk.
       else if (s && h && !h.as && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
       const on = s ? s.state[o.g.id] : shut(o.g, 1, 99)
@@ -730,11 +732,12 @@ export class View {
     this.time += dt
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
+    for (const l of this.map.leaks || []) if (f?.stage && f.stage.n >= l[5] && f.stage.n <= l[6] && f.stage.water < l[1] && this.cams.some(c => Math.hypot(c.camera.position.x - l[0], c.camera.position.z - l[2]) < 22 && Math.abs(c.camera.position.y - l[1]) < 4)) this.fx.leak(l, dt, l[7])
     // What burns, near to where one is. The fifth: gone from that round on.
     for (const [x, y, z, big, n] of this.map.fires || []) if (!(f?.stage?.n > n) && this.cams.some(c => Math.hypot(c.camera.position.x - x, c.camera.position.z - z) < 48)) this.fx.burn(x, y, z, big, dt)
     this.changes(f)
     if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
-    if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map); return d.t < d.d + .1 })
+    if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map, f?.stage?.water ?? -99); return d.t < d.d + .1 })
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false

@@ -545,7 +545,7 @@ function sounds(g) {
     if (!p.alive || !p.ground) { p.walked = 0; continue }
     const v = Math.hypot(p.vx, p.vz)
     p.walked = (p.walked || 0) + v * .0167
-    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) play('step-' + ground(p), p.here ? .28 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
+    if (p.walked > 2.1) { p.walked = 0; if (v > 2.8 && !(p.low > .5)) g.stage?.water > p.y + .04 ? (play('wade', p.here ? .4 : .5, p.here ? null : p), view.fx.ripple(p.x, g.stage.water, p.z)) : play('step-' + ground(p), p.here ? .28 : p.zed ? .45 : g.foes(g.me, p) ? 1 : .5, p.here ? null : p) }
   }
 }
 

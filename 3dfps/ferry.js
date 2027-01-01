@@ -1,11 +1,21 @@
-// A ship that sinks. One begins at the bottom of it, and goes up a deck
-// whenever the next hatch gives way, with the water right behind.
+// A ship that sinks, and the way off it is at the very top. One begins at the
+// bottom, and goes up a deck whenever the next hatch gives way. The water comes up
+// every round, it leans over, and what was in the sea is now in the ship: out of
+// the bilge, the ducts and the holes in its side.
 import { Build, DARK, RUST, YELLOW } from './build.js'
 import { Keep, between, pick, shuffle, TALL as H } from './keep.js'
 import { cover, furnish } from './props.js'
 
+const NAMES = ['Engine deck', 'Lower deck', 'Middle deck', 'Open deck', 'Boat deck']
 // When each deck opens. There are three below, one open one, and the roof.
 const OPEN = [0, 5, 9, 13, 17], Y = [-3 * H, -2 * H, -H, 0, H], Z = 6.2
+// How high the water is: at the floor at first, up to the knees, and over one's head
+// soon after the next deck is open.
+function rising() {
+  const out = [[1, Y[0] - .15]]
+  OPEN.forEach((o, n) => { const end = OPEN[n + 1] ?? 21, top = n > 3 ? -.9 : n > 2 ? .3 : .48; for (let i = Math.max(2, o + 1); i < end; i++) out.push([i, n < 1 || i > o + 1 ? Y[n] - .1 + (top + .1) * (i - o) / (end - 1 - o) : Math.max(Y[n] - .1, Y[n - 1] + 2.6)]); if (n < 4) out.push([end, Y[n] + top]) })
+  return out.map(([n, y], i) => [n, Math.max(y, ...out.slice(0, i).map(o => o[1]))])
+}
 export const SHIPS = {
   ferry: { name: 'Car ferry', hull: '#dfe3e2', ink: '#2f5f94', decks: ['engine', 'cars', 'cabins'], deck: 'planks', boss: ['Old Pincer', 'The Bilge King'] },
   freighter: { name: 'Freighter', hull: '#8a4a3c', ink: '#5a666c', decks: ['engine', 'hold', 'hold'], deck: 'plate', boss: ['The Keel Breaker', 'Old Pincer'], find: ['urchin', o => o.from === 9, 'among the cargo'] },
@@ -14,13 +24,13 @@ export const SHIPS = {
 const INSIDE = {
   engine: { l: [['machine', 4], ['boiler', 3], ['pump', 3], ['barrels', 1], ['tank', 1]], wall: ['panel', '#7f8f8c'], floor: ['grate', '#9aa3a6'], rooms: 1 },
   cars: { l: [['car', 7], ['fork', 1], ['pallets', 1]], wall: ['panel', '#c3c9c6'], floor: ['deck', '#9aa39e'], rooms: 0 },
-  hold: { l: [['container', 3], ['crates', 4], ['pallets', 2], ['barrels', 2], ['reel', 1]], wall: ['rust', '#a08070'], floor: ['plate', '#8f938f'], rooms: 1 },
+  hold: { l: [['container', 3], ['crates', 4], ['pallets', 2], ['barrels', 2], ['reel', 1]], wall: ['panel', '#8b9390'], floor: ['plate', '#8f938f'], rooms: 1 },
   cabins: { names: ['bunks', 'bunks', 'lockers', 'office'], wall: ['panel', '#cfc6b0'], floor: ['cloth', '#7a4f48'], rooms: 3 },
   saloon: { names: ['mess', 'mess', 'wait', 'office'], wall: ['planks', '#a07a56'], floor: ['planks', '#a98a66'], rooms: 2 }
 }
 
 export function ferry(r, q, kind) {
-  const b = new Build(r, q), k = new Keep(b), P = SHIPS[kind], X = 15.2 + (r() * 3 | 0), len = Math.round(H / .25) * .36
+  const b = new Build(r, q), k = new Keep(b), P = SHIPS[kind], leaks = [], fires = [], X = 15.2 + (r() * 3 | 0), len = Math.round(H / .25) * .36
   const make = () => {
     // The stairs go up on one side and then on the other.
     const side = r() < .5 ? 1 : -1, holes = {}
@@ -36,12 +46,12 @@ export function ferry(r, q, kind) {
       const l = [holes[n], holes[n + 1]].filter(Boolean), some = v => r() < .4 ? 0 : Math.floor(r() * (v + 1))
       const bow = some(Math.min(9, X - 2.4 + Math.min(...l.map(h => h[0])))), stern = some(Math.min(9, X - 2.4 - Math.max(...l.map(h => h[2])))), odd = (bow + stern) % 2, c = (bow + odd * (bow > 0) - stern - odd * (bow < 1)) / 2
       const cut = h => h && [h[0] - Math.round(c), h[1], h[2] - Math.round(c), h[3]]
-      b.moved(Math.round(c), 0, () => below(k, r, P, X - Math.floor((bow + stern) / 2), n, cut(holes[n]), cut(holes[n + 1])))
+      b.moved(Math.round(c), 0, () => below(k, r, q, leaks, fires, P, X - Math.floor((bow + stern) / 2), n, cut(holes[n]), cut(holes[n + 1])))
     }
     open(k, r, P, X, holes, side, A, ox)
   }
   b.turned(r() < .5 ? -1 : 1, r() < .5 ? -1 : 1, make)
-  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: [[1, -13.4], [OPEN[1] + 1, Y[0] + 2.6], [OPEN[2] + 1, Y[1] + 2.6], [OPEN[3] + 1, Y[2] + 2.6], [OPEN[4] + 1, Y[3] + 1.9]], long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['crab', 'spitter', 'hulk', 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
+  return { b, ...k.parts, plan: {}, sea: -16, drowned: -28, flood: rising(), leaks, fires, heels: r() < .5 ? 1 : -1, ends: 'In the lifeboat', mark: n => NAMES[OPEN.findLastIndex(o => o <= n)], pace: { gap: .85, most: .85, swift: 1.06 }, long: X + 9, wide: 14, levels: Y, least: 70, middle: { name: 'Ship', x: 5, z: 5 }, warn: 'Get up, the ship goes down!', foes: ['crab', 'spitter', 'hulk', 'boss'], cast: { army: .25, pests: ['rats'], boss: 'king' }, boss: pick(r, P.boss) }
 }
 
 // What is left of a wall from a to c between its doors, for what is fixed to it.
@@ -71,7 +81,10 @@ function bones(b, X, Z, cut, y, h, up, wet) {
   }
 }
 
-function below(k, r, P, X, n, hole, up) {
+// Jagged plates around a hole in the side.
+function torn(k, q, x, z, f, y) { const { b } = k, dx = f === 'e' ? 1 : f === 'w' ? -1 : 0, dz = f === 's' ? 1 : f === 'n' ? -1 : 0; for (const [u, v, w, h] of [[-1, .2, .3, .7], [-.95, 1, .35, .6], [.95, .5, .35, .8], [1, 1.5, .3, .6], [-.4, 2.05, .6, .35], [.45, 2.1, .6, .4]]) { const o = between(q, .12, .4); b.look(x + dz * u - dx * o - Math.abs(dz) * w / 2 - .03, y + v, z + dx * u - dz * o - Math.abs(dx) * w / 2 - .03, x + dz * u - dx * o + Math.abs(dz) * w / 2 + .03, y + v + h, z + dx * u - dz * o + Math.abs(dx) * w / 2 + .03, 'rust', '#7a4a38') } }
+
+function below(k, r, q, leaks, fires, P, X, n, hole, up) {
   const { b } = k, y = Y[n], I = INSIDE[P.decks[n]], o = { from: OPEN[n], until: OPEN[n + 1] + 1 }, h = H - .3
   b.slab(-X, -Z, X, Z, y, .3, I.floor[0], I.floor[1], hole ? [hole] : [])
   k.region(-X - .4, -Z - .4, X + .4, Z + .4, y - .7, y + H - .7, { from: OPEN[n], until: OPEN[n + 1] }, [0, y, 0])
@@ -86,16 +99,31 @@ function below(k, r, P, X, n, hole, up) {
     if (!b.open(x - .2, -Z, x + .2, -Z + 2.4, y, y + 2) && !b.open(x - .2, Z - 2.4, x + .2, Z, y, y + 2)) continue
     for (const [a, c] of [[-Z + .1, Z - .1]]) { const s = b.open(x - .15, -Z + .3, x + .15, -Z + 2.2, y, y + 2) ? a : -Z + 2.4, e = b.open(x - .15, Z - 2.2, x + .15, Z - .3, y, y + 2) ? c : Z - 2.4; b.wall('z', x, s, e, y, y + h, ...I.wall, doors.filter(d => d[0] > s + .1 && d[1] < e - .1), .16) }
   }
-  // Doors in the hull that they come out of.
-  const cut = {}, want = 5 + (r() * 2 | 0), all = shuffle(r, ['n', 's', 'e', 'w', 'n', 's'])
+  // Where the side is torn open.
+  const cut = {}, want = 2 + (r() * 2 | 0), all = shuffle(r, ['n', 's', 'e', 'w', 'n', 's'])
   let got = 0
   for (let i = 0; i < 50 && got < want; i++) {
     const s = all[i % 6], long = s === 'n' || s === 's', m = Math.round(between(r, -(long ? X : Z) + 1.4, (long ? X : Z) - 1.4)), d = s === 's' || s === 'e' ? 1 : -1, x = long ? m : d * X, z = long ? d * Z : m, ix = long ? x : x - d, iz = long ? z - d : z
     if ((cut[s] || []).some(g => m - .9 < g[1] + 1 && m + .9 > g[0] - 1) || !b.free(ix - .85, iz - .85, ix + .85, iz + .85, y, y + 2, 0)) continue
-    ;(cut[s] ??= []).push([m - .9, m + .9, 0, 2.2]); k.burrow(x, z, s, y, { ...o, near: 4.5 }, { m: 'panel', c: '#4d575b', h: 2.2, deep: 2 }); got++
+    ;(cut[s] ??= []).push([m - .9, m + .9, 0, 2.2]); k.burrow(x, z, s, y, { ...o, near: 4.5 }, { m: 'rust', c: '#4d3f38', h: 2.2, deep: 2 }); torn(k, q, x, z, s, y); got++
   }
   b.wall('x', -Z, -X - .15, X + .15, y, y + h, ...I.wall, cut.n || []); b.wall('x', Z, -X - .15, X + .15, y, y + h, ...I.wall, cut.s || []); b.wall('z', -X, -Z + .15, Z - .15, y, y + h, ...I.wall, cut.w || []); b.wall('z', X, -Z + .15, Z - .15, y, y + h, ...I.wall, cut.e || [])
   I.names ? wood(b, X, Z, cut, y) : bones(b, X, Z, cut, y, h, up, P.decks[n] === 'engine')
+  // Up out of the bilge, and down out of the ducts.
+  const spot = (f, half = 1) => { for (let i = 0; i < 40; i++) { const x = Math.round(between(r, -X + 2, X - 2)), z = Math.round(between(r, -Z + 1.6, Z - 1.6)); if (cuts.every(c => Math.abs(c - x) > half + .5) && b.free(x - half, z - half, x + half, z + half, y, y + 2)) return f(x, z) } }
+  for (let i = 0; i < 4; i++) spot((x, z) => { b.look(x - .7, y, z - .7, x + .7, y + .015, z + .7, 'dark', '#06090a'); const s = r() < .5 ? 1 : -1; b.look(x + s * .75 - .05, y, z - .7, x + s * .75 + .05, y + 1.25, z + .7, 'plate', '#8d989b'); b.look(x - .8, y + .012, z - .8, x + .8, y + .02, z - .7, 'hazard'); b.look(x - .8, y + .012, z + .7, x + .8, y + .02, z + .8, 'hazard'); k.rises(x, y, z, { ...o, near: 3.2, ...!i && { for: 'great', time: 2.2 } }) })
+  for (let i = 0; i < 2; i++) spot((x, z) => { const t = y + h - .28; b.look(x - .8, t, z - .8, x + .8, t + .28, z - .68, 'steel', '#8d989b'); b.look(x - .8, t, z + .68, x + .8, t + .28, z + .8, 'steel', '#8d989b'); b.look(x - .8, t, z - .68, x - .68, t + .28, z + .68, 'steel', '#8d989b'); b.look(x + .68, t, z - .68, x + .8, t + .28, z + .68, 'steel', '#8d989b'); b.look(x - .68, t + .24, z - .68, x + .68, t + .27, z + .68, 'dark', '#050607'); b.look(x + .5, t - .9, z - .6, x + .56, t, z + .6, 'grate', '#9aa3a6'); k.drops(x, t, z, y, { ...o, near: 3.4 }) })
+  // A hook on its chain that swings as the ship rolls, where there is cargo. Steam
+  // where there are engines.
+  if (!I.names && P.decks[n] !== 'engine') for (let i = 0, got = 0; i < 40 && got < 2; i++) {
+    const x = Math.round(between(r, -X + 4, X - 4)), z = between(r, -1.4, 1.4); if (!b.free(x - 1, z - 3.4, x + 1, z + 3.4, y, y + 2.2) || cuts.some(c => Math.abs(c - x) < 2)) continue
+    got++; b.take(x - 1, z - 3.4, x + 1, z + 3.4, y, y + 2.2, 'way')
+    for (const s of [-1, 1]) b.look(x + s * .9 - .05, y + .005, z - 3.2, x + s * .9 + .05, y + .02, z + 3.2, 'hazard')
+    k.sweep(x - .95, z - 3.3, x + .95, z + 3.3, y, 'z', { ...o, every: 5, on: 5, phase: got * 1.7, back: true, deep: .75, high: 2, dmg: 24, as: 'hook' }, g => { g.look(x - .55, y + .55, z - .5, x + .55, y + 1.5, z + .5, 'hazard', '#ffffff'); g.look(x - .6, y + 1.45, z - .55, x + .6, y + 1.6, z + .55, 'steel', DARK); g.look(x - .05, y + 1.6, z - .05, x + .05, y + h, z + .05, 'steel', '#4a5054') })
+  }
+  if (P.decks[n] === 'engine') for (let i = 0; i < 4; i++) spot((x, z) => { b.look(x - .7, y + .005, z - .7, x + .7, y + .03, z + .7, 'grate', '#a86a4a'); b.take(x - .7, z - .7, x + .7, z + .7, y, y + 1); k.steam(x - .7, z - .7, x + .7, z + .7, y, { ...o, phase: i * 1.5 }) })
+  // Water through the side, and a fire it has not reached.
+  for (let i = 0; i < 5; i++) { const s = q() < .5 ? -1 : 1, x = between(q, -X + 1, X - 1); if ((cut[s < 0 ? 'n' : 's'] || []).some(d => x > d[0] - .5 && x < d[1] + .5)) continue; const v = y + between(q, .9, 2.4), [A, C] = b.at(x, s * (Z - .1)), [D, E] = b.at(x, s * (Z - 1.1)); leaks.push([A, v, C, D - A, E - C, OPEN[n] + (q() * 3 | 0), OPEN[n + 1], y]); b.look(x - .1, v - .06, s * (Z - .07), x + .1, v + .06, s * (Z - .1), 'dark', '#0a0c0d') }
   const e = [-X, ...cuts, X]
   if (I.names) e.slice(1).forEach((x, i) => furnish(b, e[i] + .2, -Z + .2, x - .2, Z - .2, y, I.names[i % 4]))
   else cover(b, -X + .3, -Z + .3, X - .3, Z - .3, { y, l: I.l, per: 24, gap: 1.6, most: 11 })
@@ -137,6 +165,8 @@ function open(k, r, P, X, holes, side, A, ox) {
     const f = pick(r, [-1, 1]) * between(r, A - 3.2, A - 1.2); if (b.free(f - 1.3, -1.3, f + 1.3, 1.3, H, H + 3)) { b.tube(f, H, 0, f, H + 5, 0, 1.15, 'paint', P.ink, { solid: true, sides: 16 }); b.tube(f, H + 3.4, 0, f, H + 4.2, 0, 1.18, 'paint', c, { sides: 16 }); b.take(f - 1.2, -1.2, f + 1.2, 1.2, H, H + 3) }
     over(H, T, V, 10, .5, { from: OPEN[4], time: 2, near: 4 })
     cover(b, -T + .3, -V + .3, T - .3, V - .3, { y: H, l: [['crates', 3], ['machine', 2], ['reel', 1], ['seats', 2]], per: 34, gap: 1.8, most: 5 })
+    // The boat they get away in, on its arms.
+    for (const s of [-1, 1]) { const z = s * (V + 1.5); b.tube(-2.6, H + 1, z, 2.6, H + 1, z, .95, 'paint', '#e8742a', { sides: 12 }); for (const t of [-1, 1]) { b.tube(t * 2.6, H + 1, z, t * 3.7, H + 1.15, z, .95, 'paint', '#e8742a', { sides: 12, r2: .2 }); b.beam(t * 2, H, s * (V - .25), t * 2, H + 3, s * (V + .1), .14, YELLOW); b.beam(t * 2, H + 3, s * (V + .1), t * 2, H + 3.1, z, .14, YELLOW); b.beam(t * 2, H + 3.1, z, t * 2, H + 1.8, z, .04, DARK) } b.look(-2.4, H + 1.05, z - .97, 2.4, H + 1.2, z + .97, 'paint', '#f2efe4'); b.look(-.8, H + 1.9, z - .4, .8, H + 2.3, z + .4, 'glass', '#3a5664') }
     for (const s of [-1, 1]) { b.tube(s * (T - 1), H, -V + .6, s * (T - 1), H + 3.4, -V + .6, .07, 'steel', DARK, { solid: true }); b.lamp(s * (T - 1), H + 3.4, -V + .8, 2.2) }
   })
   for (const s of [-1, 1]) { b.beam(s * (E - .4), 0, 2, s * (E - .4), 4.4, 2, .1, YELLOW); b.lamp(s * (E - .7), 4.4, 2, 1.8) }

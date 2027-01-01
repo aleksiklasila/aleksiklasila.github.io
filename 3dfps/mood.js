@@ -22,6 +22,8 @@ const M = {
   clean: { name: 'Inside', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.09, .1, .11], top: [.04, .05, .06], haze: '#101417', far: [14, 70], clouds: .2, above: '#c3ccd2', below: '#a7abad', fill: 2.7, wet: 0, lamps: 1.5, lampInk: [.94, .97, 1] },
   // No light but the one in the hand.
   black: { name: 'Pitch dark', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.012, .014, .016], top: [.005, .005, .008], haze: '#07090a', far: [9, 44], clouds: .2, above: '#73818c', below: '#5a5650', fill: .42, wet: .5, lamps: 1, torch: 1.5, lampInk: [1, .66, .34] },
+  // A ship whose lights are about to go.
+  wreck: { name: 'Storm at sea', sun: [.45, .7, .5], glow: '#9fb6cc', power: .6, low: [.1, .135, .18], top: [.035, .05, .08], haze: '#16202a', far: [9, 85], clouds: .2, above: '#7d93ac', below: '#3d474f', fill: 1.25, wet: 1, fall: 'rain', lamps: 1.35, torch: .75, lampInk: [1, .58, .42] },
   lit: { name: 'Under a roof', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.2, .24, .27], top: [.1, .12, .14], haze: '#39434a', far: [16, 95], clouds: .2, above: '#aebac4', below: '#7d7c78', fill: 2.6, wet: 0, lamps: 1.5 }
 }
 // What there is at each place, by time of day. any: how often which, when the
@@ -36,7 +38,7 @@ const OF = {
   lock: { any: ['lit'] },
   house: { any: ['night', 'fog', 'night', 'storm'], day: ['gray', 'rain'], dusk: ['dusk'], night: ['night', 'fog', 'storm'] },
   street: { any: ['ember', 'night', 'dusk', 'fog'], day: ['gray', 'rain'], dusk: ['dusk', 'ember'], night: ['night', 'fog'] },
-  ferry: { any: ['storm', 'rain'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['storm', 'moon'] },
+  ferry: { any: ['wreck'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['wreck', 'moon'] },
   tunnel: { any: ['black'] },
   cube: { any: ['clean'] }
 }

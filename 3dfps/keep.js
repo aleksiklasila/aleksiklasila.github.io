@@ -42,6 +42,11 @@ export class Keep {
     b.gate({ trap: h }, f); this.traps.push(h)
     return h
   }
+  // Steam out of a pipe along a wall or the floor, at times.
+  steam(x1, z1, x2, z2, y, o) {
+    const [a, c, d, e] = this.b.area(x1, z1, x2, z2), h = { x1: a, z1: c, x2: d, z2: e, y, from: 0, until: 99, every: 6, on: 1.8, phase: 0, high: 2.1, dmg: 9, as: 'steam', ...o }
+    this.b.gate({ trap: h }, () => {}); this.traps.push(h)
+  }
   get parts() { const { regions, holes, vaults, traps, lifts, holds } = this; return { regions, holes, vaults, traps, lifts, holds, gates: this.b.gates } }
 
   // A stair with a floor above that has a hole for it, closed with boards until

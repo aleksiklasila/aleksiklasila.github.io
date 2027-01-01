@@ -191,7 +191,7 @@ test('a part that is lost can be left for a while, then it hurts to be there', (
 test('the ship sinks, a deck after the other', () => {
   const { map } = game('ferry')
   let was = -Infinity
-  for (let n = 1; n <= 20; n++) { const y = water(map, n, 99); assert.ok(y >= was); was = y; assert.ok(map.regions.some(r => r.from <= n && r.until >= n && r.at[1] > y - .2), `dry in round ${n}`) }
+  for (let n = 1; n <= 20; n++) { const y = water(map, n, 99); assert.ok(y >= was); was = y; assert.ok(map.regions.some(r => r.from <= n && r.until >= n && r.at[1] > y - 1), `dry in round ${n}`) }
   assert.ok(was > map.regions[2].at[1])
 })
 

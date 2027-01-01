@@ -246,6 +246,7 @@ const REST = {
   // A bullet that goes past: it is faster than its sound, so a snap, then the air.
   near: one(.3, 4, b => { noise(b, 'high', 2600, 1500, .006, 1, { a: .0001 }); noise(b, 'band', 1300, 900, .014, .6); slide(b, .012, .045, some(3600, 4600), 1100, .3) }, .5),
   land: one(.35, 3, b => { thump(b, 130, 52, .02, .09, 1); noise(b, 'low', 1000, 260, .06, .8); noise(b, 'band', 1500, 900, .03, .25, { at: .03 }); clack(b, .05, 1900, .1, .6) }, .7),
+  wade: one(.5, 3, b => { noise(b, 'low', 1500, 380, .16, .5, { a: .02 }); noise(b, 'band', 2300, 900, .1, .2, { at: .05, a: .04 }) }),
   splash: one(1.3, 2, b => { thump(b, 130, 60, .04, .12, .6); noise(b, 'low', 3200, 500, .3, 1, { a: .012 }); noise(b, 'band', 2600, 1400, .4, .35, { at: .08, a: .06 }); for (let i = 0; i < 14; i++) { const f = some(500, 1500); thump(b, f, f * 1.5, .02, .02, some(.04, .14), { at: some(.15, .9) }) } }, .75),
   load: one(.3, 2, b => { PARTS.magout(b); clack(b, .16, 1700, .6) }, .3),
   dry: one(.12, 3, b => { clack(b, 0, 2700, .7, .35); clack(b, .028, 3400, .25, .1) }, .24),

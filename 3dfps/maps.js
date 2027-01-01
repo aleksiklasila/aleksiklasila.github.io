@@ -33,7 +33,7 @@ export const SITES = {
   street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'One long road through the city to the helicopter, with all of them behind you' },
   tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Deep down in the dark, and the only way is up: caves, mines, drains, and then daylight' },
   cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'The same room again and again. Some of them kill. Find the outer wall' },
-  ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
+  ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'The ship goes down. From the engines up to the lifeboat, with the water at your heels' }
 }
 // The places that a mode is played at.
 export const sitesFor = mode => Object.keys(SITES).filter(k => !!SITES[k].horde === (mode === 'horde'))
