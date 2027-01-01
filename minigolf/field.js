@@ -85,6 +85,8 @@ export class Patch {
   }
   h(s, t) {
     let y = this.profile(s)
+    // A low place in a ridge: half as wide as notch[1] at its bottom, and then up at both sides.
+    if (this.notch) y *= smooth(clamp((Math.abs(t - this.notch[0]) - this.notch[1] / 2) / .42, 0, 1))
     if (this.move) y += this.oy + this.tip * t + this.nod * (this.kind === 'disc' ? s : s - this.L / 2)
     if (this.bank) y += this.bank * t * Math.sin(clamp(s / this.L, 0, 1) * Math.PI) ** 2
     for (const b of this.bumps) {

@@ -825,6 +825,60 @@ export const MORE = {
     // Between two hills it is easy, over them it is not.
     const { d } = b, W = b.w + .7, h = .16 + d * .04; start(b); const p = b.line(b.r(2, 2.4), { w: W, flat: true }), t = b.r(-.12, .12) * W; for (const e of [-1, 1]) p.bumps.push({ s: p.L / 2, t: t + e * W * .42, rs: .85, rt: W * .34, h }); if (d > 1) b.drop(p, p.L - .3, t, .15); b.green()
   } },
+  anchor: { name: 'The anchor', make(b) {
+    // Down the shank of an anchor, and the cup is at the end of one of its arms. The round wall leads there.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, k = b.r(.96, 1.06), w = [.5, .47, .45, .43][d], R = 1.55, r = [.8, .85, .9, .94][d], end = b.r(100, 108) * RAD, a = Math.asin(w / r), m = (R + r) / 2
+    const half = [[-1.75, w], [-1.5, w], [-1.5, .82], [-1.16, .82], [-1.16, w]]; for (let i = 0; i <= 10; i++) { const u = lerp(a, end, i / 10); half.push([Math.cos(u) * r, Math.sin(u) * r]) }
+    // The tip of the arm, as broad as a fluke, and back along the outside to the crown, which has a point.
+    half.push([Math.cos(end + .3) * m, Math.sin(end + .3) * m]); for (let i = 0; i <= 14; i++) { const u = lerp(end, .16, i / 14); half.push([Math.cos(u) * R, Math.sin(u) * R]) }
+    half.push([R + .12, 0]); start(b); const p = b.shape([...half, ...half.slice(0, -1).reverse().map(([s, t]) => [s, -t])].map(([s, t]) => [s * k, t * k]), [], { enter: w * 1.9 * k })
+    b.cup(p, p.mid + Math.cos(end - .12) * m * k, b.t(q * Math.sin(end - .12) * m * k)); if (d) b.post(p, p.mid + Math.cos(.75) * (m + .1) * k, b.t(q * Math.sin(.75) * (m + .1) * k), .06 + d * .012)
+  } },
+  pass: { name: 'The pass', make(b) {
+    // A ridge right across, with one low place in it, off to a side. Through there with a good aim, or over the top with a good pace.
+    const { d } = b, W = b.w + .75, L = b.r(3.2, 3.5), q = b.maybe(.5) ? 1 : -1, H = .34 + d * .05, g = [.44, .38, .34, .3][d], m = b.r(1.25, 1.4), t = q * W * b.r(.2, .26); start(b)
+    const p = b.line(L, { w: W, keys: [[0, 0], [m - .62, 0], [m - .05, H], [m + .05, H], [m + .62, 0], [L, 0]] })
+    p.notch = [t, g]
+    b.cup(p, L - b.r(.5, .75), -q * W * b.r(.12, .24)); if (d > 1) b.post(p, m + 1, t, .07)
+  } },
+  tracks: { name: 'The ski tracks', make(b) {
+    // Two tracks in the snow that cross. What rolls gently stays in the one it gets into, and only one of them leads to the cup.
+    const { d } = b, W = b.r(1.75, 1.95), L = b.r(3.4, 3.7), q = b.maybe(.5) ? 1 : -1, k = W * .29, h = -.075 - d * .005, e = L - .6, N = Math.ceil(L / .14); start(b); const p = b.line(L, { w: W, flat: true }), m = L * b.r(.44, .5), way = s => k * Math.tanh((s - m) * 1.9)
+    for (const o of [1, -1]) for (let i = 0; i <= N; i++) { const s = i / N * L; if (s > .45 && s < e - .42 && (o > 0 || Math.abs(way(s)) > .2)) p.bumps.push({ s, t: o * way(s), rs: .25, rt: .25, h: h * .85 }) }
+    b.cup(p, e, q * k); if (d > 1) b.post(p, e - .45, 0, .08); if (d) b.open(p, -q * b.m, L * .6, L * (.66 + d * .06))
+  } },
+  airlock: { name: 'The airlock', make(b) {
+    // A small room with a door on both sides, and when one is open the other one shuts. So in, wait there, and out to the other side.
+    const { d } = b, W = b.r(1.7, 1.85), L = 3.3, q = b.maybe(.5) ? 1 : -1, o = [.58, .52, .46, .42][d], s = .8, room = b.r(1, 1.12), w = .75 + d * .1, f = b.r(0, TAU); start(b); const p = b.line(L, { w: W, flat: true })
+    for (const i of [0, 1]) {
+      const u = s + i * room, e = i ? -q : q, c = e * W * .2, l = c - o / 2, r = c + o / 2; b.bar(p, u, -W / 2, u, l); b.bar(p, u, r, u, W / 2)
+      // Each door slides along behind its wall, from in front of the gap to beside it.
+      b.mover(p, u + .1, b.t(c - e * o * .55), { kind: 'slide', y: .08, r: .05, len: o / 2 - .02, far: o * .55, w, f: f + i * Math.PI }, 1)
+    }
+    b.cup(p, L - b.r(.45, .55), q * W * b.r(.15, .28))
+  } },
+  flame: { name: 'The flame', make(b) {
+    // Wide where it burns, and then it curls over to its tip, where the cup is. The outer wall leads around.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, k = b.r(.98, 1.08), R = .98, e = [.36, .33, .3, .28][d], n = 18, at = u => [u * 2, -.42 * Math.sin(u * Math.PI * .9) + 1.15 * u ** 3], wide = u => lerp(R, e, u ** .8), side = o => Array.from({ length: n }, (_, i) => {
+      const u = (i + 1) / n, [x, y] = at(u), [v, w] = at(u - .02), a = Math.atan2(y - w, x - v); return [x - Math.sin(a) * o * wide(u), y + Math.cos(a) * o * wide(u)] })
+    const [x, y] = at(1), [v, w] = at(.97), a = Math.atan2(y - w, x - v), l = side(1), r = side(-1); start(b)
+    const p = b.shape([...Array.from({ length: 15 }, (_, i) => { const g = Math.PI / 2 + Math.PI * i / 14; return [Math.cos(g) * R, Math.sin(g) * R] }), ...r, [x + Math.cos(a) * .5, y + Math.sin(a) * .5], ...l.reverse()].map(([s, t]) => [s * k, t * k * q])), c = at(.97)
+    b.cup(p, p.mid + c[0] * k, b.t(c[1] * k * q)); if (d) { const o = at(.45); b.post(p, p.mid + o[0] * k, b.t((o[1] + .1) * k * q), .07 + d * .012) }
+  } },
+  stair: { name: 'The winding stair', make(b) {
+    // Broad steps around a bend, each a little lower. Every step makes the ball faster, and the cup is not far behind the last one.
+    const { d } = b, n = 3 + (d > 0), h = b.r(.11, .13) + d * .006, w = b.w = [1.3, 1.2, 1.1, 1][d], deg = b.r(130, 165), q = b.side(deg), R = b.r(1.25, 1.4), L = R * deg * RAD, H = n * h; b.shift(H); b.at.y = H; start(b, b.r(1.3, 1.7)); const keys = [[0, H]]
+    for (let i = 0; i < n; i++) { const s = L * (i + .6) / n; keys.push([s, H - i * h], [s + .05, H - (i + 1) * h]) }
+    const p = b.arc(R, q * deg, { w, keys: [...keys, [L, 0]] }); p.steps = true; if (d > 1) b.open(p, -q, L * .55, L * (.66 + d * .04)); if (d) b.post(p, L * 1.1 / n, b.r(-.15, .15), .07)
+    const g = b.disc(b.r(1, 1.15)), a = q * b.m * b.r(.5, 1.1); b.cup(g, Math.cos(a) * .5, Math.sin(a) * .5)
+  } },
+  butterfly: { name: 'The butterfly', make(b) {
+    // In between the lower wings, through the waist on one side of the body, and the cup is in an upper wing. Off the body or off the wing.
+    const { d } = b, q = b.maybe(.5) ? 1 : -1, R = b.r(1.62, 1.72), keys = [[0, .5], [55, 1.18], [98, [.46, .41, .37, .34][d]], [132, 1], [180, .6]], g = 62 * RAD
+    const far = a => { const u = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / RAD, i = Math.max(1, keys.findIndex(k => k[0] >= u - 1e-6)), [x, y] = keys[i - 1], [v, w] = keys[i]; return R * lerp(y, w, (1 - Math.cos((u - x) / (v - x) * Math.PI)) / 2) }
+    b.w = .92; start(b); const p = b.shape(round(far, 120)); b.bar(p, p.mid - .45, 0, p.mid + R * .52, 0); b.post(p, p.mid - .45, 0, .09)
+    b.cup(p, p.mid + Math.cos(g) * R * .92, b.t(q * Math.sin(g) * R * .92)); if (d > 1) b.post(p, p.mid + Math.cos(g) * R * .5, b.t(q * Math.sin(g) * R * .62), .07)
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.
