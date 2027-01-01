@@ -577,6 +577,23 @@ export const MORE = {
     const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
     b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
   } },
+  furrows: { name: 'The furrows', make(b) {
+    // Long ridges side by side, like a field. The ball stays in the furrow it gets into,
+    // and the cup is at the end of one at the side.
+    const { d } = b, n = 3 + (d > 1) * 2, w = [.56, .52, .42, .4][d], W = n * w, L = b.r(2.9, 3.3), q = b.maybe(.5) ? 1 : -1, h = w * .27 + d * .008; start(b); const p = b.line(L, { w: W, flat: true })
+    for (let i = 1; i < n; i++) p.bumps.push({ s: L * .5 - .05, t: i * w - W / 2, rs: L * .5 - .5, rt: w * .38, h, p: .1 })
+    b.cup(p, L - b.r(.75, .95), q * w * (n > 3 && b.maybe(.5) ? 2 : 1)); if (d > 1) p.opens[1].push([-w * .45, w * .45])
+  } },
+  rim: { name: 'The rim', make(b) {
+    // All of it leans towards the edge, where there is a wall only on the easy ones. Aim high.
+    const { d } = b, W = b.w + .5, L = b.r(3.1, 3.6), q = b.maybe(.5) ? 1 : -1, h = .2 + d * .03; start(b); const p = b.line(L, { w: W, flat: true })
+    p.bumps.push({ s: (L - .8) / 2, t: q * W / 2, rs: (L - .8) / 2, rt: W, h, p: .06 }); b.cup(p, L - b.r(.5, .65), q * W * b.r(-.1, .1)); if (d) b.open(p, -q * b.m, L * .3, L * (.52 + d * .07))
+  } },
+  snowbank: { name: 'The snow bank', make(b) {
+    // A board before the cup and a steep bank behind it: past the board, up, and back down to the cup.
+    const { d } = b, W = b.r(1.75, 2), H = .42 + d * .03, L = b.r(3.2, 3.4), k = W * [.24, .29, .33, .36][d], t = b.r(-.06, .06) * W; start(b); const p = b.line(L, { w: W, keys: [[0, 0], [L - .95, 0], [L - .1, H], [L, H]] })
+    b.cup(p, L - 1.15, t); b.bar(p, L - 1.45, t - k, L - 1.45, t + k); if (d > 1) p.opens[1].push([-W * .4, W * .4])
+  } },
   step: { name: 'The long step', make(b) {
     // Low on one side and high on the other, all the way. The ball starts low, the cup is up there.
     const { d } = b, W = b.r(1.7, 1.95), L = b.r(3, 3.4), q = b.maybe(.5) ? 1 : -1, h = .28 + d * .02; start(b); const p = b.line(L, { w: W, flat: true })

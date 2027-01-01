@@ -59,8 +59,11 @@ function ears(pts) {
   return out
 }
 function turf(heap, p, look) {
-  const base = col(p.zones.some(z => z.whole) ? '#bfe6f5' : look.turf), dark = col(look.turf).multiplyScalar(.45), tint = y => p.under ? dark.clone() : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25))
-  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3).multiplyScalar(look.planks && Math.floor((a[0] + b[0] + c[0]) / 3 / p.L * Math.ceil(p.L / .1 - 1e-6)) % 2 ? .78 : 1), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
+  const base = col(p.zones.some(z => z.whole) ? '#bfe6f5' : look.turf), dark = col(look.turf).multiplyScalar(.45), tint = (y, more) => p.under ? dark.clone() : base.clone().multiplyScalar(clamp(.93 + y * .22, .7, 1.25) + clamp(more * 1.5, -.3, .32))
+  // What is higher than the lane is lighter and a hollow is darker, or one would not see a
+  // gentle slope, as there is little light from the side.
+  const more = ([s, t]) => p.h(s, t) - p.profile(s)
+  const put = (a, b, c) => heap.up(...[a, b, c].map(([s, t]) => spot(p, s, t)), tint((p.h(...a) + p.h(...b) + p.h(...c)) / 3, (more(a) + more(b) + more(c)) / 3).multiplyScalar(look.planks && Math.floor((a[0] + b[0] + c[0]) / 3 / p.L * Math.ceil(p.L / .1 - 1e-6)) % 2 ? .78 : 1), ...[a, b, c].map(([s, t]) => normal(p, s, t)))
   if (p.kind === 'poly') {
     // Smaller and smaller, until it follows the ground.
     const cut = (a, b, c, n) => {
