@@ -333,8 +333,9 @@ export class View {
 
   // Where the camera wants to be. o: ball, aim, mode, dt.
   aimed(b, a) {
-    const p = clamp(this.pitch + this.look.y, .12, 1.4), d = (2.5 + p * .9) * this.zoom, y = a + this.look.x, c = Math.cos(p)
-    return { x: b.x - Math.cos(y) * d * c, y: b.y + Math.sin(p) * d + .12, z: b.z - Math.sin(y) * d * c, tx: b.x + Math.cos(y) * .7 * c, ty: b.y + .12, tz: b.z + Math.sin(y) * .7 * c }
+    // On a tall screen from higher up, and looking further on, or the floor is a thin strip there.
+    const tall = clamp((1 / this.cam.aspect - 1) * .3, 0, .24), on = .7 + tall * 1.6, p = clamp(this.pitch + this.look.y + tall, .12, 1.4), d = (2.5 + p * .9) * this.zoom, y = a + this.look.x, c = Math.cos(p)
+    return { x: b.x - Math.cos(y) * d * c, y: b.y + Math.sin(p) * d + .12, z: b.z - Math.sin(y) * d * c, tx: b.x + Math.cos(y) * on * c, ty: b.y + .12, tz: b.z + Math.sin(y) * on * c }
   }
   above(a) {
     const { size: s } = this.now, x = (s.x1 + s.x2) / 2, z = (s.z1 + s.z2) / 2, t = Math.tan(this.cam.fov / 114.6), across = Math.abs(Math.sin(a)) * (s.x2 - s.x1) + Math.abs(Math.cos(a)) * (s.z2 - s.z1), along = Math.abs(Math.cos(a)) * (s.x2 - s.x1) + Math.abs(Math.sin(a)) * (s.z2 - s.z1)
