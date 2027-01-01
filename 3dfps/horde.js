@@ -211,6 +211,12 @@ export class Horde extends Game {
     if (best) best.used = this.time
     return best
   }
+  // Some rooms listen: whoever fires there wakes what is under the floor.
+  say(e) {
+    super.say(e)
+    const at = e.e === 'shot' ? this.find(e.p) : e.e === 'boom' ? e : null, i = at && this.stage ? this.stage.hears(at) : -1
+    if (i >= 0) { this.map.traps[i].heard = this.stage.t; super.say({ e: 'hush', i, x: at.x, y: at.y, z: at.z }) }
+  }
   // One that found no way comes again from somewhere else.
   again(p) {
     // Not before the eyes of someone, or only after a long time.
@@ -330,6 +336,6 @@ export const horde = {
     const since = f.time - h[3]
     if (f.stage.n !== h[4] || Math.abs(f.stage.since - since) > .5) { f.stage.n = h[4]; f.stage.was = h[5]; f.stage.since = since; f.stage.set() }
   },
-  happened(f, e) { if (e.e === 'lift') for (const p of f.mine) if (e.ids.includes(p.id)) move(p, e.d) },
+  happened(f, e) { if (e.e === 'hush' && f.map.traps?.[e.i]) f.map.traps[e.i].heard = f.stage.t; if (e.e === 'lift') for (const p of f.mine) if (e.ids.includes(p.id)) move(p, e.d) },
   step(f) { f.stage?.set() }
 }

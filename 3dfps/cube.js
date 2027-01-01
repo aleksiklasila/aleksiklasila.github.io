@@ -10,9 +10,9 @@ import { Keep, between, pick, shuffle, from, other, step } from './keep.js'
 // storey to the other.
 const S = 12, ROOMS = 21, W = 10.4, H = 4.2, U = 5.6, G = (S - W) / 2
 export const CUBES = {
-  colors: { name: 'Painted cube', inks: ['#c8372c', '#2f6fd0', '#2f9a55', '#d99a26', '#7d4cc0', '#d8dedc', '#1f9a9c'], traps: ['wire', 'fire', 'pit', 'spikes', 'wires', 'blades', 'steam'], safe: ['plain', 'plain', 'posts', 'dark', 'walls', 'blocks', 'stage', 'bars'] },
-  embers: { name: 'Red cube', inks: ['#c8372c', '#d2691e', '#a3202a', '#d99a26', '#8c1f4a'], traps: ['fire', 'fire', 'pit', 'spikes', 'wire', 'steam'], safe: ['plain', 'dark', 'posts', 'dark', 'walls', 'stage', 'bars'] },
-  white: { name: 'White cube', inks: ['#dfe6e6', '#cfdbe4', '#e2ddd0', '#b9d8e4', '#d3e2d2'], traps: ['wire', 'wires', 'spikes', 'blades', 'pit', 'blades'], safe: ['plain', 'plain', 'plain', 'walls', 'posts', 'blocks'] }
+  colors: { name: 'Painted cube', inks: ['#c8372c', '#2f6fd0', '#2f9a55', '#d99a26', '#7d4cc0', '#d8dedc', '#1f9a9c'], traps: ['wire', 'fire', 'pit', 'spikes', 'wires', 'blades', 'steam', 'hush'], safe: ['plain', 'plain', 'posts', 'dark', 'walls', 'blocks', 'stage', 'bars'] },
+  embers: { name: 'Red cube', inks: ['#c8372c', '#d2691e', '#a3202a', '#d99a26', '#8c1f4a'], traps: ['fire', 'fire', 'pit', 'spikes', 'wire', 'steam', 'hush'], safe: ['plain', 'dark', 'posts', 'dark', 'walls', 'stage', 'bars'] },
+  white: { name: 'White cube', inks: ['#dfe6e6', '#cfdbe4', '#e2ddd0', '#b9d8e4', '#d3e2d2'], traps: ['wire', 'wires', 'spikes', 'blades', 'pit', 'blades', 'hush', 'hush'], safe: ['plain', 'plain', 'plain', 'walls', 'posts', 'blocks'] }
 }
 const tone = (c, t, k = '#2a2f33') => `#${[1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * (1 - t) + parseInt(k.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')}`
 const prime = n => { for (let i = 2; i * i <= n; i++) if (n % i === 0) return false; return true }
@@ -53,7 +53,7 @@ export function cube(r, q, kind) {
     c.what = bad ? traps.pop() : c.n ? safe.pop() : 'plain'
     c.hatch = Object.values(c.sides).find(s => s.up)
     if (c.what === 'pit' && (c.l || c.hatch)) c.what = 'wire'
-    if (c.hatch && /^(posts|walls|spikes|fire|steam|blocks|stage)$/.test(c.what)) c.what = bad ? 'wire' : 'plain'
+    if (c.hatch && /^(posts|walls|spikes|hush|fire|steam|blocks|stage)$/.test(c.what)) c.what = bad ? 'wire' : 'plain'
     c.ink = ink = pick(r, P.inks.filter(i => i !== ink))
     c.sum = [0, 1, 2].map(i => number(q, bad && i === 0)); if (bad) c.sum = shuffle(q, c.sum)
   }
@@ -168,6 +168,16 @@ function wire(b, k, c, o, axis, every, phase) {
     for (const s of [-1, 1]) axis === 'x' ? g.look(x - .09, y, z + s * (w - .09) - .09, x + .09, y + .7, z + s * (w - .09) + .09, 'hazard') : g.look(x + s * (w - .09) - .09, y, z - .09, x + s * (w - .09) + .09, y + .7, z + .09, 'hazard')
   })
 }
+// Spikes under each half of the floor. o: when.
+function teeth(b, k, c, r, o) {
+  const { x, y, z } = c, across = r() < .5
+  for (const s of [-1, 1]) {
+    const a = across ? [x + Math.min(s * .4, s * 3.9), z - 3.9, x + Math.max(s * .4, s * 3.9), z + 3.9] : [x - 3.9, z + Math.min(s * .4, s * 3.9), x + 3.9, z + Math.max(s * .4, s * 3.9)], [x1, z1, x2, z2] = b.area(...a), h = { x1, z1, x2, z2, y, phase: s > 0 ? 0 : o.every / 2, as: 'spikes', ...o }
+    for (let u = a[0] + .5; u < a[2]; u += 1.16) for (let v = a[1] + .5; v < a[3]; v += 1.16) b.look(u - .11, y, v - .11, u + .11, y + .015, v + .11, 'dark', '#0c0e0f')
+    b.gate({ trap: h }, g => { for (let u = a[0] + .5; u < a[2]; u += 1.16) for (let v = a[1] + .5; v < a[3]; v += 1.16) g.tube(u, y, v, u, y + 1.15, v, .055, 'steel', '#cdd3d5', { sides: 5, r2: .006, cap: false }) })
+    k.traps.push(h)
+  }
+}
 const INSIDE = {
   // Blades on long arms, each in a lane of its own.
   blades(b, k, c, o, r) {
@@ -190,14 +200,11 @@ const INSIDE = {
   // Fire out of the floor, first here and then there.
   fire(b, k, c, o, r) { const { x, y, z } = c, every = between(r, 4.5, 6), a = 1.5; for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) if ((i + j) % 2 === 0 && (i || j)) k.trap(x + i * 2.6 - a * .7, z + j * 2.6 - a * .7, x + i * 2.6 + a * .7, z + j * 2.6 + a * .7, y, { ...o, every, on: 1.7, phase: ((i + 1) * 2 + j + 1) * every / 8 }) },
   // Out of the floor, in one half of the room and then in the other.
-  spikes(b, k, c, o, r) {
-    const { x, y, z } = c, every = between(r, 6, 8), across = r() < .5
-    for (const s of [-1, 1]) {
-      const a = across ? [x + Math.min(s * .4, s * 3.9), z - 3.9, x + Math.max(s * .4, s * 3.9), z + 3.9] : [x - 3.9, z + Math.min(s * .4, s * 3.9), x + 3.9, z + Math.max(s * .4, s * 3.9)], [x1, z1, x2, z2] = b.area(...a), h = { x1, z1, x2, z2, y, every, on: 1.3, phase: s > 0 ? 0 : every / 2, ...o, as: 'spikes', dmg: 24 }
-      for (let u = a[0] + .5; u < a[2]; u += 1.16) for (let v = a[1] + .5; v < a[3]; v += 1.16) b.look(u - .11, y, v - .11, u + .11, y + .015, v + .11, 'dark', '#0c0e0f')
-      b.gate({ trap: h }, g => { for (let u = a[0] + .5; u < a[2]; u += 1.16) for (let v = a[1] + .5; v < a[3]; v += 1.16) g.tube(u, y, v, u, y + 1.15, v, .055, 'steel', '#cdd3d5', { sides: 5, r2: .006, cap: false }) })
-      k.traps.push(h)
-    }
+  spikes(b, k, c, o, r) { teeth(b, k, c, r, { ...o, every: between(r, 6, 8), on: 1.3, dmg: 24 }) },
+  // Here they sleep, until somebody makes a noise: under whoever fires.
+  hush(b, k, c, o, r) {
+    const { x, y, z } = c; teeth(b, k, c, r, { ...o, every: 9, on: 1.1, dmg: 15, ears: true, heard: -99 })
+    for (const [f, u, v] of [['s', 0, -1], ['n', 0, 1], ['e', -1, 0], ['w', 1, 0]]) { const e = W / 2 - .12; for (const s of [-1, 1]) b.sign({ x: x + u * e + Math.abs(v) * s * 3.45, y: y + 2.1, z: z + v * e + Math.abs(u) * s * 3.45, face: f, w: 1.5, h: .5, text: 'SILENCE', bg: '#7a1512' }) }
   },
   posts(b, k, c) { const { x, y, z, ink } = c; for (const s of [-1, 1]) for (const t of [-1, 1]) { const u = x + s * 1.75, v = z + t * 1.75; if (!b.free(u - .4, v - .4, u + .4, v + .4, y, y + 2)) continue; b.box(u - .32, y, v - .32, u + .32, y + H, v + .32, 'dark', '#22272a'); for (const h of [.5, 1.9, 3.3]) b.look(u - .35, y + h, v - .35, u + .35, y + h + .5, v + .35, 'glow', tone(ink, .15, '#ffffff')) } },
   walls(b, k, c) { const { x, y, z, ink } = c, put = (u1, v1, u2, v2) => { if (b.free(x + u1, z + v1, x + u2, z + v2, y, y + 2)) { b.box(x + u1, y, z + v1, x + u2, y + H, z + v2, 'dark', '#22272a'); b.look(x + u1 - .02, y + 1.3, z + v1 - .02, x + u2 + .02, y + 2.7, z + v2 + .02, 'glow', tone(ink, .2, '#ffffff')) } }; put(-.1, 1.4, .1, 3.2); put(-.1, -3.2, .1, -1.4); put(1.4, -.1, 3.2, .1); put(-3.2, -.1, -1.4, .1) },

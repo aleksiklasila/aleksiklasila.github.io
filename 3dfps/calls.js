@@ -24,6 +24,7 @@ export function called(g, e, { all, play, own }) {
     if (g.map.shifts) { play('lift', 1.4); play('thud', 1.6) }
     all((s, me) => { if (me.alive) s.input.rumble(.3, 200) })
   } else if (e.e === 'lift') play('lift', 1, e.ids.some(id => own(g.find(id))) ? null : p)
+  else if (e.e === 'hush') { play('click', 1.6, e); play('thud', .6, e) }
   else if (e.e === 'claw') play('claw', .8, p)
   else if (e.e === 'enter') play(e.how === 'drop' ? 'thud' : e.how === 'rise' ? 'hit-dirt' : 'step-wood', e.how === 'drop' ? .7 : 1.1, e)
   else if (e.e === 'quake') { play('thud', 2, e); play('boom', .5, e) }

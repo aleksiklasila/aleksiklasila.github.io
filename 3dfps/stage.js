@@ -8,6 +8,7 @@
 //   traps    { x1, z1, x2, z2, y, gate, every, on, phase, from, until }: hot at times
 //            Or one that moves over that ground: { axis, a, b, deep, high, dmg, as }, from
 //            a to b while it is on. as: 'wire' to jump over, 'train' to keep away from
+//            Or one that listens: { ears: true, heard }, hot a moment after a shot in it
 //   lifts    { a, b, half, from, until }: whoever stands in one at a gets to b
 //   pace     { gap, most, burst, lull, swift }: how they come. gap: times as long between
 //            two of them, most: times as many at once, burst and lull: so many in a
@@ -34,7 +35,9 @@ export function shut(g, n, t, was = n - 1) {
   if (g.shut !== undefined && n >= g.shut && !closes(g.shut)) return true
   return g.open === undefined ? g.shut === undefined : n < g.open || was < g.open && t < (g.late || 0)
 }
-export const hot = (h, n, t) => has(h, n) && (t + h.phase) % h.every < h.on
+export const hot = (h, n, t) => has(h, n) && (h.ears ? t >= h.heard + WAKES && t < h.heard + WAKES + h.on : (t + h.phase) % h.every < h.on)
+// How long after a noise.
+const WAKES = .75
 // Where one that moves is now.
 export function goes(h, t) { const u = (t + h.phase) % h.every / h.on, v = 1 - Math.abs(u * 2 - 1); return u > 1 ? null : h.back ? h.a + (h.b - h.a) * v * v * (3 - 2 * v) : h.a + (h.b - h.a) * u }
 // About to get hot, for a sign that it does.
@@ -55,6 +58,7 @@ export class Stage {
     this.was = 0
     this.since = f.time
     this.state = []
+    this.quiet()
     this.rides = (f.map.lifts || []).map(() => 0)
     this.set(true)
   }
@@ -65,7 +69,10 @@ export class Stage {
   regions() { return this.map.regions.filter(o => this.lives(o)) }
   // The part that the others lead to.
   newest() { return this.map.regions.filter(o => has(o, this.n)).reduce((a, b) => !a || (b.from ?? 0) >= (a.from ?? 0) ? b : a, null) }
-  go(n) { this.was = this.n; this.n = n; this.since = this.f.time; return this.set() }
+  go(n) { this.was = this.n; this.n = n; this.since = this.f.time; this.quiet(); return this.set() }
+  quiet() { for (const h of this.map.traps || []) if (h.ears) h.heard = -99 }
+  // Which of those that listen has heard it there, or -1.
+  hears(p) { return (this.map.traps || []).findIndex(h => h.ears && has(h, this.n) && this.t > h.heard + h.on + 1.3 && p.x > h.x1 && p.x < h.x2 && p.z > h.z1 && p.z < h.z2 && Math.abs(p.y - h.y) < 2) }
 
   // Makes the world as it has to be now. Gives the gates that changed.
   set(all) {

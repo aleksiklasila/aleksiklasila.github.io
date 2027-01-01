@@ -306,3 +306,17 @@ test('a guest sees the same stages in a short game, and the way out at its end',
     assert.equal(m.stage.n, 21); assert.ok(m.map.exit)
   }
 })
+
+test('a room that listens wakes up under whoever fires, once at a time', () => {
+  for (let s = 0; ; s++) {
+    const m = prepare('cube', s), h = m.traps.find(t => t.ears); if (!h) continue
+    const g = new Horde({ map: m, mode: 'horde', goal: 20, level: 0 }), p = g.add({ name: 'A', kit: ['mako', 'stub'] }); g.stage.go(h.from)
+    p.x = (h.x1 + h.x2) / 2; p.z = (h.z1 + h.z2) / 2; p.y = h.y
+    const count = () => g.events.filter(e => e.e === 'hush').length
+    g.time += 9; assert.equal(g.stage.trap(p), undefined)
+    g.say({ e: 'shot', p: p.id }); g.say({ e: 'shot', p: p.id }); assert.equal(count(), 1); assert.equal(g.stage.trap(p), undefined)
+    g.time += 1; assert.equal(g.stage.trap(p), h)
+    g.time += 3; assert.equal(g.stage.trap(p), undefined); g.say({ e: 'shot', p: p.id }); assert.equal(count(), 2)
+    return
+  }
+})
