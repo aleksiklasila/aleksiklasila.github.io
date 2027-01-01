@@ -529,7 +529,7 @@ function frame(now) {
   if (set.sharp === 'auto' && !document.hidden) view.keepUp(ms)
   if (set.speed) speed(ms, performance.now() - began)
 }
-view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on) play('fire', 1, at) }
+view.onGate = (g, on) => { if (!game) return; const b = g.boxes[0] || g.trap, at = { x: (b.x1 + b.x2) / 2, y: b.y1 ?? b.y, z: (b.z1 + b.z2) / 2 }; if (!g.trap) play('gate', 1.6, at); else if (!on && !g.trap.axis) play(g.trap.as === 'spikes' ? 'stab' : 'fire', 1, at) }
 // Steps of everyone, by how far they went.
 let beat = 0
 function sounds(g) {

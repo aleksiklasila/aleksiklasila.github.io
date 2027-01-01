@@ -47,7 +47,7 @@ const REACH = 1.45, HIT = .38, AGAIN = 1
 export function summon(g, kind, [x, y, z], { round = 1, hard = 1, many = 1, ...more } = {}) {
   const k = ZEDS[kind], p = g.add({ name: k.name, bot: true, zed: kind, size: k.size, look: g.dice() * 8 | 0, team: 2, ...more })
   g.place(p, x, y, z, g.dice() * 6.28)
-  Object.assign(p, { life: 1, safe: 0, hp: Math.round((k.hp + k.up * round) * hard * (k.boss ? .55 + .45 * many : 1)), pace: (k.pace[0] + g.dice() * (k.pace[1] - k.pace[0])) * (kind === 'walker' ? 1 + round * .012 : 1), claws: k.claw * (.75 + .25 * hard) })
+  Object.assign(p, { life: 1, safe: 0, hp: Math.round((k.hp + k.up * round) * hard * (k.boss ? .55 + .45 * many : 1)), pace: (k.pace[0] + g.dice() * (k.pace[1] - k.pace[0])) * (kind === 'walker' ? (1 + round * .012) * (g.map.pace?.swift || 1) : 1), claws: k.claw * (.75 + .25 * hard) })
   p.most = p.hp
   p.high = highOf(p)
   p.brain = new Dead(p, g.map.nav)
@@ -68,8 +68,11 @@ export class Dead {
     this.cool = 2 + Math.random() * 3; this.rush = 0; this.roar = 0
   }
   reset() { }
-  hears() { }
+  hears(by, far) { if (this.sleeps && Math.hypot(by.x - this.p.x, by.z - this.p.z) < Math.min(far * .25, 13)) this.sleeps = 0 }
+  // Lies there until somebody comes near, or is loud, or it has been long enough.
+  rests(g) { const { p } = this; p.vx = p.vz = 0; if (this.wakes) { if ((this.wakes -= STEP) <= 0) this.sleeps = this.wakes = 0; return } p.low = 1; if ((this.sleeps -= STEP) <= 0 || this.tick % 7 === 0 && g.soldiers.some(q => q.alive && !q.zed && Math.hypot(q.x - p.x, (q.y - p.y) * 2, q.z - p.z) < 6.5)) { this.sleeps = 1; this.wakes = .8; p.low = 0; g.say({ e: 'roar', p: p.id }) } }
   struck(by, head) {
+    if (this.sleeps) { this.sleeps = 0; this.p.low = 0 }
     this.hurt = .16
     if (this.habit === HABITS.rats && !(this.dart > 0)) { this.dart = .32; this.side = Math.random() < .5 ? 1 : -1 }
     if (this.habit === HABITS.crab && head && !(this.shut > -1.2)) this.shut = 1.1
@@ -80,6 +83,7 @@ export class Dead {
   step(g) {
     const { p, k } = this
     this.tick++
+    if (this.sleeps > 0) { this.rests(g); return }
     if (this.vault) { this.climb(); return }
     if (this.tick % 9 === 0) this.look(g)
     if (this.stun > 0) { this.stun -= STEP; p.guard = false; walk(g.world, p, { x: 0, z: 0, low: true }, STEP, 0); if (this.stun <= 0) p.open = false; return }
@@ -169,12 +173,13 @@ export class Dead {
   }
 
   // Through a window or up a wall. It cannot be stopped, but shot at.
-  leap(v, to) { const { p } = this; this.vault = { from: [p.x, p.y, p.z], over: v.over, b: v.b, t: 0, time: v.time || .9, to } }
+  leap(v, to) { const { p } = this; this.vault = { from: [p.x, p.y, p.z], over: v.over, b: v.b, t: 0, time: v.time || .9, to, how: v.how } }
   climb() {
     const { p, vault: v } = this
     v.t = Math.min(1, v.t + STEP / v.time)
-    const l = [v.from, ...v.over, v.b], u = v.t * (l.length - 1), i = Math.min(l.length - 2, u | 0), k = u - i, a = l[i], b = l[i + 1]
-    p.yaw = yawTo(v.b[0] - v.from[0], v.b[2] - v.from[2])
+    // Whoever falls gets faster.
+    const l = [v.from, ...v.over, v.b], u = (v.how === 'drop' ? v.t ** 1.7 : v.t) * (l.length - 1), i = Math.min(l.length - 2, u | 0), k = u - i, a = l[i], b = l[i + 1]
+    if (Math.hypot(v.b[0] - v.from[0], v.b[2] - v.from[2]) > .1) p.yaw = yawTo(v.b[0] - v.from[0], v.b[2] - v.from[2])
     p.vx = p.vy = p.vz = 0; p.ground = true
     ;[p.x, p.y, p.z] = a.map((s, j) => s + (b[j] - s) * k)
     if (v.t >= 1) { this.vault = null; this.at = v.to; this.to = null }

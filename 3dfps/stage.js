@@ -2,10 +2,17 @@
 // water rises, lifts go. All of it follows from two numbers, which stage it is
 // and since when, so that the host and its guests agree without a word. Any mode
 // can use it: a map may have
-//   gates    { id, open, shut, late, boxes }: solid until stage open, and again from shut on
+//   gates    { id, open, shut, late, boxes }: solid until stage open, and again from shut on.
+//            when: [[from, until], ...] instead, for one that opens more than once
 //   regions  { x1, z1, x2, z2, y1, y2, from, until, at }: where one may be
 //   traps    { x1, z1, x2, z2, y, gate, every, on, phase, from, until }: hot at times
+//            Or one that moves over that ground: { axis, a, b, deep, high, dmg, as }, from
+//            a to b while it is on. as: 'wire' to jump over, 'train' to keep away from
 //   lifts    { a, b, half, from, until }: whoever stands in one at a gets to b
+//   pace     { gap, most, burst, lull, swift }: how they come. gap: times as long between
+//            two of them, most: times as many at once, burst and lull: so many in a
+//            row and then so many seconds of nothing, swift: how fast the plain ones are
+//   lies     how many of them lie about in a part that opens, and get up
 //   flood    [[stage, y], ...]: how high the water is
 import { STEP, clamp } from './shared.js'
 
@@ -18,10 +25,13 @@ export const has = (o, n) => (o.from ?? 0) <= n && (o.until ?? 99) >= n
 // Whether a gate is there now.
 export function shut(g, n, t) {
   if (g.trap) return !hot(g.trap, n, t)
+  if (g.when) return !g.when.some(([a, b]) => n >= a && n <= b && (n > a || t >= (g.late || 0)) || n === b + 1 && t <= GRACE)
   if (g.shut !== undefined && (n > g.shut || n === g.shut && t > GRACE)) return true
   return g.open === undefined ? g.shut === undefined : n < g.open || n === g.open && t < (g.late || 0)
 }
 export const hot = (h, n, t) => has(h, n) && (t + h.phase) % h.every < h.on
+// Where one that moves is now.
+export function goes(h, t) { const u = (t + h.phase) % h.every / h.on; return u > 1 ? null : h.back ? h.a + (h.b - h.a) * (1 - Math.abs(u * 2 - 1)) : h.a + (h.b - h.a) * u }
 // About to get hot, for a sign that it does.
 export const water = (map, n, t) => {
   if (!map.flood) return -Infinity
@@ -75,11 +85,20 @@ export class Stage {
   }
 
   // The floor there that is hot, or is within a moment. edge: also so far beside it.
-  burns(p, edge = 0, soon = .8) { return this.map.traps?.find(h => (hot(h, this.n, this.t) || hot(h, this.n, this.t + soon)) && p.y < h.y + .6 && p.y > h.y - .5 && p.x > h.x1 - edge && p.x < h.x2 + edge && p.z > h.z1 - edge && p.z < h.z2 + edge) }
+  burns(p, edge = 0, soon = .8) { return this.map.traps?.find(h => h.as !== 'wire' && (hot(h, this.n, this.t) || hot(h, this.n, this.t + (h.as ? 3 : soon))) && p.y < h.y + .6 && p.y > h.y - .5 && p.x > h.x1 - edge && p.x < h.x2 + edge && p.z > h.z1 - edge && p.z < h.z2 + edge) }
+  // The trap that someone is in. What moves has to be there as well.
+  trap(p) {
+    return this.map.traps?.find(h => {
+      if (!hot(h, this.n, this.t) || p.x < h.x1 || p.x > h.x2 || p.z < h.z1 || p.z > h.z2 || p.y < h.y - .5 || p.y > h.y + (h.high || .6)) return false
+      return !h.axis || Math.abs(p[h.axis] - goes(h, this.t)) < h.deep
+    })
+  }
+  // A wire that is about to be at someone: time to jump.
+  wire(p) { return this.map.traps?.some(h => h.as === 'wire' && hot(h, this.n, this.t) && p.x > h.x1 && p.x < h.x2 && p.z > h.z1 && p.z < h.z2 && Math.abs(p.y - h.y) < 1 && Math.abs(p[h.axis] - goes(h, this.t + .22)) < .5) }
   // What is wrong with where someone is: 'out', 'water', 'hot', or nothing.
   peril(p) {
     if (p.y + 1.35 < this.water) return 'water'
-    if (this.map.traps?.some(h => hot(h, this.n, this.t) && p.y < h.y + .6 && p.y > h.y - .5 && inside({ ...h, y1: undefined, y2: undefined }, p))) return 'hot'
+    if (this.trap(p)) return 'hot'
     return this.regions().some(o => inside(o, p)) ? '' : 'out'
   }
   // Seconds until the place that someone is at is lost, or 0.

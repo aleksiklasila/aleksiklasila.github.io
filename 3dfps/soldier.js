@@ -145,7 +145,8 @@ export class Soldier extends Frame {
   show(p, dt) {
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), ahead = -(p.vx * sin + p.vz * cos), aside = p.vx * cos - p.vz * sin, speed = Math.hypot(ahead, aside)
     this.root.position.set(p.x, p.y, p.z)
-    if (p.alive) this.down = 0; else this.down = Math.min(1, this.down + dt * 3)
+    // The dead may only have been lying there.
+    if (p.alive) this.down = this.own ? Math.max(0, this.down - dt * 1.4) : 0; else this.down = Math.min(1, this.down + dt * 3)
     const f = this.down * this.down * (3 - 2 * this.down), up = 1 - f
     this.low += ((p.low || 0) - this.low) * Math.min(1, dt * 14)
     this.root.rotation.y = p.yaw

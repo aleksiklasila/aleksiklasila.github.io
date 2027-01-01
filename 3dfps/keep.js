@@ -21,6 +21,10 @@ export class Keep {
   hold(x, y, z) { const [X, Z] = this.b.at(x, z); this.holds.push([X, y, Z]) }
   // One that comes along these points: over a rail, out of a high window.
   comes(points, o) { const l = points.map(([x, y, z]) => { const [X, Z] = this.b.at(x, z); return [X, y, Z] }), [x, y, z] = l[0]; this.holes.push({ x, y, z, over: l.slice(1, -1), to: l.at(-1), time: 1.4, ...o }) }
+  // Up through the floor: out of a manhole, a grate, or the bare ground.
+  rises(x, y, z, o = {}) { this.comes([[x, y - 2, z], [x, y, z]], { how: 'rise', time: 1.5, near: 3.2, ...o }); this.b.take(x - .9, z - .9, x + .9, z + .9, y, y + 2, 'way') }
+  // Down from above. (x2, z2): where its feet land, if that is not right below.
+  drops(x, top, z, y, o = {}, x2 = x, z2 = z) { const edge = Math.hypot(x2 - x, z2 - z) > .1; this.comes([[x, top, z], ...edge ? [[x + (x2 - x) * .5, top, z + (z2 - z) * .5]] : [], [x2, y, z2]], { how: 'drop', time: .35 + Math.sqrt((top - y) / 9.5) * (edge ? 1.5 : 1), near: 3, ...o }); this.b.take(x2 - .8, z2 - .8, x2 + .8, z2 + .8, y, y + 2, 'way') }
   // A way only they take. over: points in between.
   vault(a, b, over, o) { const p = v => { const [x, z] = this.b.at(v[0], v[2]); return [x, v[1], z] }; this.vaults.push({ a: p(a), b: p(b), over: over.map(p), ...o }) }
   lift(a, b, half, o) { const p = v => { const [x, z] = this.b.at(v[0], v[2]); return [x, v[1], z] }; this.lifts.push({ a: p(a), b: p(b), half, ...o }) }
@@ -30,6 +34,13 @@ export class Keep {
     this.b.look(x1, y, z1, x2, y + .03, z2, 'grate', '#8a4a3a')
     this.b.gate({ trap: h }, k => { k.look(x1 + .1, y + .03, z1 + .1, x2 - .1, y + .1, z2 - .1, 'glow', '#ff7a2a') })
     this.traps.push(h)
+  }
+  // One that goes over the floor: f draws it where it is in the middle of its way.
+  sweep(x1, z1, x2, z2, y, axis, o, f) {
+    const { b } = this, [a, c, d, e] = b.area(x1, z1, x2, z2), ax = b.sw ? axis === 'x' ? 'z' : 'x' : axis, lo = ax === 'x' ? a : c, hi = ax === 'x' ? d : e
+    const h = { x1: a, z1: c, x2: d, z2: e, y, from: 0, until: 99, every: 5, on: 5, phase: 0, axis: ax, a: lo, b: hi, mid: (lo + hi) / 2, ...o }
+    b.gate({ trap: h }, f); this.traps.push(h)
+    return h
   }
   get parts() { const { regions, holes, vaults, traps, lifts, holds } = this; return { regions, holes, vaults, traps, lifts, holds, gates: this.b.gates } }
 
@@ -102,7 +113,8 @@ export const step = { e: [1, 0], w: [-1, 0], s: [0, 1], n: [0, -1] }
 
 // A way over a grid that never crosses itself: n squares of w by d, each
 // [i, j, face where it goes on]. Not always all of them can be had: then null.
-export function snake(r, w, d, n, start) {
+// straight: how often it goes on as it came.
+export function snake(r, w, d, n, start, straight = 0) {
   const used = new Set(), way = [], dirs = [['e', 1, 0], ['w', -1, 0], ['s', 0, 1], ['n', 0, -1]]
   let tries = 0
   const go = (i, j) => {
@@ -110,7 +122,9 @@ export function snake(r, w, d, n, start) {
     used.add(i + j * w); way.push([i, j, ''])
     if (way.length === n) return true
     const at = way.length - 1
-    for (const [f, x, z] of shuffle(r, dirs)) { way[at][2] = f; if (go(i + x, j + z)) return true }
+    const all = shuffle(r, dirs), was = at && way[at - 1][2]
+    if (was && r() < straight) all.sort((a, b) => (b[0] === was) - (a[0] === was))
+    for (const [f, x, z] of all) { way[at][2] = f; if (go(i + x, j + z)) return true }
     used.delete(i + j * w); way.pop()
     return false
   }

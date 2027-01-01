@@ -18,6 +18,10 @@ const M = {
   storm: { name: 'Storm at night', sun: [.45, .7, .5], glow: '#a4b6c8', power: .5, low: [.11, .14, .18], top: [.04, .055, .08], haze: '#1a222b', far: [9, 80], clouds: .2, above: '#8b9cb2', below: '#474f56', fill: 2.2, wet: 1, fall: 'rain', lamps: 2.2 },
   ember: { name: 'The city burns', sun: [-.7, .32, -.4], glow: '#ff9a5c', power: 1.2, low: [.42, .2, .12], top: [.08, .07, .1], haze: '#4a2e28', far: [12, 85], clouds: .3, above: '#a08a94', below: '#5d4c46', fill: 2.6, wet: .4, lamps: 2 },
   under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 1.5, wet: 0, lamps: 1.2 },
+  // Inside of something: white light, and the colors of the walls.
+  clean: { name: 'Inside', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.09, .1, .11], top: [.04, .05, .06], haze: '#101417', far: [14, 70], clouds: .2, above: '#c3ccd2', below: '#a7abad', fill: 2.7, wet: 0, lamps: 1.5, lampInk: [.94, .97, 1] },
+  // No light but the one in the hand.
+  black: { name: 'Pitch dark', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.012, .014, .016], top: [.005, .005, .008], haze: '#07090a', far: [9, 44], clouds: .2, above: '#73818c', below: '#5a5650', fill: .42, wet: .5, lamps: 1, torch: 1.5, lampInk: [1, .66, .34] },
   lit: { name: 'Under a roof', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.2, .24, .27], top: [.1, .12, .14], haze: '#39434a', far: [16, 95], clouds: .2, above: '#aebac4', below: '#7d7c78', fill: 2.6, wet: 0, lamps: 1.5 }
 }
 // What there is at each place, by time of day. any: how often which, when the
@@ -33,8 +37,8 @@ const OF = {
   house: { any: ['night', 'fog', 'night', 'storm'], day: ['gray', 'rain'], dusk: ['dusk'], night: ['night', 'fog', 'storm'] },
   street: { any: ['ember', 'night', 'dusk', 'fog'], day: ['gray', 'rain'], dusk: ['dusk', 'ember'], night: ['night', 'fog'] },
   ferry: { any: ['storm', 'rain'], day: ['rain', 'gray'], dusk: ['dusk'], night: ['storm', 'moon'] },
-  tunnel: { any: ['under'] },
-  cube: { any: ['under', 'lit'], day: ['lit'], night: ['under'] }
+  tunnel: { any: ['black'] },
+  cube: { any: ['clean'] }
 }
 export const TIMES = { any: 'By layout', day: 'Day', dusk: 'Evening', night: 'Night' }
 export const timesOf = site => Object.keys(TIMES).filter(k => OF[site][k])

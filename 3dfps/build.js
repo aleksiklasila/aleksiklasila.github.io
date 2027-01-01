@@ -52,11 +52,11 @@ export class Build {
 
   // A shutter: f builds it, shut. (x, z) is its middle, w how wide it is, along x
   // or z, and h how far it goes up.
-  door(x, z, along, w, h, f, near = 2.5) {
+  door(x, z, along, w, h, f, near = 2.5, y = 0) {
     const n = this.solids.length, k = this.looks.length, id = 1000 + this.doors.length, [X, Z] = this.at(x, z), t = (along === 'x') !== this.sw
     f(this)
     for (const b of this.looks.slice(k)) b.gate = id
-    this.doors.push({ id, x: X, z: Z, y: 0, h, near, dx: t ? w / 2 : 0, dz: t ? 0 : w / 2, open: 0, wait: 0, boxes: this.solids.slice(n).map(b => { b.gate = id; return [b, b.y1, b.y2] }) })
+    this.doors.push({ id, x: X, z: Z, y, h, near, dx: t ? w / 2 : 0, dz: t ? 0 : w / 2, open: 0, wait: 0, boxes: this.solids.slice(n).map(b => { b.gate = id; return [b, b.y1, b.y2] }) })
   }
 
   // Where a point is on the map.

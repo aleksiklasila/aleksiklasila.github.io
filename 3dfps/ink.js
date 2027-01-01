@@ -37,8 +37,16 @@ vec3 grimy(vec3 c, vec3 t, float ao, float wall) {
   float d = clamp(t.g * 1.7 - .62 + (1. - ao) * .55, 0., 1.) * .62 + t.b * wall * .34;
   return c * mix(vec3(1.), vec3(.58, .54, .56), smoothstep(.3, .35, d) * .32 + smoothstep(.55, .6, d) * .24);
 }`
+// The light in a hand: a bright middle, a ring around it, and less far off.
+const TORCH = `
+uniform vec3 torchAt, torchTo, torchInk;
+vec3 torched(vec3 p, vec3 n) {
+  if (torchInk.r < .001) return vec3(0.);
+  vec3 l = p - torchAt; float d = length(l); l /= d; float a = dot(l, torchTo);
+  return torchInk * (smoothstep(.86, .9, a) * .45 + smoothstep(.945, .96, a) * .55 + smoothstep(.5, .95, a) * .1) * (.35 + .65 * max(dot(n, -l), 0.)) / (1. + d * d * .009) * smoothstep(46., 20., d);
+}`
 const LIGHT = `
-uniform vec3 sunAt, sunInk, above, below;
+uniform vec3 sunAt, sunInk, above, below, lampInk;
 vec3 sunny(vec3 n) { return sunInk * max(dot(n, sunAt), 0.); }
 vec3 sky(vec3 n) { return mix(below, above, n.y * .5 + .5); }`
 // Light on a body: two steps of sun, two of the sky, a bright rim and a hard spot
@@ -47,7 +55,7 @@ vec3 sky(vec3 n) { return mix(below, above, n.y * .5 + .5); }`
 const BODY = `
 vec3 bodied(vec3 c, vec3 N, vec3 E, vec3 up, float open, float on, float gloss) {
   float s = dot(N, sunAt), h = dot(N, up), lit = (smoothstep(.06, .1, s) * .74 + smoothstep(.56, .6, s) * .26) * on, a = smoothstep(-.34, -.28, h) * .55 + smoothstep(.42, .48, h) * .45, r = 1. - max(dot(N, E), 0.);
-  vec3 l = mix(below * vec3(.66, .7, .86), above, a) * (.45 + .55 * open) + sunInk * lit * .85 + vec3(1., .82, .58) * (.25 + .8 * a) * (1. - open) * .42;
+  vec3 l = mix(below * vec3(.66, .7, .86), above, a) * (.45 + .55 * open) + sunInk * lit * .85 + lampInk * (.25 + .8 * a) * (1. - open) * .42;
   vec3 o = c * (l + .03) + (above * (.12 + .2 * open) + sunInk * lit * .2) * smoothstep(.62, .68, r) * (.3 + .7 * a) * (.12 + c * .8);
   float p = max(dot(N, normalize(E + sunAt)) * step(.01, on * sunInk.r), dot(N, normalize(E + up)) * .975);
   return o + gloss * smoothstep(.925, .94, p) * (above * .24 + sunInk * on * .2);
@@ -79,6 +87,9 @@ export class Ink {
     const v = value => ({ value })
     this.fog = { fogInk: v(new Color()), fogAt: v(new Vector3(60, 420, 0)) }
     this.lights = { sunAt: air.sun, sunInk: v(new Color()), above: v(new Color()), below: v(new Color()) }
+    // What lamps shine like, and the light in someone's hand: where, which way, how much.
+    this.lights.lampInk = v(new Color(1, .82, .58))
+    this.torch = { torchAt: v(new Vector3()), torchTo: v(new Vector3(0, 0, -1)), torchInk: v(new Color(0, 0, 0)) }
     this.air = air
     // shadeBy: how wide the edge of a shadow is smoothed, 0 for one look only.
     this.shade = { shadeMap: v(null), shadeAt: v(new Matrix4()), shadeBy: v(0) }
@@ -102,10 +113,10 @@ export class Ink {
     const { air } = this, wet = WET[kind] || 0, shine = SHINE[kind] ?? .05
     return this.kept[kind] = new ShaderMaterial({
       vertexColors: true, defines: { ...(map ? { PIC: 1 } : {}), ...(wet ? { WET: wet.toFixed(2) } : {}), ...(wet || shine > .2 ? { GLOSS: 1 } : {}) },
-      uniforms: { ...this.fog, ...this.lights, ...this.shade, ...Object.fromEntries(['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has'].map(k => [k, air[k]])), pic: { value: map || null }, picAt: { value: map?.matrix }, pools: { value: this.pools }, grime: { value: air.grain } },
+      uniforms: { ...this.fog, ...this.lights, ...this.torch, ...this.shade, ...Object.fromEntries(['sun', 'skyLow', 'skyTop', 'glow', 'wet', 'lamps', 'lit', 'has'].map(k => [k, air[k]])), pic: { value: map || null }, picAt: { value: map?.matrix }, pools: { value: this.pools }, grime: { value: air.grain } },
       vertexShader: `
         attribute vec4 rim; attribute float id; uniform highp sampler2D lit; uniform float has, lamps, wet; uniform mat4 shadeAt; uniform mat3 picAt;
-        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground; varying vec4 old, edge;
+        varying vec3 base, sunned, shadeSpot, place, side, own; varying vec2 at; varying float far; varying vec3 ground; varying vec4 old, edge;
         #ifdef GLOSS
           varying vec3 back;
         #endif
@@ -113,10 +124,10 @@ export class Ink {
         void main() {
           vec3 b = has > .5 ? texelFetch(lit, ivec2(int(mod(id, ${ROW}.)), int(floor(id / ${ROW}.))), 0).rgb : vec3(.6, .6, .1);
           float ao = min(1., b.g * 1.25), open = min(1., b.r * 1.15);
-          base = color * (sky(normal) * (.5 + .6 * open) * (.52 + .48 * ao) + vec3(1., .82, .58) * b.b * lamps * 2.1 * (.5 + .5 * ao));
+          base = color * (sky(normal) * (.5 + .6 * open) * (.52 + .48 * ao) + lampInk * b.b * lamps * 2.1 * (.5 + .5 * ao));
           ${kind === 'screen' ? 'base += vec3(.062, .457, .8);' : ''}
           edge = rim; old = vec4(grimeAt(position, normal), ao, step(abs(normal.y), .7));
-          sunned = color * sunny(normal);
+          sunned = color * sunny(normal); own = color * (.55 + .45 * ao); side = normal; place = (modelMatrix * vec4(position, 1.)).xyz;
           vec4 q = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * q; far = haze(-q.z);
           #ifdef GLOSS
           vec3 eye = normalize(cameraPosition - position), r = reflect(-eye, normal); float g = 1. - max(dot(normal, eye), 0.), g2 = g * g;
@@ -132,7 +143,7 @@ export class Ink {
         }`,
       fragmentShader: `
         uniform highp sampler2DShadow shadeMap; uniform highp float shadeBy; uniform sampler2D pic, pools; uniform float wet; uniform vec3 fogInk;
-        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground; varying vec4 old, edge; uniform sampler2D grime; ${TONE} ${GRIME}
+        varying vec3 base, sunned, shadeSpot; varying vec2 at; varying float far; varying vec3 ground; varying vec4 old, edge; uniform sampler2D grime; varying vec3 place, side, own; ${TONE} ${GRIME} ${TORCH}
         #ifdef GLOSS
           varying vec3 back;
         #endif
@@ -146,7 +157,7 @@ export class Ink {
         void main() {
           float shine = ${shine.toFixed(3)}, on = shaded();
           // Shade is cool.
-          vec3 light = base * mix(vec3(.88, .95, 1.14), vec3(1.), on) + sunned * on, t = texture2D(grime, old.xy).rgb;
+          vec3 light = base * mix(vec3(.88, .95, 1.14), vec3(1.), on) + sunned * on + own * torched(place, side), t = texture2D(grime, old.xy).rgb;
           #ifdef PIC
             light *= texture2D(pic, at).rgb;
           #endif
@@ -169,14 +180,14 @@ export class Ink {
   // Who moves on the map. own: their light and their bones.
   cloth(own, bones) {
     return new ShaderMaterial({
-      vertexColors: true, uniforms: { ...this.fog, ...this.lights, ...own, grain: { value: this.air.grain } },
-      vertexShader: `attribute vec3 bone; attribute vec4 feel; uniform mat4 bones[${bones}]; varying vec3 ink, n, eye; varying vec4 at; varying float far; ${HAZE}
+      vertexColors: true, uniforms: { ...this.fog, ...this.lights, ...this.torch, ...own, grain: { value: this.air.grain } },
+      vertexShader: `attribute vec3 bone; attribute vec4 feel; uniform mat4 bones[${bones}]; varying vec3 ink, n, eye, place; varying vec4 at; varying float far; ${HAZE}
         void main() {
           mat4 own = bones[int(bone.x)] * (1. - bone.z) + bones[int(bone.y)] * bone.z; vec4 w = modelMatrix * own * vec4(position, 1.), q = viewMatrix * w; gl_Position = projectionMatrix * q;
-          n = mat3(own) * normal; eye = cameraPosition - w.xyz; ink = color; at = feel; far = haze(-q.z);
+          n = mat3(own) * normal; eye = cameraPosition - w.xyz; place = w.xyz; ink = color; at = feel; far = haze(-q.z);
         }`,
-      fragmentShader: `uniform sampler2D grain; uniform vec3 fogInk, sunAt, sunInk, above, below; uniform float sunny_, room; varying vec3 ink, n, eye; varying vec4 at; varying float far; ${TONE} ${GRAIN} ${BODY}
-        void main() { gl_FragColor = vec4(mix(tone(bodied(grained(ink, at.xyz, 1.), normalize(n), normalize(eye), vec3(0., 1., 0.), room, sunny_, at.w), 1.32), fogInk, far), 1.); }`
+      fragmentShader: `uniform sampler2D grain; uniform vec3 fogInk, sunAt, sunInk, above, below, lampInk; uniform float sunny_, room; varying vec3 ink, n, eye, place; varying vec4 at; varying float far; ${TONE} ${GRAIN} ${BODY} ${TORCH}
+        void main() { vec3 c = grained(ink, at.xyz, 1.), N = normalize(n); gl_FragColor = vec4(mix(tone(bodied(c, N, normalize(eye), vec3(0., 1., 0.), room, sunny_, at.w) + c * torched(place, N), 1.32), fogInk, far), 1.); }`
     })
   }
   // The line around them: the same body a little larger, seen from inside.
@@ -196,9 +207,9 @@ export class Ink {
   hands() {
     const v = value => ({ value })
     return new ShaderMaterial({
-      vertexColors: true, uniforms: { sunAt: v(new Vector3(-.5, 1, .6).normalize()), sunInk: v(new Color()), above: v(new Color()), below: v(new Color()), grain: v(this.air.grain) },
+      vertexColors: true, uniforms: { sunAt: v(new Vector3(-.5, 1, .6).normalize()), sunInk: v(new Color()), above: v(new Color()), below: v(new Color()), lampInk: this.lights.lampInk, grain: v(this.air.grain) },
       vertexShader: 'attribute vec4 feel; varying vec3 ink, n, eye; varying vec4 at; void main() { n = normalMatrix * normal; vec4 q = modelViewMatrix * vec4(position, 1.); eye = -q.xyz; at = feel; gl_Position = projectionMatrix * q; ink = color; }',
-      fragmentShader: `uniform sampler2D grain; uniform vec3 sunAt, sunInk, above, below; varying vec3 ink, n, eye; varying vec4 at; ${TONE} ${GRAIN} ${BODY}
+      fragmentShader: `uniform sampler2D grain; uniform vec3 sunAt, sunInk, above, below, lampInk; varying vec3 ink, n, eye; varying vec4 at; ${TONE} ${GRAIN} ${BODY}
         void main() { gl_FragColor = vec4(tone(bodied(grained(ink, at.xyz, 1. - at.w * .5), normalize(n), normalize(eye), vec3(0., 1., 0.), 1., 1., at.w), 1.25), 1.); }`
     })
   }

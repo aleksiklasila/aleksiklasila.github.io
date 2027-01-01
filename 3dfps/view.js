@@ -18,7 +18,7 @@ import { Undead, ready, infected } from './undead.js'
 import { Beast, beast, breed } from './beasts.js'
 import { formOf } from './zeds.js'
 import { Eyes } from './eyes.js'
-import { shut, hot } from './stage.js'
+import { shut, hot, goes } from './stage.js'
 import { Cam } from './cam.js'
 import { Pace } from './pace.js'
 import { Fx } from './fx.js'
@@ -38,6 +38,16 @@ const SHADES = 44
 // How long the fallen are there, and how fast they go.
 const LIES = .65, FADES = .22
 const PACK = { heal: ['#b23a34', '#ff6a5a'], few: ['#5c6b3c', '#a4e05a'], all: ['#c98a2a', '#ffb84d'] }
+
+// What one sees where one of them comes out: earth, or dust where it lands.
+function fxOf(fx, d, dt, map) {
+  const rnd = (a, b) => a + Math.random() * (b - a), v = rnd(.16, .3), wet = map.site === 'ferry'
+  if (d.how === 'rise' && Math.random() < dt * 40) {
+    for (let i = 0; i < 2; i++) fx.dot({ x: d.x + rnd(-.45, .45), y: d.y + .05, z: d.z + rnd(-.45, .45), vx: rnd(-1.4, 1.4), vy: rnd(1.4, 4), vz: rnd(-1.4, 1.4), r: v, g: v * (wet ? 1.3 : .8), b: v * (wet ? 1.5 : .62), size: rnd(.03, .09), life: rnd(.4, .8), fall: 11 })
+    if (Math.random() < .4) fx.dot({ x: d.x + rnd(-.5, .5), y: d.y + .1, z: d.z + rnd(-.5, .5), vy: rnd(.2, .7), r: .34, g: .3, b: .26, a: .5, size: rnd(.25, .5), grow: .7, life: rnd(.7, 1.4), drag: 1 })
+  }
+  if (d.how === 'drop' && d.t >= d.d && !d.hit) { d.hit = true; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283; fx.dot({ x: d.x, y: d.y + .08, z: d.z, vx: Math.cos(a) * 3, vy: rnd(.1, .6), vz: Math.sin(a) * 3, r: .4, g: .38, b: .36, a: .5, size: .2, grow: .9, life: rnd(.4, .8), drag: 3.5 }) } }
+}
 
 export class View {
   // smooth: with smooth edges, which cost a third of the time where there is no
@@ -196,6 +206,7 @@ export class View {
     return this.loading = this.raise(map)
   }
   async raise(map) {
+    this.digs = []
     const turn = this.turn = (this.turn || 0) + 1
     const world = this.world = map.world ??= new World(map), all = shapes(map, world), scene = this.scene, air = this.air
     const first = !this.stage
@@ -257,8 +268,10 @@ export class View {
     }
     const s = f?.stage
     for (const o of this.gated || []) {
+      const h = o.g.trap
+      if (s && h?.axis) { const at = goes(h, s.t); if (at !== null) for (const m of o.list) m.position[h.axis] = at - h.mid }
       // Sparks before the fire, for who looks where they walk.
-      if (s && o.g.trap && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
+      else if (s && h && !h.as && (hot(o.g.trap, s.n, s.t) || hot(o.g.trap, s.n, s.t + .8))) this.fx.fire(o.g.trap, hot(o.g.trap, s.n, s.t))
       const on = s ? s.state[o.g.id] : shut(o.g, 1, 99)
       if (!!on === !!o.on) continue
       o.on = on
@@ -282,6 +295,8 @@ export class View {
     s.color.set(m.glow); s.intensity = m.power
     s.position.copy(a.sun.value).multiplyScalar(130)
     this.dome_.color.set(m.above); this.dome_.groundColor.set(m.below); this.dome_.intensity = m.fill
+    this.ink.lights.lampInk.value.setRGB(...m.lampInk || [1, .82, .58]); this.halo.uniforms.ink.value.setRGB(...m.lampInk || [1, .76, .42])
+    this.ink.torch.torchInk.value.setRGB(1, .93, .78).multiplyScalar(m.torch || 0)
     for (const c of this.cams) c.weather(m)
     // The shadows get as sharp as the map allows.
     const cam = s.shadow.camera, v = this.v
@@ -716,6 +731,8 @@ export class View {
     this.air.t.value = this.time
     if (this.map.flare) this.fx.flare(...this.map.flare, dt)
     this.changes(f)
+    if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
+    if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map); return d.t < d.d + .1 })
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
     const r = this.renderer, many = this.cams.length > 1, timed = this.measures && this.watch()
     r.info.autoReset = false
@@ -725,6 +742,7 @@ export class View {
     this.cams.forEach((c, i) => {
       const hands = c.aim(f, looks[i], k, dt), [x, y, w, h] = c.part
       this.dome.position.copy(c.camera.position)
+      this.hold(c)
       if (f) this.seen(f, c.me, c.camera, 1 / Math.max(.12, Math.tan(c.camera.fov * .00873)) * .77)
       // Only the first moves on what flies, all others just look at it.
       this.fx.frame(i ? 0 : dt, c.camera.position)
@@ -738,6 +756,16 @@ export class View {
   }
 
   // Something happened in the field.
+  // The light goes where one looks, a little late, and now and then it fails for a moment.
+  hold(c) {
+    const { torchAt, torchTo, torchInk } = this.ink.torch, much = this.mood.torch
+    if (!much) return
+    const t = this.time, v = this.v.set(0, 0, -1).applyQuaternion(c.camera.quaternion), to = c.torch ??= v.clone()
+    to.lerp(v, Math.min(1, .28 + (to.distanceTo(v) > .5 ? 1 : 0))).normalize()
+    const off = Math.sin(t * .37) * Math.sin(t * .21 + 1) > .9 ? (Math.sin(t * 47) > 0 ? .25 : .9) : 1
+    torchTo.value.copy(to); torchAt.value.set(.18, -.14, 0).applyQuaternion(c.camera.quaternion).add(c.camera.position)
+    torchInk.value.setRGB(1, .93, .78).multiplyScalar(much * off * (c.me && !c.me.alive ? .5 : 1))
+  }
   event(f, e) {
     const fx = this.fx
     if (e.e === 'shot') {
@@ -764,8 +792,10 @@ export class View {
     } else if (e.e === 'stab') { for (const c of this.cams) if (c.me?.id === e.p) { c.swing = 1; c.side = !c.side }; this.people.get(e.p)?.claw?.() }
     else if (e.e === 'claw') this.people.get(e.p)?.claw?.()
     else if (e.e === 'roar') this.people.get(e.p)?.roar?.(e.act)
+    else if (e.e === 'enter') { this.people.get(e.p)?.enters?.(e.how, e.d); this.digs.push({ ...e, t: 0 }) }
     else if (e.e === 'quake') { fx.quake(e.x, e.y, e.z); for (const c of this.cams) if (c.me) c.shake = Math.max(c.shake, .09 / (1 + Math.hypot(c.me.x - e.x, c.me.z - e.z) * .15)) }
     else if (e.e === 'boom') { const o = {}, far = this.world.ray(e.x, e.y + .3, e.z, 0, -1, 0, 1.6, o); if (o.box) fx.mark(e.x, e.y + .3 - far, e.z, o.nx, o.ny, o.nz, e.acid === 2 ? 2.7 : e.acid ? 1.1 : .9, e.acid === 2 ? [.6, .62, .66] : e.acid ? [.2, .36, .03] : [.05, .04, .06], e.acid === 2 ? 2 : 1); if (e.acid) fx.acid(e.x, e.y, e.z, e.acid === 2); else for (let i = 0; i < (e.big ? 5 : 1); i++) fx.boom(e.x + (i % 3 - 1) * i * .7, e.y + i * .5, e.z + (i % 2 ? -.8 : .8) * i * .7); for (const c of this.cams) c.shake = Math.max(c.shake, .09 * (1 - c.camera.position.distanceTo(this.v.set(e.x, e.y, e.z)) / 24)) }
+    else if (e.e === 'stage' && this.map.shifts) { this.moves = 3.2; }
     else if (e.e === 'splash') fx.splash(e.x, this.map.sea, e.z)
     else if (e.e === 'hurt') for (const c of this.cams) if (c.me?.id === e.p) c.shake = Math.max(c.shake, .018)
   }

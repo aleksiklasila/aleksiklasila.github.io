@@ -111,7 +111,7 @@ export class Buddy extends Brain {
       if (p.nades > 0 && d > 7 && d < 16 && crowd > (g.round > 9 ? 4 : 5) && g.dice() < STEP * 2) { want.throws = true; this.goPitch = d * .008 }
     } else if (!foe && gun && !w.melee && gun.mag < w.mag * .6 && gun.spare) want.load = true
     this.edge(want)
-    if (g.map.traps) this.heat(g, want)
+    if (g.map.traps) { this.heat(g, want); if (p.ground && g.stage.wire(p)) want.jump = true }
     // Over the wave, if it is quick enough to see it.
     if (p.ground && wave(g, p) && (this.leaps ??= g.dice() < .35 + s.head * .8)) want.jump = true; else if (!g.waves?.length) this.leaps = undefined
     const t = turn(p.yaw, this.goYaw), go = clamp(t * 11, -speed, speed) * STEP
