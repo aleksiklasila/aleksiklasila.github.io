@@ -1077,6 +1077,18 @@ export const MORE = {
     b.gate(p, 0, 0, 'beam', [x, cup.y + BALL, z], a, { r: .19, time: 2.1, v: .55, color: '#8dffb0', path: [[p.x, y + BALL, p.z], [p.x, top, p.z], [x, top, z], [x, cup.y + BALL, z]] })
     b.hole.deco.push({ kind: 'saucer', p: b.hole.patches.indexOf(p), s: 0, t: 0, x1: x, z1: z, y1: cup.y })
   } },
+  banquet: { name: 'The banquet', make(b) {
+    // Up onto the long table, between the plates and the candles, and off its end, where the cup is. Or along the floor on either side, past the chairs and around the benches.
+    const { d } = b, W = b.r(2.3, 2.45), w = [.7, .62, .54, .47][d], L = b.r(2.2, 2.6), h = .2, f = (W - w) / 2, q = b.side(70), keep = b.w; b.tee(b.line(b.r(1, 1.2))); b.arc(b.r(1, 1.2), q * b.r(50, 80)); b.w = W
+    const a = b.line(.7); a.opens[1].push(all); const at = { ...b.at }, lane = (t, w, o) => { b.at = { ...at, x: at.x - Math.sin(at.a) * t, z: at.z + Math.cos(at.a) * t }; b.last = null; const p = b.line(L, { w, ...o }); p.opens[0].push(all); p.opens[1].push(all); return p }
+    const top = lane(0, w, { keys: [[0, 0], [.5, h], [L, h]], bare: true }); top.opens.l.push([-1, L + 1]); top.opens.r.push([-1, L + 1])
+    // The table has no walls, but from the floor one runs into its side.
+    for (const e of [-1, 1]) { const p = lane(e * (w + f) / 2, f), n = 2 + (d > 1); p.opens[e > 0 ? 'r' : 'l'].push([-1, L + 1]); p.wall('side', -e * (f / 2 - .012), .2, L, h - .015); for (let i = 0; i < n; i++) b.post(p, L * (i + .7) / n - .1, (i % 2 ? -1 : 1) * e * f * .24, .1 + d * .008) }
+    b.at = { ...at, x: at.x + Math.cos(at.a) * L, z: at.z + Math.sin(at.a) * L }; b.last = null; const p = b.line(1.25, { w: W }); p.opens[0].push(all); b.w = keep
+    for (const e of [-1, 1]) b.bar(p, .04, e * (w / 2 + .03), .3, e * (W / 2 - [.44, .38, .33, .29][d]), .14)
+    b.cup(p, .62 + d * .04, b.r(-.06, .06)); const k = b.hole.patches.indexOf(top); b.hole.deco.push({ kind: 'table', p: k, s: 0, t: 0, L, w, h })
+    for (let i = 0; i < 2 + d; i++) { const s = .85 + (L - 1.15) * i / (1 + d), e = i % 2 ? 1 : -1; b.post(top, s, e * (w / 2 - .09), .045 + (i % 3 === 0) * .02) }
+  } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
     const { d } = b, W = Math.max(1, b.w), R = [1.15, 1.05, .98, .92][d], h = .5; b.shift(h); b.tee(b.line(b.r(1.2, 1.5)))

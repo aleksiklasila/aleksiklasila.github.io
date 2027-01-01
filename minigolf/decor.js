@@ -126,6 +126,11 @@ export function adorn(hole, look, mat, group) {
       const c = new Mesh(new CylinderGeometry(.13, .24, 1.3, 24, 1, true), ray); c.position.y = .68; g.add(c)
       // Where it puts down what it took.
       const t = new Mesh(new TorusGeometry(.14, .012, 6, 28), light); t.rotation.x = Math.PI / 2; t.position.set(d.x1, d.y1 + .008, d.z1); group.add(t)
+    } else if (d.kind === 'table') {
+      // A red cloth over its sides, and what there is to eat.
+      const cloth = mat({ color: '#a52a35' }), gold_ = gold(), y = d.h; for (const e of [-1, 1]) { g.add(solid(new BoxGeometry(d.L - .5, d.h - .01, .05), cloth, .5 + (d.L - .5) / 2, d.h / 2, e * (d.w / 2 + .03))); g.add(solid(new BoxGeometry(d.L - .5, .02, .02), gold_, .5 + (d.L - .5) / 2, .03, e * (d.w / 2 + .05))) }
+      g.add(solid(new BoxGeometry(.015, d.h, d.w), cloth, d.L, d.h / 2, 0))
+      for (let i = 0; i < 5; i++) { const x = .7 + (d.L - .9) * i / 4, z = (i % 2 ? -1 : 1) * d.w * .27; g.add(solid(cyl(.07, .05, .008, 20), mat({ color: '#e6e2d6' }), x, y + .005, z)) }
     } else if (d.kind === 'molehill') {
       const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
       if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))

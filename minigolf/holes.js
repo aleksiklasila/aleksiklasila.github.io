@@ -49,7 +49,7 @@ export const PLACES = {
   },
   fort: {
     name: 'Castle', turns: { yard: 1.5, bastion: 1.5, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: 0, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
-    kinds: only('boxes wedge key dogleg stair pocket towers redan offwall terrace keep halls rooftops plateau cheese summit cloister mirrors kidneys maze fortress', 'chess tunnel tower pendulums draw rooms lift doors gatehouse trapdoors moat')
+    kinds: only('boxes wedge key dogleg stair pocket towers redan offwall terrace keep halls rooftops plateau cheese summit cloister mirrors kidneys maze fortress', 'chess banquet tunnel tower pendulums draw rooms lift doors gatehouse trapdoors moat')
   },
   orbit: {
     name: 'Space', turns: { comb: 1.5, pull: 1.5, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
@@ -80,7 +80,10 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers swirl eight flyby barchan ash dipper key fish fir pillar stepup rooftops pen log corkscrew crevice slingshot rooms maze mirrors whale moles railway goalie dragon saucer banquet'.split(' '))
+// These lie in one line from the tee to the cup if they are short, whatever stands on them.
+// So often there is a bend before them. Not where one needs to run up for a jump.
+const BENT = new Set('chess orrery seesaw deck shape beacon parade bowl vents pendulums gears split wedge fish mill snowman saddle bottle fir funnel riverbed cliff pocket rink plinko tracks tunnel bumpers pistons slalom meadow crown dish'.split(' '))
 const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten', 'anchor', 'flame', 'butterfly', 'satellite'])
 
 class Builder {
@@ -391,6 +394,7 @@ class Builder {
     else if (kind === 'ram') this.ram(p, s, side, W * (.5 + d * .04), this.r(0, TAU))
     else if (kind === 'belt') this.zone(p, 'belt', s, 0, .24, h, { box: true, a: side * Math.PI / 2, v: this.r(.8, 1 + d * .15) })
     else if (kind === 'wind') { this.zone(p, 'wind', s, 0, Math.min(room, .7), h, { box: true, a: side * Math.PI / 2, v: .6 + d * .1 }); this.fan(p, s, -side) }
+    if (BENT.has(this.kind) && !this.longer && p.kind === 'line' && this.hole.patches.length === 1 && this.maybe(.7)) { const q = this.side(60), w = this.w; this.w = Math.min(w, 1.3); this.arc(this.r(.95, 1.3), q * this.r(40, 80)); this.w = w }
   }
   mill(p, s, t, W = p.w) {
     const o = Math.max(.34, this.level.gate * .85), l = (W - o) / 2
