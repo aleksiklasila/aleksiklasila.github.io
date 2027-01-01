@@ -201,6 +201,8 @@ export function play(kind, v = 1, at, who, up = 1) {
     return
   }
   const reach = REACH[kind] || (gun ? 13 : 9), p = spot(at, reach), wide = gun?.big || kind === 'boom' && 'blast'
+  // Whoever shoots right next to one is as loud as one's own gun.
+  if (gun) v *= 1 + 1.7 * Math.exp(-((p.d / 7) ** 2))
   v *= p.v * (gun?.loud ?? 1) * (p.wall ? wide ? .72 : .6 : 1)
   // Fights far away are a background, not every single shot of them.
   if (v < .015 || gun && p.d > 25 && ctx.currentTime - (last.far ?? -1) < .07) return
@@ -213,7 +215,7 @@ export function play(kind, v = 1, at, who, up = 1) {
   // Close by it is the gun, far away it is the place.
   const away = clamp((p.d - 14) / 38, 0, 1)
   start(some(kind), v * Math.cos(away * Math.PI / 2), o)
-  if (away > 0) start(some('far-' + wide), v * 1.5 * Math.sin(away * Math.PI / 2), { ...o, cut: p.wall ? 1500 : 0, pan: p.pan * .8 })
+  if (away > 0) start(some('far-' + wide), v * 1.8 * Math.sin(away * Math.PI / 2), { ...o, cut: p.wall ? 1500 : 0, pan: p.pan * .8 })
   // What is far has its tail in it already.
   if (away < .7) tail(wide, v * .4 * (1 - away), who ?? kind, { ...o, pan: p.pan * .5, cut: p.wall ? 2600 : 0 })
   if (kind === 'boom') { duck(.6 * Math.min(1, v), .3); if (p.d < 9) stun((1 - p.d / 9) * (p.wall ? .5 : .9)) }

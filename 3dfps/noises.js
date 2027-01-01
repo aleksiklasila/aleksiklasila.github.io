@@ -176,11 +176,13 @@ function far(big) {
   const [l, p, w] = SIZE[big]
   return [0, 1].map(() => {
     const b = room(l * 1.15 + .2)
-    noise(b, 'band', 950 * p, 380 * p, .05, .8, { q: .6, a: .002 })
-    noise(b, 'low', 700 * p, 170 * p, .12 + l * .06, 1, { q: .8, a: .004 })
-    thump(b, 105 * p + 20, 46, .04, .13 * w + .05, .7, { a: .004 })
+    noise(b, 'band', 800 * p, 380 * p, .05, .45, { q: .6, a: .002 })
+    // A knock more than a boom: the air takes the lowest first from what is small.
+    noise(b, 'band', 430 * p, 260 * p, .1 + l * .05, 1, { q: .7, a: .003 })
+    noise(b, 'band', 1700 * p, 1000 * p, .035, .13, { q: .6, a: .002 })
+    thump(b, 135 * p + 20, 74, .04, .1 * w + .04, .26 * w, { a: .004 })
     for (let i = 1; i < 6; i++) noise(b, 'band', 620 * p / (1 + i * .16), 260 * p, .1 + l * .05, .42 / i ** .55, { at: i * l * .085 + some(0, .02), q: .6, a: .012 })
-    noise(b, 'low', 520 * p, 150, l * .42, .3, { at: .03, a: .05 })
+    noise(b, 'band', 400 * p, 230, l * .42, .25, { at: .03, a: .05, q: .6 })
     return done(b)
   })
 }
