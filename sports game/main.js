@@ -164,7 +164,7 @@ function crew() {
   return Array.from({ length: n }, (_, i) => {
     const name = el('input', { value: set.names[i], maxLength: 12, 'aria-label': `Name of player ${i + 1}` }); name.dataset.k = 'name' + i
     name.addEventListener('input', () => { set.names[i] = name.value.trim() || `Player ${i + 1}`; save(); callSoon() })
-    const b = one ? el('span', { className: 'dim', textContent: i ? '' : solo ? 'Any keys or controller' : 'Pass the controls on' }) : btn(devs[i] ? nameOf(devs[i]) : 'Press a button on a controller', () => { other(i); home() }, { className: devs[i] ? '' : 'none', title: 'Change the controls' })
+    const b = one ? el('span', { className: 'dim', textContent: i ? '' : solo ? phone ? 'Touch or a controller' : 'Any keys or controller' : 'Pass the controls on' }) : btn(devs[i] ? nameOf(devs[i]) : 'Press a button on a controller', () => { other(i); home() }, { className: devs[i] ? '' : 'none', title: 'Change the controls' })
     if (b.dataset) b.dataset.k = 'dev' + i
     return el('div', { className: 'who' }, el('i', { style: `background:${COLORS[(party?.state && party.mine[i]?.c) ?? i]}` }), name, b)
   })
