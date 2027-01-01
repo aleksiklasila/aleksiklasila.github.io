@@ -24,7 +24,7 @@ const Vehicles = {
     },
 
     enter(v) {
-        v.riders = [...v.riders, this.me()];
+        v.riders = [...v.riders.filter(id => id !== this.me()), this.me()];
         Player.ride = v;
         Player.state = 'riding';
         Player.knock = 0;
@@ -60,7 +60,7 @@ const Vehicles = {
         Player.state = 'riding';
         if (seat === 0) this.go(v, k, dt, keys, just);
         if (!Player.ride) return;
-        Player.x = v.x; Player.y = v.y; Player.vx = v.vx; Player.facing = v.facing;
+        Player.x = Smooth.x(v); Player.y = Smooth.y(v); Player.vx = v.vx; Player.facing = v.facing;
         Player.grounded = !v._air;
     },
 
@@ -139,7 +139,13 @@ const Vehicles = {
     update(dt) {
         let hum = 0;
         for (const v of World.vehicles) {
-            if (Network.isHost && v.riders.length && !(v._look > Survival.time)) { v._look = Survival.time + 1; const l = v.riders.filter(id => SpatialSyncDB.players.some(p => p.id === id && p.ride === v.id) || Seats.mine(id)); if (l.length !== v.riders.length) v.riders = l; }
+            if (Network.isHost && v.riders.length && !(v._look > Survival.time)) {
+                // Twice in a row, as news of who sits down comes in two parts
+                v._look = Survival.time + 1;
+                const off = v.riders.filter(id => !Seats.mine(id) && SpatialSyncDB.players.byId(id)?.ride !== v.id), gone = off.filter(id => v._off?.includes(id));
+                if (gone.length) v.riders = v.riders.filter(id => !gone.includes(id));
+                v._off = off;
+            }
             if (Network.isHost && !v.riders.length && v.vx) { v.vx = 0; v.y = World.getSurfaceY(v.x); }
             const k = this.KINDS[v.kind];
             if (k.tank && v.riders.length && v.fuel > 0 && Seats.list.some(s => Math.abs(s.player.x - v.x) < 500)) hum = Math.max(hum, 60 + Math.abs(v.vx) * 0.22);
@@ -151,7 +157,7 @@ const Vehicles = {
 
     render(ctx, view) {
         for (const v of World.vehicles) {
-            const s = Game.worldToScreen(v.x, v.y), k = this.KINDS[v.kind];
+            const s = Game.worldToScreen(Smooth.x(v), Smooth.y(v)), k = this.KINDS[v.kind];
             if (s.x < -160 || s.x > view.width + 160 || s.y < -100 || s.y > view.height + 100) continue;
             const slope = v._air ? Math.max(-0.4, Math.min(0.4, (v.vy || 0) * 0.0012 * v.facing)) : Math.atan((World.getSurfaceY(v.x + 16) - World.getSurfaceY(v.x - 16)) / 32) * v.facing;
             const jolt = Math.abs(v.vx) > 40 && !v._air ? Math.sin(Survival.time * 34) * 0.7 : v.riders.length && k.tank && v.fuel > 0 ? Math.sin(Survival.time * 50) * 0.4 : 0;
@@ -163,7 +169,7 @@ const Vehicles = {
             if (k.cabin) Assets.draw(ctx, v.kind, -k.w / 2, -k.h + 3, k.w, k.h);
             // The riders, the driver in front of the others
             [...v.riders].reverse().forEach((id, j) => {
-                const i = v.riders.length - 1 - j, p = SpatialSyncDB.players.find(p => p.id === id), [x, y] = k.sit[i] || k.sit[0], look = p?.look ? '_' + p.look : '';
+                const i = v.riders.length - 1 - j, p = SpatialSyncDB.players.find(p => p.id === id), [x, y] = k.sit[i] || k.sit[0], look = p ? Seats.sprite(p) : '';
                 if (k.cabin) {
                     // Only the heads behind the windows
                     ctx.save(); ctx.beginPath(); ctx.rect(x - 11, -y - 46, 22, 24); ctx.clip();

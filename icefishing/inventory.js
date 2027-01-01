@@ -17,6 +17,8 @@ let Inventory = {
         const totalW = bagCols * (slotSize + gap), totalH = (bagRows + 1) * (slotSize + gap) + 60;
         const beside = ChestUI.isOpen ? ChestUI.COLS * (ChestUI.SLOT_SIZE + ChestUI.GAP) : Shop.isOpen || RepairShop.isOpen || Crafting.isOpen || Anvil.isOpen ? UIMenu.width : 0;
         const left = beside ? (canvasW - (this.WIDTH + 24 + beside)) / 2 : (canvasW - this.WIDTH) / 2;
+        // In a narrow view what belongs to it is above it
+        if (Seats.cur.tall) { const x = (canvasW - this.WIDTH) / 2; return { startX: x + this.WIDTH - totalW, startY: canvasH - 85 - totalH - 15 - (beside ? 0 : canvasH * 0.12), totalW, totalH, slotSize, gap, bagCols, bagRows, sideX: x }; }
         const startY = beside ? canvasH - 100 - totalH - 15 : Math.min(canvasH - 100 - totalH - 15, (canvasH - totalH) / 2);
         return { startX: left + this.WIDTH - totalW, startY, totalW, totalH, slotSize, gap, bagCols, bagRows, sideX: left };
     },
@@ -130,8 +132,9 @@ let Inventory = {
     },
     // The row at the bottom of the screen
     barSlots(canvasW, canvasH) {
-        const s = 48, gap = 4, x0 = (canvasW - (this.HOTBAR_SIZE * (s + gap) - gap)) / 2, y = canvasH - s - 12;
-        const out = [this._own('second', x0 - s - 20, y, s)];
+        // On a phone there is only just room for all nine
+        const few = Seats.cur.small, s = 48, gap = few ? 2 : 4, x0 = (canvasW - (this.HOTBAR_SIZE * (s + gap) - gap)) / 2 + (few ? 28 : 0), y = canvasH - s - 12 - Seats.cur.safe.b;
+        const out = [this._own('second', x0 - s - (few ? 8 : 20), y, s)];
         for (let i = 0; i < this.HOTBAR_SIZE; i++) out.push(this._slot('hot' + i, x0 + i * (s + gap), y, s, 'hotbar', i));
         return out;
     },
@@ -144,6 +147,7 @@ let Inventory = {
         for (let i = 0; i < this.HOTBAR_SIZE; i++) out.push(this._slot('hot' + i, startX + i * (s + gap), y, s, 'hotbar', i));
         return out;
     },
+    inside(x, y, w, h) { const l = this.getLayout(w, h); return this.isOpen && UIMenu.inside({ x: l.sideX - 15, y: l.startY - 15, w: this.WIDTH + 30, h: l.totalH + 30 }, x, y); },
     // With a controller only one of the two rows
     spots(canvasW, canvasH) { return Slots.spots(this.isOpen ? this.bagSlots(canvasW, canvasH) : []); },
 

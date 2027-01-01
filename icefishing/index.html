@@ -3,9 +3,9 @@
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <meta name="description"
-        content="Ice Fishing Survival — A 2D survival game for one to four players: fish through ice, build a town, explore dungeons and survive the frozen wilderness.">
+        content="Ice Fishing Survival — A 2D survival game for one to four players at one screen and more online: fish through ice, build a town, explore dungeons and survive the frozen wilderness.">
     <title>Ice Fishing Survival</title>
     <link rel="stylesheet" href="style.css">
 </head>
@@ -28,12 +28,10 @@
                     <button data-do="more" aria-label="More players">+</button>
                 </div>
                 <button class="small-btn" data-do="split" data-show="split" hidden>SPLIT</button>
-                <button id="host-btn" data-do="host">HOST ONLINE</button>
-                <input type="text" style="display:none" id="join-id" placeholder="Paste Lobby ID here" />
+                <button id="host-btn" data-do="online">PLAY ONLINE</button>
                 <button class="small-btn" data-do="settings">SETTINGS</button>
                 <button class="small-btn" data-do="help">CONTROLS</button>
                 <p class="pads" data-show="pads"></p>
-                <p id="network-status"></p>
             </div>
         </div>
     </div>
@@ -48,13 +46,52 @@
                 <button data-do="more" aria-label="More players">+</button>
             </div>
             <button data-do="split" data-show="split" hidden>SPLIT</button>
-            <button data-do="copy" hidden>COPY INVITE LINK</button>
+            <button data-do="invite">INVITE FRIENDS</button>
             <button data-do="settings">SETTINGS</button>
             <button data-do="help">CONTROLS</button>
             <button data-do="title">SAVE &amp; QUIT</button>
             <p class="pads" data-show="pads"></p>
         </div>
     </div>
+
+    <div id="online" class="over" hidden>
+        <div class="card" role="dialog" aria-label="Play online">
+            <h2>ONLINE</h2>
+            <label>YOUR NAME <input id="name" type="text" maxlength="12" autocomplete="off" spellcheck="false"></label>
+            <p data-show="status" role="status"></p>
+            <label>CODE OF A FRIEND <input id="join-id" type="text" maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCDE"></label>
+            <button data-do="join">JOIN</button>
+            <hr>
+            <button data-do="hostsaved" id="host-saved" hidden>HOST THE SAVED GAME</button>
+            <button data-do="host">HOST A NEW GAME</button>
+            <button data-do="back">BACK</button>
+        </div>
+    </div>
+
+    <div id="invite" class="over" hidden>
+        <div class="card" role="dialog" aria-label="Friends">
+            <h2>FRIENDS</h2>
+            <p data-show="status" role="status"></p>
+            <div id="qr" hidden></div>
+            <p id="code" data-show="code" hidden></p>
+            <div id="who" hidden></div>
+            <button data-do="share" id="share" hidden>SHARE THE INVITE</button>
+            <button data-do="copy" id="copy" hidden>COPY LINK</button>
+            <button data-do="resume">PLAY</button>
+        </div>
+    </div>
+
+    <div id="gone" class="over" hidden>
+        <div class="card" role="dialog" aria-label="The connection is gone">
+            <h2>OFFLINE</h2>
+            <p data-show="status" role="status"></p>
+            <p class="pads">What you carry is kept for when you come back to this world.</p>
+            <button data-do="again">TRY AGAIN</button>
+            <button data-do="title">TO THE TITLE</button>
+        </div>
+    </div>
+
+    <p id="net" data-show="status" role="status" hidden></p>
 
     <div id="settings" class="over" hidden>
         <div class="card mid" role="dialog" aria-label="Settings">
@@ -70,28 +107,32 @@
         <div class="card wide" role="dialog" aria-label="Controls">
             <h2>CONTROLS</h2>
             <table>
-                <tr><th></th><th>KEYBOARD</th><th>CONTROLLER</th></tr>
-                <tr><td>Walk, run</td><td><kbd>A</kbd> <kbd>D</kbd>, <kbd>SHIFT</kbd></td><td><kbd>Left stick</kbd>, <kbd>L3</kbd></td></tr>
-                <tr><td>Jump</td><td><kbd>SPACE</kbd></td><td><kbd>A</kbd></td></tr>
-                <tr><td>Climb, depth, reel</td><td><kbd>W</kbd> <kbd>S</kbd></td><td><kbd>Stick up / down</kbd></td></tr>
-                <tr><td>Do what is offered</td><td><kbd>F</kbd></td><td><kbd>X</kbd></td></tr>
-                <tr><td>Use the item</td><td><kbd>CLICK</kbd></td><td><kbd>RT</kbd></td></tr>
-                <tr><td>Use the 2nd hand</td><td><kbd>RIGHT CLICK</kbd></td><td><kbd>LT</kbd></td></tr>
-                <tr><td>Other item</td><td><kbd>SCROLL</kbd> <kbd>1</kbd>–<kbd>8</kbd></td><td><kbd>LB</kbd> <kbd>RB</kbd></td></tr>
-                <tr><td>Bag</td><td><kbd>E</kbd></td><td><kbd>Y</kbd></td></tr>
-                <tr><td>Build and craft</td><td><kbd>B</kbd></td><td><kbd>View</kbd></td></tr>
-                <tr><td>Aim, move the building</td><td><kbd>MOUSE</kbd></td><td><kbd>Right stick</kbd></td></tr>
-                <tr><td>Drop the item</td><td><kbd>G</kbd></td><td><kbd>R3</kbd></td></tr>
-                <tr><td>Pause</td><td><kbd>ESC</kbd></td><td><kbd>Menu</kbd></td></tr>
+                <tr><th></th><th>KEYBOARD</th><th>CONTROLLER</th><th>TOUCH</th></tr>
+                <tr><td>Walk, run</td><td><kbd>A</kbd> <kbd>D</kbd>, <kbd>SHIFT</kbd></td><td><kbd>Left stick</kbd>, <kbd>L3</kbd></td><td><kbd>Stick</kbd>, <kbd>RUN</kbd></td></tr>
+                <tr><td>Jump</td><td><kbd>SPACE</kbd></td><td><kbd>A</kbd></td><td><kbd>JUMP</kbd></td></tr>
+                <tr><td>Climb, depth, reel</td><td><kbd>W</kbd> <kbd>S</kbd></td><td><kbd>Stick up / down</kbd></td><td><kbd>Stick up / down</kbd>, <kbd>REEL</kbd></td></tr>
+                <tr><td>Do what is offered</td><td><kbd>F</kbd></td><td><kbd>X</kbd></td><td><kbd>DO</kbd> or tap it</td></tr>
+                <tr><td>Use the item</td><td><kbd>CLICK</kbd></td><td><kbd>RT</kbd></td><td><kbd>USE</kbd>, or tap or hold where</td></tr>
+                <tr><td>Use the 2nd hand</td><td><kbd>RIGHT CLICK</kbd></td><td><kbd>LT</kbd></td><td><kbd>2ND</kbd></td></tr>
+                <tr><td>Other item</td><td><kbd>SCROLL</kbd> <kbd>1</kbd>–<kbd>8</kbd></td><td><kbd>LB</kbd> <kbd>RB</kbd></td><td>Tap it in the row below</td></tr>
+                <tr><td>Bag</td><td><kbd>E</kbd></td><td><kbd>Y</kbd></td><td><kbd>BAG</kbd></td></tr>
+                <tr><td>Build and craft</td><td><kbd>B</kbd></td><td><kbd>View</kbd></td><td><kbd>BUILD</kbd></td></tr>
+                <tr><td>Aim, move the building</td><td><kbd>MOUSE</kbd></td><td><kbd>Right stick</kbd></td><td>Drag on the picture</td></tr>
+                <tr><td>Drop the item</td><td><kbd>G</kbd></td><td><kbd>R3</kbd></td><td><kbd>DROP</kbd></td></tr>
+                <tr><td>Pause</td><td><kbd>ESC</kbd></td><td><kbd>Menu</kbd></td><td><kbd>II</kbd></td></tr>
             </table>
+            <p class="pads t">In the bag, tap a thing and then where it goes, or drag it. Two taps send it to where it is wanted. HALF takes half of it.</p>
             <p class="pads">Another controller joins the game with its Menu button.</p>
             <button data-do="back">BACK</button>
         </div>
     </div>
 
     <!-- Load scripts in dependency order -->
-    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
     <script src="assets.js"></script>
+    <script src="room.js"></script>
+    <script src="guard.js"></script>
+    <script src="smooth.js"></script>
+    <script src="qr.js"></script>
     <script src="network.js"></script>
     <script src="spatial_db.js"></script>
     <script src="perlin.js"></script>
@@ -121,6 +162,7 @@
     <script src="player.js"></script>
     <script src="seats.js"></script>
     <script src="pads.js"></script>
+    <script src="touch.js"></script>
     <script src="controls.js"></script>
     <script src="save.js"></script>
     <script src="menu.js"></script>

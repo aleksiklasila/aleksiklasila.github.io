@@ -28,19 +28,22 @@ const Controls = {
         canvas.addEventListener('mousemove', e => this.point(e));
         canvas.addEventListener('mousedown', e => {
             Sound.wake();
+            this.pressed = true;
             if (e.button !== 0 && e.button !== 2 || Menu.open) return;
             this.point(e);
             Seats.with(Seats.list[0], s => { if (this.press(s.uiX, s.uiY, e.button, e.shiftKey, e.ctrlKey)) return; this.held[e.button ? 'right' : 'left'] = true; Actions.click(e.button); });
         });
         addEventListener('mouseup', e => {
             if (e.button === 2) this.held.right = false;
+            // Not for what a browser makes of a finger on a button
+            if (!this.pressed) return;
+            this.pressed = false;
             if (e.button !== 0 || !Seats.list.length) return;
             this.held.left = false;
             this.point(e);
             Seats.with(Seats.list[0], s => this.release(s.uiX, s.uiY));
         });
-        // Touch works like a mouse
-        canvas.addEventListener('touchstart', () => Sound.wake(), { passive: true });
+        Touch.init(canvas);
     },
 
     point(e) {
@@ -48,11 +51,14 @@ const Controls = {
         if (!s) return;
         const r = Game.canvas.getBoundingClientRect(), k = Game.canvas.width / r.width;
         const x = (e.clientX - r.left) * k - s.px, y = (e.clientY - r.top) * k - s.py;
-        if (Math.abs(e.movementX) + Math.abs(e.movementY) > 0 || e.type !== 'mousemove') s.pointer = 'mouse';
+        if (e.type.startsWith('mouse') && (Math.abs(e.movementX) + Math.abs(e.movementY) > 0 || e.type !== 'mousemove')) s.pointer = 'mouse';
         s.mouseX = x / s.zoom; s.mouseY = y / s.zoom;
         s.uiX = x / s.uiZoom; s.uiY = y / s.uiZoom;
         s.inside = x >= 0 && y >= 0 && x < s.pw && y < s.ph;
     },
+
+    // Where a mouse or a finger points into the world, if one does
+    aims(s) { return s.pointer === 'mouse' ? s.inside : s.pointer === 'touch' && !!s.aimed; },
 
     // Out of what is open, or to the pause menu
     escape() {
@@ -77,6 +83,7 @@ const Controls = {
     // Once for each picture
     frame(now) {
         this.deal();
+        Touch.frame();
         const pads = Pads.all();
         for (const p of pads) {
             const was = this.was[p.index] || [], b = p.buttons.map((v, i) => v.value > (was[i] ? .25 : .4) || v.pressed && i !== 6 && i !== 7);
@@ -103,6 +110,7 @@ const Controls = {
                 if (this.held.left) keys.Use = true;
                 if (this.held.right) keys.Use2 = true;
                 s.axis = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+                Touch.give(s, keys, just);
             }
             const p = pads.find(p => p.index === s.pad);
             if (p) Seats.with(s, () => this.pad(s, p, keys, just, now));
@@ -181,6 +189,7 @@ const Controls = {
     // How a key is called for who sits here
     label(key) {
         const s = Seats.cur;
+        if (s.pointer === 'touch') return { KeyF: 'DO', KeyE: 'BAG', KeyB: 'BUILD', Use: 'USE', Use2: '2ND', Space: 'JUMP', Back: 'STOP', KeyG: 'DROP', KeyW: '▲', KeyS: '▼' }[key] || key;
         if (s.pointer !== 'pad') return { KeyF: 'F', KeyE: 'E', KeyB: 'B', Use: 'CLICK', Use2: 'R-CLICK', Space: 'SPACE', Back: 'ESC', KeyG: 'G', KeyW: 'W', KeyS: 'S' }[key] || key;
         if (key === 'KeyW' || key === 'KeyS') return key === 'KeyW' ? '↑' : '↓';
         const b = Object.keys(this.PAD).find(b => this.PAD[b] === key);

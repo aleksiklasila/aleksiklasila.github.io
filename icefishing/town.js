@@ -230,7 +230,7 @@ let Board = {
             ctx.globalAlpha = r.can || r.info ? 1 : 0.45;
             if (r.icon) { if (v) Assets.draw(ctx, r.icon, b.x + 6, b.y + 19 - ph / 2, pw, ph); else Inventory.renderItemIcon(ctx, { id: r.icon, lit: true }, b.x + 11, b.y + 4, 30); }
             ctx.fillStyle = r.info ? r.good ? '#a3e0a0' : '#ff9070' : '#fff'; ctx.font = 'bold 14px monospace'; ctx.fillText(r.title, b.x + 56, b.y + 16);
-            ctx.fillStyle = '#9ab0c8'; ctx.font = '11px monospace'; ctx.fillText(r.detail || '', b.x + 56, b.y + 31);
+            ctx.fillStyle = '#9ab0c8'; ctx.font = `${Seats.cur.small ? 13 : 11}px monospace`; ctx.fillText(r.detail || '', b.x + 56, b.y + 31);
             ctx.globalAlpha = 1;
             return b;
         });

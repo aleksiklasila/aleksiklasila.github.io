@@ -51,7 +51,7 @@ export class Input {
     for (const h of [this.hand(k), this.any]) if (what === 'act') h.act(on, k + from); else if (on) h.foot(what)
   }
   // Nothing is pressed any more, also what was not looked at yet.
-  rest() { for (const h of [this.any, ...this.hands.values()]) { h.down.clear(); h.take(); h.let = false } }
+  rest(k) { for (const h of k ? [this.any, this.hand(k)] : [this.any, ...this.hands.values()]) { h.down.clear(); h.take(); h.let = false } }
   // Only where someone asked for it.
   rumble(k, much, time, share = 1) {
     if (!share) return

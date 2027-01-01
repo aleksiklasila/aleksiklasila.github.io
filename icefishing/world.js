@@ -255,22 +255,18 @@ const World = {
     // ---- telling all players
 
     // A message, for those near x or for everyone
-    tell(text, time = 2, x = null) {
+    tell(text, time = 2, x = null, from = null) {
+        this.show(text, time, x);
+        if (Network.isClient) Network.sendToHost({ t: 'tell', text, time }); else Network.tell({ t: 'message', text, time, x }, from);
+    },
+    show(text, time, x = null) {
         Seats.each(() => { if (x === null || Math.abs(Player.x - x) < 1600) Game.showMessage(text, time); });
-        if (x === null) Network.broadcastGlobal('message', { text, time });
     },
     // Something to see and hear
     fx(what, x, y, more = {}) {
         const d = { what, x, y, ...more };
         Effects.play(d);
-        if (Network.isHost) Network.broadcastGlobal('fx', d);
-        else Network.sendToHost({ type: 'event', event: 'fx', data: d });
-    },
-    // What a client saw first, for all the others
-    hear(event, data, from) {
-        if (event !== 'fx') return;
-        Effects.play(data);
-        Network.broadcastGlobal('fx', data, from);
+        if (Network.isClient) Network.sendToHost({ t: 'fx', d }); else Network.fx(d);
     },
 
     // ---- drawing

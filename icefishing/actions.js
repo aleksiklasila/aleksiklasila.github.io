@@ -44,22 +44,20 @@ let Actions = {
         see(World.torches, o => {
             if (o.permanent) return;
             if (!o.lit && Inventory.hasItem('flint_steel')) add(o, 40, 26, 34, 'Light the torch', () => this.light(o));
-            add(o, 40, 26, 34, 'Pick up torch', second => {
-                if (!World.torches.remove(o)) return;
+            add(o, 40, 26, 34, 'Pick up torch', second => Network.take(World.torches, o, () => {
                 const item = Inventory.createItem('torch', 1, o.fuel);
                 item.lit = !!o.lit;
                 if (second) Inventory.moveToSecondHand(item); else Inventory.give(item);
-            }, { last: 12 });
+            }), { last: 12 });
         });
         see(World.tents, o => {
             const tired = Player.stats.sleep < 85;
             if (tired || o.permanent) add(o, 34, 80, 50, 'Sleep', () => this.sleep(), { last: 20 });
-            if (!o.permanent) add(o, 34, 80, 50, 'Pack up the tent', second => {
-                if (!World.tents.remove(o)) return;
+            if (!o.permanent) add(o, 34, 80, 50, 'Pack up the tent', second => Network.take(World.tents, o, () => {
                 if (o.durability <= 0) { Game.showMessage('The tent fell apart as you picked it up!', 2); return; }
                 const item = Inventory.createItem('tent', 1, o.durability);
                 if (second) Inventory.moveToSecondHand(item); else Inventory.give(item);
-            }, { last: tired ? 60 : 20 });
+            }), { last: tired ? 60 : 20 });
         });
         if (!Player.under) {
             see(World.gates, o => add(o, 70, 80, 120, this.gateText(o, held), () => this.gate(o, held), { last: 10 }));
@@ -104,8 +102,9 @@ let Actions = {
         const weapon = this.enemy(70);
         if (!weapon && Player.actionTimer <= 0) {
             let best = null;
+            const wide = s.pointer === 'touch' ? 14 : 0; // A finger hides what it points at
             for (const o of this.list()) {
-                if (Math.abs(o.x - wx) > o.w / 2 || wy < o.y - 8 || wy > o.y + o.h) continue;
+                if (Math.abs(o.x - wx) > o.w / 2 + wide || wy < o.y - 8 - wide || wy > o.y + o.h + wide) continue;
                 if (!best || Math.abs(o.x - wx) + (o.last || 0) < Math.abs(best.x - wx) + (best.last || 0)) best = o;
             }
             if (best) { best.act(button === 2); return; }
@@ -292,10 +291,11 @@ let Actions = {
         }, () => Effects.burst(o.x, o.y + 10, '#ffd060', 4, 80));
     },
     pick(o, second) {
-        if (!World.groundItems.remove(o)) return;
-        if (second) Inventory.moveToSecondHand({ ...o.item }); else Inventory.give({ ...o.item });
-        Sound.play('tick');
-        if (!second) Game.showMessage('Picked up ' + o.item.name, 1.2);
+        Network.take(World.groundItems, o, () => {
+            if (second) Inventory.moveToSecondHand({ ...o.item }); else Inventory.give({ ...o.item });
+            Sound.play('tick');
+            if (!second) Game.showMessage('Picked up ' + o.item.name, 1.2);
+        });
     },
 
     gateText(g, held) {
@@ -381,7 +381,7 @@ let Actions = {
         }
         // Where to: up and down with the keys or the stick, else straight on
         let up = (s.keys.KeyW ? 1 : 0) - (s.keys.KeyS ? 1 : 0);
-        if (s.pointer === 'mouse' && !up) { const my = s.height * 0.6 + s.camera.y - s.mouseY - y - 25, mx = s.camera.x + s.mouseX - s.width / 2 - x; if (Math.abs(my) > Math.abs(mx) * 1.2 && Math.abs(my) > 30) up = Math.sign(my); }
+        if (Controls.aims(s) && !up) { const my = s.height * 0.6 + s.camera.y - s.mouseY - y - 25, mx = s.camera.x + s.mouseX - s.width / 2 - x; if (Math.abs(my) > Math.abs(mx) * 1.2 && Math.abs(my) > 30) up = Math.sign(my); }
         const box = up > 0 ? [x, y + 56, 32, 24] : up < 0 ? [x, y - 10, 32, 24] : [x + Player.facing * 22, y + 26, 28, 56];
         const solid = [[-10, 20], [-10, 0], [-10, -20], [10, 20], [10, 0], [10, -20], [0, 0]].some(([a, b]) => Voxels.solidAt(box[0] + a, box[1] + Math.max(-box[3] / 2 + 2, Math.min(box[3] / 2 - 2, b))));
         if (!solid) { if (!held) this.strike(item, isSecondHand); return; }
@@ -403,7 +403,7 @@ let Actions = {
     shoot(item, isSecondHand) {
         const s = Seats.cur, x = Player.x, y = Player.y + 30;
         let dx = Player.facing, dy = 0;
-        if (s.pointer === 'mouse' && s.inside) { dx = s.camera.x + s.mouseX - s.width / 2 - x; dy = s.height * 0.6 + s.camera.y - s.mouseY - y; }
+        if (Controls.aims(s)) { dx = s.camera.x + s.mouseX - s.width / 2 - x; dy = s.height * 0.6 + s.camera.y - s.mouseY - y; }
         else if (s.aim.m) { dx = s.aim.x; dy = -s.aim.y; }
         else { const n = this.enemyNear(430); if (n) { dx = n.x - x; dy = n.y + NPCs.KINDS[n.type].h / 2 - y; } }
         const l = Math.hypot(dx, dy) || 1;

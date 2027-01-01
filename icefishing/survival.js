@@ -15,7 +15,9 @@ const Survival = {
         this.time = 0;
         this.timeOfDay = 0.24; // Start in morning
         this.dayCount = 1;
-        this.isNight = false;
+        this.isNight = this._night = false;
+        this._moon = null;
+        this._told = this._dawned = this._rose = 0;
         this.stormActive = false;
         this.stormIntensity = 0;
         this.stormTimer = 0;
@@ -29,32 +31,40 @@ const Survival = {
         const { time, timeOfDay, dayCount, stormActive, stormIntensity, stormTimer, stormCooldown } = this;
         return { time, timeOfDay, dayCount, stormActive, stormIntensity, stormTimer, stormCooldown };
     },
-    setClock(d) { Object.assign(this, d); this.isNight = this.nightAt(this.timeOfDay); },
+    // What changes with the hour is only noticed by update, also when the clock
+    // of the host is a little ahead. quiet: one comes into the middle of it.
+    setClock(d, quiet = false) {
+        Object.assign(this, d);
+        this.isNight = this.nightAt(this.timeOfDay);
+        if (quiet) { this._night = this.isNight; this._moon = Moons.now(); this._told = this.dayCount; }
+    },
 
     nightAt(t) { return t < 0.2 || t > 0.8; },
     update(dt) {
         this.time += dt;
         // The night is short when everyone sleeps
-        const all = SpatialSyncDB.players.filter(p => !p.dead);
+        const all = SpatialSyncDB.players.filter(p => !p.dead && !p.away);
         this.fast = all.length > 0 && all.every(p => p.state === 'sleeping');
         this.timeOfDay += dt / this.dayLength * (this.fast ? 9 : 1);
         if (this.timeOfDay >= 1) {
             this.timeOfDay -= 1;
             this.dayCount++;
-            Seats.each(() => Game.showMessage(`Day ${this.dayCount}`, 3));
             if (Network.isHost) this.midnight();
         }
-        const wasNight = this.isNight, moon = Moons.now();
-        this.isNight = this.nightAt(this.timeOfDay);
-        if (!wasNight && Moons.now()) Moons.rise(Moons.now());
-        if (wasNight && !this.isNight) { if (moon) Moons.set(moon); this.dawn(); }
+        // Each of these once, even if the clock is set back a little
+        if (this.dayCount > (this._told || 1)) { this._told = this.dayCount; Seats.each(() => Game.showMessage(`Day ${this.dayCount}`, 3)); }
+        const wasNight = this._night, moon = this._moon;
+        this.isNight = this._night = this.nightAt(this.timeOfDay);
+        this._moon = Moons.now();
+        if (this._moon && !moon && this._rose !== Moons.evening()) { this._rose = Moons.evening(); Moons.rise(this._moon); }
+        if (wasNight && !this.isNight && this._dawned !== this.dayCount) { this._dawned = this.dayCount; if (moon) Moons.set(moon); this.dawn(); }
 
         if (Network.isHost) {
             if (!this.stormActive) { this.stormCooldown -= dt; if (this.stormCooldown <= 0) this.startStorm(); }
             else { this.stormTimer -= dt; if (this.stormTimer <= 0) this.endStorm(); }
             // Sync time every 5 seconds to correct drift
             this.syncTimer += dt;
-            if (this.syncTimer > 5) { this.syncTimer = 0; Network.broadcastGlobal('time', this.clock()); }
+            if (this.syncTimer > 5) { this.syncTimer = 0; Network.tell({ t: 'time', time: this.clock() }); }
         }
         this.updateSnow(dt);
         Sound.hold('wind', Seats.list.every(s => s.player.under) ? 0 : this.stormActive ? 0.05 + this.stormIntensity * 0.12 : 0.02, this.stormActive ? 420 + Math.sin(this.time) * 160 : 260 + Math.sin(this.time * 0.4) * 60);
@@ -63,6 +73,7 @@ const Survival = {
     dawn() {
         if (Network.isHost) Town.dawn();
         Save.write();
+        Save.guest();
     },
 
     // ---- one who plays
@@ -124,7 +135,7 @@ const Survival = {
         if (long) this.stormTimer = long;
         this.stormIntensity = Math.min(1, Math.min(1, 0.4 + level * 0.1) + Math.random() * Math.max(0.1, 0.6 - level * 0.05));
         World.tell('A snowstorm is coming!', 3);
-        Network.broadcastGlobal('time', this.clock());
+        Network.tell({ t: 'time', time: this.clock() });
     },
     endStorm() {
         const level = Math.max(0, ...SpatialSyncDB.players.map(p => Difficulty.getLevel(p.x))), wait = Math.max(20, 60 - level * 5);
@@ -132,7 +143,7 @@ const Survival = {
         this.stormCooldown = wait + Math.random() * wait;
         this.stormIntensity = 0;
         World.tell('The storm has passed.', 2);
-        Network.broadcastGlobal('time', this.clock());
+        Network.tell({ t: 'time', time: this.clock() });
     },
 
     // ---- snow and dark

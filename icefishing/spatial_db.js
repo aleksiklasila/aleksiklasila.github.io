@@ -52,10 +52,11 @@ const SpatialSyncDB = {
         const wrap = entity => {
             const proxy = new Proxy(entity, {
                 set(target, prop, value) {
-                    if (target[prop] === value) return true;
+                    const old = target[prop];
+                    if (old === value) return true;
                     if (typeof prop === 'string' && prop[0] === '_') { target[prop] = value; return true; }
                     if (prop === 'x' && buckets && place(value) !== target._at) { lift(proxy); target.x = value; put(proxy); } else target[prop] = value;
-                    db._changed(name, target.id, prop, value);
+                    db._changed(name, target.id, prop, value, old);
                     return true;
                 }
             });
@@ -71,7 +72,7 @@ const SpatialSyncDB = {
                 byId.set(entity.id, proxy);
                 put(proxy);
                 if (Network.isHost) db._markDirty(name, entity.id, '__add', entity);
-                else if (!db._isApplyingPatch) Network.act({ actionType: 'add', collection: name, entity: db.plain(entity) });
+                else if (!db._isApplyingPatch && name !== 'players') Network.act({ t: 'add', c: name, entity: db.plain(entity) });
                 return proxy;
             },
             splice(start, count) {
@@ -81,7 +82,7 @@ const SpatialSyncDB = {
                     byId.delete(e.id);
                     lift(e);
                     if (Network.isHost) db._markDirty(name, e.id, '__remove', true);
-                    else if (!db._isApplyingPatch) Network.act({ actionType: 'remove', collection: name, id: e.id });
+                    else if (!db._isApplyingPatch && name !== 'players') Network.act({ t: 'remove', c: name, id: e.id });
                 }
                 return gone;
             },
@@ -114,6 +115,7 @@ const SpatialSyncDB = {
 
         // An ordinary array to read from, as that is what happens the most
         for (const k in api) Object.defineProperty(arr, k, { value: api[k] });
+        Object.defineProperty(arr, 'kind', { value: name });
         const collection = arr;
         this.collections[name] = collection;
         this._isApplyingPatch = true;
@@ -138,9 +140,11 @@ const SpatialSyncDB = {
         for (const name in all) if (this.collections[name]) this.collections[name].fill(all[name]);
     },
 
-    _changed(name, id, prop, value) {
+    _changed(name, id, prop, value, old) {
+        // What burns or is about to strike changes all the time: now and then is enough
+        if (prop === 'fuel' && Math.floor(value) === Math.floor(old) || prop === 'wind' && value > 0 === old > 0) return;
         if (Network.isHost) this._markDirty(name, id, prop, value);
-        else if (!this._isApplyingPatch) Network.later(name, id, prop, value);
+        else if (!this._isApplyingPatch && name !== 'players') Network.later(name, id, prop, value, old);
     },
 
     _markDirty(collection, id, prop, value) {
@@ -162,45 +166,43 @@ const SpatialSyncDB = {
             return;
         }
 
-        const payloads = {};
-        for (const conn of Network.connections) {
-            const list = payloads[conn.peer] = [];
-            const chunks = new Set();
-            for (const p of this.players) {
-                if (p.id.split(':')[0] !== conn.peer) continue;
+        // Who still builds the world gets all of it at once when that is done
+        const links = Network.connections.filter(l => l.ready);
+        for (const link of links) {
+            const list = link.news = [], chunks = new Set(), mine = this.players.filter(p => p.id.split(':')[0] === link.pid);
+            for (const p of mine) {
                 const c = this.getChunkFromX(p.x || 0);
                 for (let k = -3; k <= 3; k++) chunks.add(c + k);
             }
             // Changes far away were not sent. Who comes there gets all of it.
-            if (conn.ready) {
-                const fresh = [...chunks].filter(k => !conn.chunks?.has(k));
-                for (const k of fresh) {
-                    for (const name in this.collections) {
-                        if (name === 'players') continue;
-                        for (const e of this.collections[name].near(k * this.CHUNK_SIZE, (k + 1) * this.CHUNK_SIZE - .001)) list.push([name, e.id, { __add: this.plain(e) }]);
-                    }
+            for (const k of chunks) {
+                if (link.sees?.has(k)) continue;
+                for (const name in this.collections) {
+                    if (name === 'players') continue;
+                    for (const e of this.collections[name].near(k * this.CHUNK_SIZE, (k + 1) * this.CHUNK_SIZE - .001)) if (!this.drives(link.pid, name, e)) list.push([name, e.id, { __add: this.plain(e) }]);
                 }
-                conn.chunks = chunks;
             }
-            conn.sees = chunks;
+            link.sees = chunks;
         }
 
         for (const name in this.dirtyPatches) {
             for (const id in this.dirtyPatches[name]) {
-                const patch = this.dirtyPatches[name][id];
-                const entity = this.rawCollections[name][id];
+                const patch = this.dirtyPatches[name][id], entity = this.rawCollections[name][id], from = this.dirtyFrom[name][id];
                 if (patch.__add) patch.__add = this.plain(patch.__add);
+                if (this.MOVING[name]) for (const k of ['x', 'y', 'vx', 'vy']) if (k in patch) patch[k] = Math.round(patch[k] * (k[0] === 'v' ? 1 : 10)) / (k[0] === 'v' ? 1 : 10);
                 const always = !entity || entity.x === undefined || patch.__add || name === 'players';
-                for (const conn of Network.connections) {
-                    if (this.dirtyFrom[name][id] === conn.peer) continue;
-                    if (always || conn.sees.has(this.getChunkFromX(entity.x))) payloads[conn.peer].push([name, id, patch]);
+                for (const link of links) {
+                    if (from === link.pid) continue;
+                    if (always || link.sees.has(this.getChunkFromX(entity.x))) link.news.push([name, id, patch]);
                 }
             }
             this.dirtyPatches[name] = {};
             this.dirtyFrom[name] = {};
         }
-        Network.broadcastState(payloads);
+        for (const link of links) Network.news(link, link.news);
     },
+    // Whoever drives knows best where the vehicle is
+    drives(pid, name, e) { return name === 'vehicles' && !!e.riders[0] && e.riders[0].split(':')[0] === pid; },
 
     applyPatches(patches) {
         this._isApplyingPatch = true;
@@ -208,12 +210,14 @@ const SpatialSyncDB = {
             const col = this.collections[name];
             if (!col) continue;
             const e = col.byId(id);
+            if (name === 'players' && Seats.mine(id)) continue;
             if (changes.__remove) {
                 if (e) col.remove(e);
                 continue;
             }
             const { __add: whole, ...rest } = changes;
-            if (whole && !e) col.push({ ...whole, ...rest });
+            if (e && this.drives(Network.myId, name, e)) for (const o of [whole, rest]) if (o) for (const k of ['x', 'y', 'vx', 'vy', 'facing']) delete o[k];
+            if (whole && !e) { col.push({ ...whole, ...rest }); if (name === 'fishingHoles') Voxels.drillHole(whole.x); }
             else if (e) { if (whole) Object.assign(e, whole); Object.assign(e, rest); }
             else if (name !== 'players' ? rest.kind && rest.x !== undefined : rest.x !== undefined) col.push({ id, ...rest });
         }
@@ -223,32 +227,57 @@ const SpatialSyncDB = {
     // ---- who plays
 
     player(id) {
-        return this.players.find(p => p.id === id) || this.players.push({ id, x: 0, y: 0, facing: 1, state: 'idle', animFrame: 0 });
+        return this.players.byId(id) || this.players.push({ id, x: 0, y: 0, facing: 1, state: 'idle', animFrame: 0 });
     },
     removePlayer(id) {
         for (let i = this.players.length - 1; i >= 0; i--) if (this.players[i].id === id || this.players[i].id.startsWith(id + ':')) this.players.splice(i, 1);
     },
-    updateRemotePlayer(clientId, list) {
-        const ids = list.map((d, i) => i ? `${clientId}:${i}` : clientId);
-        list.forEach((d, i) => { const p = this.player(ids[i]); p.color ??= (this.players.indexOf(p)) % 4; Object.assign(p, d, { id: ids[i], look: p.color }); });
+    // What a guest tells about those at its screen
+    updateRemotePlayer(pid, list) {
+        if (!Array.isArray(list) || !list.length || list.length > Seats.MAX) return;
+        const ids = list.map((d, i) => i ? `${pid}:${i}` : pid), looks = [];
+        this._from = pid;
+        list.forEach((d, i) => {
+            const p = this.player(ids[i]), now = Guard.player(d);
+            now.look = p._given ?? Seats.freeLook(ids[i]);
+            p._given = now.look;
+            looks.push(now.look);
+            for (const k in now) if (p[k] !== now[k]) p[k] = now[k];
+        });
         for (let i = this.players.length - 1; i >= 0; i--) {
             const id = this.players[i].id;
-            if (id.startsWith(clientId + ':') && !ids.includes(id)) this.players.splice(i, 1);
+            if (id.startsWith(pid + ':') && !ids.includes(id)) this.players.splice(i, 1);
         }
+        this._from = null;
+        return looks;
     },
 
-    handleClientAction(clientId, data) {
-        if (!Network.isHost) return;
-        this._from = clientId;
-        if (data.actionType === 'patch') {
-            for (const [name, id, changes] of data.patches) {
-                const e = this.collections[name]?.byId(id);
-                if (e) Object.assign(e, changes);
+    // What a guest did. What can not be is taken back there.
+    handleClientAction(link, m) {
+        const col = m.c !== 'players' && Object.hasOwn(this.collections, m.c) ? this.collections[m.c] : null, e = col && typeof m.id === 'string' && col.byId(m.id), undo = (name, id, e) => link.send({ t: 'sync', p: [[name, id, e ? { __add: this.plain(e) } : { __remove: true }]] });
+        if (!col && m.t !== 'patch') return;
+        this._from = link.pid;
+        if (m.t === 'patch' && Array.isArray(m.p)) {
+            for (const [name, id, changes] of m.p.slice(0, 400).filter(Array.isArray)) {
+                const e = name !== 'players' && Object.hasOwn(this.collections, name) && this.collections[name].byId(id);
+                if (!e) continue;
+                const now = Guard.patch(name, e, changes);
+                for (const k in now) {
+                    // The outcome of two who both take from it is news for both
+                    this._from = Guard.DELTA[name]?.includes(k) ? null : link.pid;
+                    e[k] = now[k];
+                }
             }
-        } else {
-            const col = this.collections[data.collection];
-            if (col && data.actionType === 'remove') { const e = col.byId(data.id); if (e) col.remove(e); }
-            else if (col && data.actionType === 'add' && !col.byId(data.entity.id)) col.push(data.entity);
+        } else if (m.t === 'add') {
+            const now = Guard.entity(m.c, m.entity);
+            if (now && !col.byId(now.id) && col.length < 20000) { col.push(now); if (m.c === 'fishingHoles') Voxels.drillHole(now.x); }
+            else if (!now && Guard.id(m.entity?.id)) undo(m.c, m.entity.id);
+        } else if (m.t === 'remove' && e) {
+            if (Object.hasOwn(Guard.ADD, m.c) && !e.permanent || m.c === 'props' && e.kind === 'barrel') col.remove(e); else undo(m.c, m.id, e);
+        } else if (m.t === 'take') {
+            const ok = !!e && ['groundItems', 'torches', 'tents'].includes(m.c) && !e.permanent;
+            if (ok) col.remove(e);
+            link.send({ t: 'took', id: m.id, ok });
         }
         this._from = null;
     }

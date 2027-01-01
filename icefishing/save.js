@@ -14,14 +14,30 @@ const Save = {
             // Monsters come again by themselves
             world.npcs = world.npcs.filter(n => n.type === 'polar_bear');
             for (const v of world.vehicles) v.riders = [];
-            const seats = Seats.list.map(s => ({
-                x: s.player.x, y: s.player.y, under: s.player.under && !s.player.isDead, stats: s.player.stats, dead: s.player.isDead,
-                bag: s.Inventory.bag, hotbar: s.Inventory.hotbar, second: s.Inventory.secondHand, cloth: s.Inventory.clothing, drag: s.Inventory.dragItem
-            })).concat(this.others);
+            const seats = this.seats();
             localStorage.setItem(this.KEY, JSON.stringify({ v: this.VERSION, seed: World.seed, clock: Survival.clock(), world, seats }));
             return true;
         } catch (e) { console.warn('Could not save', e); return false; }
     },
+    seats() {
+        return Seats.list.map(s => ({
+            x: s.player.x, y: s.player.y, under: s.player.under && !s.player.isDead, stats: s.player.stats, dead: s.player.isDead,
+            bag: s.Inventory.bag, hotbar: s.Inventory.hotbar, second: s.Inventory.secondHand, cloth: s.Inventory.clothing, drag: s.Inventory.dragSource?.type === 'shop_buy' ? null : s.Inventory.dragItem
+        })).concat(this.others);
+    },
+
+    // A guest keeps what it carries, for when it comes back to the same world
+    GUEST: 'icefishing.guest',
+    guest() {
+        if (!Network.isClient || !Game.running) return;
+        try {
+            const all = this.guests().filter(g => g.seed !== World.seed);
+            localStorage.setItem(this.GUEST, JSON.stringify([{ seed: World.seed, seats: this.seats() }, ...all].slice(0, 5)));
+        } catch (e) { console.warn('Could not save', e); }
+    },
+    guests() { try { const l = JSON.parse(localStorage.getItem(this.GUEST)); return Array.isArray(l) ? l : []; } catch { return []; } },
+    guestRead(seed) { return this.guests().find(g => g.seed === seed) || null; },
+
     read() {
         try { const d = JSON.parse(localStorage.getItem(this.KEY)); return d?.v === this.VERSION ? d : null; } catch { return null; }
     },
@@ -32,7 +48,7 @@ const Save = {
         SpatialSyncDB.restore(d.world);
         Voxels.redo();
         World.digsDone = World.digs.length;
-        Survival.setClock(d.clock);
+        Survival.setClock(d.clock, true);
     },
     // What each one had. Someone new gets what everyone starts with.
     seat(d) {

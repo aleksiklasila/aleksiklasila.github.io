@@ -13,6 +13,8 @@ const Game = {
     fpsLocked: true,
     targetFPS: 60,
     running: false,
+    away: false,   // The page is not to be seen
+    world: '',     // Another one for each world that was begun
     renderMode: 0, // 0 = normal lighting, 1 = full bright
     res: 1,        // Less than 1 on slow machines
 
@@ -22,33 +24,44 @@ const Game = {
         return { x: worldX - s.camera.x + s.width / 2, y: s.height * 0.6 - worldY + s.camera.y };
     },
 
-    init(saved = null) {
+    init(saved = null, then = null) {
         const startBtn = document.getElementById('start-btn');
         if (startBtn) startBtn.innerText = 'LOADING...';
         Assets.init(() => {
             this.canvas = document.getElementById('game');
             this.ctx = this.canvas.getContext('2d', { alpha: false });
             window.addEventListener('resize', () => this.resize());
+            window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 250));
             document.addEventListener('visibilitychange', () => this.hidden());
-            window.addEventListener('pagehide', () => Save.write());
+            window.addEventListener('pagehide', () => { Save.write(); Save.guest(); if (Network.isHost) Network.quit(); });
             Controls.init(this.canvas);
             Lighting.init();
             Menu.apply();
             this.startNewGame(saved);
             const titleScreen = document.getElementById('title-screen');
             if (titleScreen) titleScreen.style.display = 'none';
+            Touch.awake();
+            then?.();
         });
     },
 
     // Others go on playing while the host looks at another tab. Alone the world waits.
     hidden() {
-        if (document.hidden) { Sound.hush(); Save.write(); if (Network.isHost && Network.connections.length) Network.startWorker(); }
-        else { Network.stopWorker(); this.lastTime = performance.now(); this.slowFrom = this.lastTime + 3000; }
+        this.away = document.hidden;
+        if (this.away) {
+            Sound.hush(); Save.write(); Save.guest(); Touch.rest();
+            // Nobody holds a key while away
+            for (const s of Seats.list) { s.keys = {}; s.keysJustPressed = {}; s.axis = 0; }
+            Controls.typed = {};
+            if (Network.isClient && !Network.waiting) { Network.flush(); Network.report(performance.now(), true); }
+            if (Network.isHost && Network.connections.length) Network.startWorker();
+        } else { Network.stopWorker(); this.lastTime = performance.now(); this.slowFrom = this.lastTime + 3000; Touch.awake(); }
     },
 
     resize() {
         // Not more dots than a Full HD screen has: a television would have four times as many
-        const w = window.innerWidth, h = window.innerHeight, k = Math.min(window.devicePixelRatio || 1, Math.max(1, Math.sqrt(1920 * 1200 / (w * h)))) * this.res;
+        const w = window.innerWidth, h = window.innerHeight, small = Math.min(w, h) < 500, most = small ? 1.5e6 : 1920 * 1200, k = Math.min(window.devicePixelRatio || 1, Math.max(1, Math.sqrt(most / (w * h)))) * this.res;
+        this.dots = k; // Of the canvas for each of the page
         this.canvas.width = Math.max(320, Math.round(w * k));
         this.canvas.height = Math.max(200, Math.round(h * k));
         Assets._sized.clear();
@@ -72,7 +85,8 @@ const Game = {
         World.generate(world);
         Voxels.generate();
         SpatialSyncDB._isApplyingPatch = false;
-        if (saved) Save.restore(saved);
+        // A guest only brings what it carries: the world comes from the host
+        if (saved?.world) Save.restore(saved);
         Lake.generate();
 
         Save.others = saved?.seats.slice(Seats.list.length) || [];
@@ -81,16 +95,15 @@ const Game = {
             Player.init(this.originX + 40 + s.i * 24);
             if (saved?.seats[s.i]) Save.seat(saved.seats[s.i]);
             s.camera.x = Player.x; s.camera.y = Player.y;
-            this.showMessage(saved ? `Day ${Survival.dayCount}. Welcome back.` : `Survive the frozen wilderness. Press ${Controls.label('KeyE')} for inventory.`, 4);
+            this.showMessage(saved ? saved.world ? `Day ${Survival.dayCount}. Welcome back.` : 'Welcome back. You have what you had.' : `Survive the frozen wilderness. Press ${Controls.label('KeyE')} for inventory.`, 4);
         });
         Controls.deal();
         this.resize();
         this.players();
 
-        if (Network.isHost) Network.broadcastGlobal('init', { seed: World.seed });
-        else Network.ready();
-
         this.running = true;
+        if (Network.isHost) { this.world = SpatialSyncDB.generateId(); Network.begun(); } else Network.ready();
+
         this.lastTime = performance.now();
         this.slowFrom = this.lastTime + 3000;
         this.loopId = requestAnimationFrame(t => this.loop(t));
@@ -160,15 +173,10 @@ const Game = {
             // One bad picture does not end the game
             if (this._error !== e.message) { this._error = e.message; console.error(e); }
         }
-        if (Network.isHost) SpatialSyncDB.compileAndBroadcastPatches();
-        else {
-            this._sent = (this._sent || 0) + 1;
-            if (this._sent % 2 === 0) Network.sendToHost({ type: 'input', players: Seats.list.map(s => Seats.with(s, () => Player.shown())) });
-            Network.flush();
-        }
+        Network.tick(timestamp);
         again();
     },
-    paused() { return !!Menu.open && !Network.isClient && !Network.connections.length; },
+    paused() { return Network.waiting || !!Menu.open && !Network.isClient && !Network.connections.length; },
 
     // Too slow for some seconds: draw less
     pace(now) {
@@ -182,7 +190,8 @@ const Game = {
 
     update(dt) {
         this.tick++;
-        Seats.each(s => this.updateSeat(s, dt));
+        // Who is away stands there, and nothing happens to them
+        if (!this.away) Seats.each(s => this.updateSeat(s, dt));
         this.players();
 
         Survival.update(dt);
@@ -195,6 +204,7 @@ const Game = {
         if (Network.isHost) Build.tick(dt);
         Effects.update(dt);
 
+        Smooth.update(this.lastTime);
         Seats.each(s => {
             this.follow(s, dt);
             if (Player.isDead && !s.gameOver) { this.drop(); s.gameOver = true; }
@@ -213,9 +223,10 @@ const Game = {
 
     updateSeat(s, dt) {
         if (s.gameOver) return;
-        const just = s.keysJustPressed, solo = Network.myId === 'solo';
+        const just = s.keysJustPressed, solo = !Network.online;
         if (Inventory.named > 0) Inventory.named -= dt;
 
+        if (ChestUI.isOpen && Network.online && ChestUI.gone()) { this.closeMenus(); this.showMessage('It is gone.', 1.5); }
         if (this.menuOpen()) {
             // Walking away closes them
             const at = Board.isOpen || Shop.isOpen || RepairShop.isOpen ? (Board.isOpen ? Board : Shop.isOpen ? Shop : RepairShop).at : ChestUI.isOpen ? ChestUI.currentChest?.x : null;
@@ -276,6 +287,7 @@ const Game = {
     // ---- menus of one view
 
     menuOpen() { return Inventory.isOpen || Shop.isOpen || RepairShop.isOpen || Crafting.isOpen || Anvil.isOpen || ChestUI.isOpen || Board.isOpen; },
+    menuSize() { return Seats.cur.gameOver ? 2 : !this.menuOpen() ? 0 : Seats.cur.small && (Board.isOpen || ![Shop, RepairShop, Crafting, Anvil, ChestUI].some(m => m.isOpen)) ? 1 : 2; },
     closeMenus() {
         Inventory.putBack();
         for (const m of [Shop, RepairShop, Anvil, ChestUI, Crafting, Board]) if (m.isOpen) m.close();
@@ -333,8 +345,8 @@ const Game = {
         Lake.render(ctx, s);
         World.renderObjects(ctx, s);
         NPCs.render(ctx, s);
-        const many = SpatialSyncDB.players.length > 1, me = Seats.idOf(s);
-        for (const p of SpatialSyncDB.players) if (p.id !== me) Player.draw(ctx, p, many ? (Seats.mine(p.id) ? 'P' + (p.look + 1) : 'FRIEND') : '');
+        const me = Seats.idOf(s);
+        for (const p of SpatialSyncDB.players) if (p.id !== me) Player.draw(ctx, p);
         Player.draw(ctx, SpatialSyncDB.player(me));
         Vehicles.render(ctx, s);
         Fishing.render(ctx);
@@ -349,6 +361,7 @@ const Game = {
         Effects.render(ctx, s, true);
         Build.render(ctx);
         Fishing.renderHints(ctx);
+        this.renderNames(ctx, s);
         this.renderPrompt(ctx, s);
         // Hurt: the edges turn red. Cold: they turn white.
         const cold = Math.max(0, 1 - Player.stats.warmth / 25), low = Math.max(0, 1 - Player.stats.health / 35), a = Math.max(Player.flash * 0.5, low * (0.3 + Math.sin(Survival.time * 5) * 0.12));
@@ -372,6 +385,15 @@ const Game = {
         ctx.globalAlpha = 1;
     },
 
+    // Who the others are, also in the dark
+    renderNames(ctx, s) {
+        for (const p of SpatialSyncDB.players) {
+            if (p.id === Seats.idOf(s) || p.dead || !p.name) continue;
+            const v = p.ride && World.vehicles.byId(p.ride), at = v ? this.worldToScreen(Smooth.x(v), Smooth.y(v) + Vehicles.KINDS[v.kind].h + 18 + v.riders.indexOf(p.id) * 15) : this.worldToScreen(Smooth.x(p), Smooth.y(p) + 66);
+            if (at.x > -60 && at.x < s.width + 60) Player.tag(ctx, p, at.x, at.y);
+        }
+    },
+
     // What the F key would do
     renderPrompt(ctx, s) {
         const o = Actions.near;
@@ -381,11 +403,13 @@ const Game = {
         ctx.font = 'bold 12px monospace';
         const kw = Math.max(18, ctx.measureText(key).width + 10);
         ctx.font = '12px monospace';
-        const w = ctx.measureText(o.text).width + kw + 20, x = Math.max(4, Math.min(s.width - w - 4, p.x - w / 2)), y = Math.max(20, p.y - 28);
+        const w = ctx.measureText(o.text).width + kw + 20, big = Seats.big(s), x = Math.max(4, Math.min(s.width / big - w - 4, p.x / big - w / 2)), y = Math.max(20, p.y / big - 28);
+        ctx.save(); ctx.scale(big, big);
         ctx.fillStyle = 'rgba(8,14,26,0.78)'; ctx.fillRect(x, y, w, 22);
         ctx.fillStyle = '#ffcc44'; ctx.fillRect(x + 3, y + 3, kw, 16);
         ctx.fillStyle = '#141e32'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'; ctx.fillText(key, x + 3 + kw / 2, y + 15);
         ctx.fillStyle = '#eef4fa'; ctx.font = '12px monospace'; ctx.textAlign = 'left'; ctx.fillText(o.text, x + kw + 11, y + 15);
+        ctx.restore();
     },
 
     updateLights(s) {
@@ -420,14 +444,15 @@ const Game = {
         for (const t of World.torches.near(x0, x1)) if (t.lit) put(t.x, t.y + 20, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const o of World.structures.near(x0, x1)) if (o.kind === 'lamp') put(o.x, o.y + 58, 320, 1, 0.85, 0.55, 0.85); else if (o.kind === 'moon_lamp') put(o.x, o.y + 58, 380, 0.75, 0.55, 1, 0.9);
         if (Survival.isNight) for (const b of World.buildings.near(x0, x1)) if (b.state === 'done') put(b.x, b.y + (b.kind === 'beacon' ? 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
-        for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(p.x, p.y + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
-        for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { put(v.x + v.facing * 120, v.y + 40, 260, 1, 0.95, 0.8, 0.7); put(v.x + v.facing * 40, v.y + 30, 150, 1, 0.95, 0.8, 0.6); }
+        for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(Smooth.x(p), Smooth.y(p) + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
+        for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { const x = Smooth.x(v), y = Smooth.y(v); put(x + v.facing * 120, y + 40, 260, 1, 0.95, 0.8, 0.7); put(x + v.facing * 40, y + 30, 150, 1, 0.95, 0.8, 0.6); }
         for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
         if (Player.under) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35); }
     },
 
     renderUI(ctx, s) {
-        if (s.uiMenu !== (this.menuOpen() || s.gameOver)) Seats.scale(s, this.menuOpen() || s.gameOver);
+        const menu = this.menuSize();
+        if (s.uiMenu !== menu) Seats.scale(s, menu);
         const z = s.uiZoom, w = s.uiW, h = s.uiH;
         ctx.setTransform(z, 0, 0, z, s.px, s.py);
         Assets.sharp = z;
@@ -438,9 +463,9 @@ const Game = {
         for (const m of [Shop, RepairShop, ChestUI, Inventory, Crafting, Anvil, Board]) m.render(ctx, w, h);
         if (this.menuOpen()) this.renderFocus(ctx, s);
         // Dragged item
-        if (Inventory.dragItem) Inventory.renderItemIcon(ctx, Inventory.dragItem, s.uiX - (s.pointer === 'pad' ? 8 : 20), s.uiY - (s.pointer === 'pad' ? 34 : 20), 40);
+        if (Inventory.dragItem) Inventory.renderItemIcon(ctx, Inventory.dragItem, s.uiX - (s.pointer === 'pad' ? 8 : 20), s.uiY - (s.pointer === 'mouse' ? 20 : 34), 40);
 
-        if (s.i === 0 && Menu.set.fps) this.renderFPS(ctx, h);
+        if (s.i === 0 && Menu.set.fps && s.pointer !== 'touch') this.renderFPS(ctx, h);
         this.renderMessage(ctx, s);
         if (s.gameOver) this.renderGameOver(ctx, s);
     },
@@ -459,18 +484,27 @@ const Game = {
             ctx.font = '12px monospace'; ctx.textAlign = 'center';
             ctx.fillStyle = 'rgba(8,14,26,0.8)'; ctx.fillRect(s.uiW / 2 - 280, s.uiH - 44, 560, 24);
             ctx.fillStyle = '#cfe0f0'; ctx.fillText(help, s.uiW / 2, s.uiH - 28); ctx.textAlign = 'left';
+        } else if (s.pointer === 'touch') {
+            at = s.focus && spots.find(o => o.key === s.focus.key);
+            if (at) { ctx.strokeStyle = '#ffcc00'; ctx.lineWidth = 3; ctx.strokeRect(at.x - at.w / 2 - 2, at.y - at.h / 2 - 2, at.w + 4, at.h + 4); }
+            // What one has just taken is told about while it waits for its place
+            if (at && Inventory.dragItem && Inventory.dragSource?.slot?.key === at.key) { this.tipItem(ctx, s, at, Inventory.dragItem, 'Tap where it should go'); return; }
         } else at = spots.find(o => Math.abs(o.x - s.uiX) < o.w / 2 && Math.abs(o.y - s.uiY) < o.h / 2);
         if (!at || Inventory.dragItem) return;
         const item = at.item, sale = at.sale && Inventory.ITEMS[at.sale.id], r = at.recipe;
-        if (item) {
-            const lines = [Inventory.ABOUT[item.id] || ''];
-            if (item.maxDurability) lines.push(`Condition ${Math.ceil(item.durability / item.maxDurability * 100)}%`);
-            if (Actions.DAMAGE[item.id]) lines.push(`Damage ${Math.round(Actions.damage(item))}`);
-            if (item.plus) lines.push(`Tempered ${item.plus} of ${Moons.temper()} times`);
-            if (Shop.isOpen && item.cost?.money) lines.push(`Sells for $${Shop.value(item)}`);
-            UIMenu.tip(ctx, at.x, at.y, item.name + (item.count > 1 ? ' x' + item.count : ''), lines, s.uiW, s.uiH);
-        } else if (sale) UIMenu.tip(ctx, at.x, at.y, `${sale.name}  $${Shop.price(sale.id)}`, [Inventory.ABOUT[sale.id] || '', ...(Actions.DAMAGE[sale.id] ? [`Damage ${Actions.DAMAGE[sale.id]}`] : []), `You have ${Inventory.countItem(sale.id)}`], s.uiW, s.uiH);
-        else if (r) UIMenu.tip(ctx, at.x, at.y, r.name, [r.description, ...Object.keys(r.cost).map(id => `${r.cost[id]} ${Inventory.ITEMS[id].name} (you have ${Inventory.countItem(id)})`)], s.uiW, s.uiH);
+        if (item) this.tipItem(ctx, s, at, item);
+        else if (sale) UIMenu.tip(ctx, at.x, at.y, `${sale.name}  $${Shop.price(sale.id)}`, [Inventory.ABOUT[sale.id] || '', ...(Actions.DAMAGE[sale.id] ? [`Damage ${Actions.DAMAGE[sale.id]}`] : []), `You have ${Inventory.countItem(sale.id)}`, ...(s.pointer === 'touch' ? ['Tap again to buy'] : [])], s.uiW, s.uiH);
+        else if (r) UIMenu.tip(ctx, at.x, at.y, r.name, [r.description, ...Object.keys(r.cost).map(id => `${r.cost[id]} ${Inventory.ITEMS[id].name} (you have ${Inventory.countItem(id)})`), ...(s.pointer === 'touch' ? ['Tap again to make it'] : [])], s.uiW, s.uiH);
+    },
+
+    tipItem(ctx, s, at, item, more = '') {
+        const lines = [Inventory.ABOUT[item.id] || ''];
+        if (item.maxDurability) lines.push(`Condition ${Math.ceil(item.durability / item.maxDurability * 100)}%`);
+        if (Actions.DAMAGE[item.id]) lines.push(`Damage ${Math.round(Actions.damage(item))}`);
+        if (item.plus) lines.push(`Tempered ${item.plus} of ${Moons.temper()} times`);
+        if (Shop.isOpen && item.cost?.money) lines.push(`Sells for $${Shop.value(item)}`);
+        if (more) lines.push(more);
+        UIMenu.tip(ctx, at.x, at.y, item.name + (item.count > 1 ? ' x' + item.count : ''), lines, s.uiW, s.uiH);
     },
 
     renderFPS(ctx, h) {
@@ -507,7 +541,7 @@ const Game = {
         return c.w;
     },
 
-    renderHUD(ctx, s) {
+    renderStats(ctx, s) {
         const barW = 140, barH = 14, startX = 15, gap = 20, small = '10px monospace';
         let y = 13;
         ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -526,15 +560,7 @@ const Game = {
         const h = Math.floor(Survival.timeOfDay * 24), m = Math.floor((Survival.timeOfDay * 24 - h) * 60), font = '12px monospace';
         ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y + 3, 280, 56);
         let x = startX + this.label(ctx, `Day ${Survival.dayCount}  ${String(h).padStart(2, '0')}:${String(m - m % 5).padStart(2, '0')}`, startX, y + 17, font, Survival.isNight ? '#a0a0e8' : '#ffffaa') + 6;
-        const place = Player.dungeon, flags = [];
-        const moon = Moons.now();
-        if (moon) flags.push(['☾ ' + moon.name.toUpperCase(), moon.color]);
-        else if (Survival.stormActive && !Player.under) flags.push(['⚠ STORM', '#ff8060']);
-        if (Moons.tonight()) { const m = Moons.at(Moons.stage()); flags.push([`☾ ${m.name.toUpperCase()} TONIGHT`, m.color]); }
-        if (Survival.fast) flags.push(['⏩', '#c0c0ff']);
-        if (Player.shelter) flags.push([`🏕 IN ${Player.shelter.name || 'CABIN'}`, '#80d080']);
-        if (Player.stats && World.heatAt(Player.x, Player.y)) flags.push(['♨ WARM', '#ffb060']);
-        for (const [t, c] of flags.slice(0, 2)) x += this.label(ctx, t, x, y + 17, 'bold 11px monospace', c) + 4;
+        for (const [t, c] of this.flags()) x += this.label(ctx, t, x, y + 17, 'bold 11px monospace', c) + 4;
         const feels = Player.feelsLikeTemp, worn = World.heatAt(Player.x, Player.y) ? -99 : Inventory.safeTemp();
         x = startX + this.label(ctx, `Temp: ${Player.currentTemp.toFixed(0)}°C`, startX, y + 34, font, '#ffaa44') + 6;
         this.label(ctx, `(Feels: ${feels.toFixed(0)}°C${feels < worn ? ', too cold!' : ''})`, x, y + 34, font, feels < worn ? '#ff9080' : '#ccccff');
@@ -543,20 +569,61 @@ const Game = {
         x = startX;
         for (const [icon, id, color] of [['💵 $', 'money', 'rgba(255,215,0,0.9)'], ['🪵 ', 'firewood', '#f2a365'], ['🪨 ', 'rock', '#bbb'], ['⛓ ', 'iron', '#c8d4e0']]) x += this.label(ctx, icon + Inventory.countItem(id), x, y + 52, 'bold 13px monospace', color) + 10;
         y += 76;
+        return y;
+    },
+
+    // What makes one feel warm, cold or safe now
+    flags() {
+        const flags = [], moon = Moons.now();
+        if (moon) flags.push(['☾ ' + moon.name.toUpperCase(), moon.color]);
+        else if (Survival.stormActive && !Player.under) flags.push(['⚠ STORM', '#ff8060']);
+        if (Moons.tonight()) { const m = Moons.at(Moons.stage()); flags.push([`☾ ${m.name.toUpperCase()} TONIGHT`, m.color]); }
+        if (Survival.fast) flags.push(['⏩', '#c0c0ff']);
+        if (Player.shelter) flags.push([`🏕 IN ${Player.shelter.name || 'CABIN'}`, '#80d080']);
+        if (Player.stats && World.heatAt(Player.x, Player.y)) flags.push(['♨ WARM', '#ffb060']);
+        return flags.slice(0, 2);
+    },
+
+    // The same on a phone: the bars with a picture each, and what is said next to them
+    renderSmall(ctx, s) {
+        const x0 = 10 + s.safe.l, y0 = 8 + s.safe.t, gap = 18, barW = 76, font = '15px monospace';
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(x0 - 5, y0 - 4, 330, this.HUD_STATS.length * gap + 6);
+        this.HUD_STATS.forEach((stat, i) => {
+            const val = Player.stats[stat.key], y = y0 + i * gap, bx = x0 + 22;
+            this.label(ctx, stat.label.split(' ')[0], x0, y + 13, '13px monospace', '#fff');
+            ctx.fillStyle = stat.bgColor; ctx.fillRect(bx, y, barW, 14);
+            ctx.fillStyle = val < 25 ? '#ff2200' : stat.color; ctx.fillRect(bx, y, barW * (val / 100), 14);
+            if (val < 20) { ctx.fillStyle = `rgba(255,255,255,${Math.sin(Date.now() / 200) * 0.3 + 0.3})`; ctx.fillRect(bx, y, barW, 14); }
+        });
+        const h = Math.floor(Survival.timeOfDay * 24), m = Math.floor((Survival.timeOfDay * 24 - h) * 60), x = x0 + barW + 32, feels = Player.feelsLikeTemp, cold = feels < (World.heatAt(Player.x, Player.y) ? -99 : Inventory.safeTemp());
+        this.label(ctx, `Day ${Survival.dayCount}  ${String(h).padStart(2, '0')}:${String(m - m % 5).padStart(2, '0')}`, x, y0 + 14, font, Survival.isNight ? '#a0a0e8' : '#ffffaa');
+        this.label(ctx, `Feels ${feels.toFixed(0)}°C${cold ? ' too cold!' : ''}`, x, y0 + 34, font, cold ? '#ff9080' : '#ccccff');
+        let at = x;
+        for (const [t, c] of this.flags()) at += this.label(ctx, t, at, y0 + 53, 'bold 13px monospace', c) + 4;
+        let n = 0;
+        for (const [icon, id, color] of [['💵', 'money', '#ffd700'], ['🪵', 'firewood', '#f2a365'], ['🪨', 'rock', '#ccc'], ['⛓', 'iron', '#c8d4e0']]) { this.label(ctx, icon + Inventory.countItem(id), x + n % 2 * 76, y0 + 71 + (n > 1 ? 17 : 0), 'bold 14px monospace', color); n++; }
+        return y0 + this.HUD_STATS.length * gap + 18;
+    },
+
+    renderHUD(ctx, s) {
+        let y = s.small ? this.renderSmall(ctx, s) : this.renderStats(ctx, s);
+        const startX = s.small ? 10 + s.safe.l : 15, wide = s.small ? 15 : 11, step = s.small ? 19 : 16;
 
         // The work one has, small below
         const work = World.quests.filter(q => q.done || Quests.ready(q)), goal = Menu.set.hints && Moons.goal(), lines = work.length + (goal ? 1 : 0);
-        if (lines) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y - 13, 280, lines * 16 + 4); }
-        if (goal) { this.label(ctx, goal, startX, y, '11px monospace', '#d8b8ff'); y += 16; }
+        if (lines) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y - 13, s.small ? 330 : 280, lines * step + 4); }
+        if (goal) { this.label(ctx, goal, startX, y, wide + 'px monospace', '#d8b8ff'); y += step; }
         for (const q of work.sort((a, b) => a.i - b.i)) {
             const d = Quests.LIST[q.n], done = Quests.ready(q);
-            this.label(ctx, `${done ? '✔' : '•'} ${d.text(q.need)} ${done ? '' : `${q.done}/${q.need}`}`, startX, y, '11px monospace', done ? '#90e090' : 'rgba(220,230,240,0.75)');
-            y += 16;
+            this.label(ctx, `${done ? '✔' : '•'} ${d.text(q.need)} ${done ? '' : `${q.done}/${q.need}`}`, startX, y, wide + 'px monospace', done ? '#90e090' : 'rgba(220,230,240,0.75)');
+            y += step;
         }
 
-        if (Menu.set.hints && s.i === 0 && s.uiH > 560 && Survival.time < 60) this.label(ctx, s.pointer === 'pad' ? 'Ⓐ Jump  Ⓧ Do  Ⓨ Bag  RT Use  View Build  Menu Pause' : 'A/D Move  SPACE Jump  F Do  CLICK Use  E Inventory  B Build  ESC Pause', s.uiW - 500, s.uiH - 80, small, 'rgba(255,255,255,0.45)');
+        s.below = y;
 
-        const mid = s.uiW / 2, bottom = s.uiH - 60;
+        if (Menu.set.hints && s.i === 0 && s.uiH > 560 && Survival.time < 60) this.label(ctx, s.pointer === 'touch' ? '' : s.pointer === 'pad' ? 'Ⓐ Jump  Ⓧ Do  Ⓨ Bag  RT Use  View Build  Menu Pause' : 'A/D Move  SPACE Jump  F Do  CLICK Use  E Inventory  B Build  ESC Pause', s.uiW - 500, s.uiH - 80, '10px monospace', 'rgba(255,255,255,0.45)');
+
+        const mid = s.uiW / 2, bottom = s.uiH - 60 - s.safe.b;
         // Selected Item Name
         const item = Inventory.getSelectedItem();
         if (item && Inventory.named > 0 && !this.menuOpen()) {
@@ -576,32 +643,34 @@ const Game = {
             ctx.strokeStyle = '#888'; ctx.lineWidth = 1; ctx.strokeRect(bx - 2, by - 2, w + 4, 10);
         }
 
-        // What one drives
+        // What one drives. In a narrow view thumbs are down there.
+        const line = s.tall && s.small ? s.uiH * 0.33 : bottom - 56;
         const v = Player.ride, kind = v && Vehicles.KINDS[v.kind];
         if (v) {
-            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(mid - 110, bottom - 54, 220, 26);
-            this.label(ctx, `${Math.round(Math.abs(v.vx) * 0.14)} km/h`, mid - 100, bottom - 36, 'bold 13px monospace', '#fff');
-            if (kind.tank) { this.label(ctx, '⛽', mid - 16, bottom - 36, '12px monospace', '#fff'); World.bar(ctx, mid + 55, bottom - 45, 90, 8, v.fuel / kind.tank, ['#ffcc00', '#cc6600', '#cc3300']); }
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(mid - 110, line + 2, 220, 26);
+            this.label(ctx, `${Math.round(Math.abs(v.vx) * 0.14)} km/h`, mid - 100, line + 20, 'bold 13px monospace', '#fff');
+            if (kind.tank) { this.label(ctx, '⛽', mid - 16, line + 20, '12px monospace', '#fff'); World.bar(ctx, mid + 55, line + 11, 90, 8, v.fuel / kind.tank, ['#ffcc00', '#cc6600', '#cc3300']); }
         }
 
         // What is being built
         if (Build.active) {
-            const r = Build.recipe, at = Build.spot, text = Build.kind === 'fix' ? (at?.target ? `${Build.KINDS[at.target.kind].name}: ${Controls.label('Use')} repair, ${Controls.label('Use2')} take down` : 'Go to something you built') : `${r.name}: ${at && !at.ok ? at.why : `${Controls.label('Use')} to build, ${Controls.label('Back')} to stop`}`;
+            const r = Build.recipe, at = Build.spot, text = Build.kind === 'fix' ? (at?.target ? `${Build.KINDS[at.target.kind].name}${s.pointer === 'touch' ? '' : `: ${Controls.label('Use')} repair, ${Controls.label('Use2')} take down`}` : 'Go to something you built') : `${r.name}: ${at && !at.ok ? at.why : s.pointer === 'touch' ? 'PLACE it here' : `${Controls.label('Use')} to build, ${Controls.label('Back')} to stop`}`;
             ctx.font = 'bold 13px monospace';
             const w = ctx.measureText(text).width + 24;
-            ctx.fillStyle = 'rgba(8,14,26,0.8)'; ctx.fillRect(mid - w / 2, bottom - 56, w, 24);
-            ctx.fillStyle = at && !at.ok ? '#ff9080' : '#b0f0b0'; ctx.textAlign = 'center'; ctx.fillText(text, mid, bottom - 40); ctx.textAlign = 'left';
+            ctx.fillStyle = 'rgba(8,14,26,0.8)'; ctx.fillRect(mid - w / 2, line, w, 24);
+            ctx.fillStyle = at && !at.ok ? '#ff9080' : '#b0f0b0'; ctx.textAlign = 'center'; ctx.fillText(text, mid, line + 16); ctx.textAlign = 'left';
         }
 
         // A boss
         const n = NPCs.bossNear();
         if (n) {
-            const w = Math.min(420, s.uiW * 0.5);
-            this.label(ctx, NPCs.KINDS[n.type].name.toUpperCase(), mid - 42, 62, 'bold 14px monospace', n.mood === 'stun' ? '#ffe070' : '#a8e4ff');
-            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(mid - w / 2 - 2, 70, w + 4, 14);
-            ctx.fillStyle = '#58b8ff'; ctx.fillRect(mid - w / 2, 72, w * Math.max(0, n.hp / n.maxHp), 10);
+            const w = Math.min(420, s.uiW * 0.5), top = s.small ? s.below + 44 : 62;
+            this.label(ctx, NPCs.KINDS[n.type].name.toUpperCase(), mid - 42, top, 'bold 14px monospace', n.mood === 'stun' ? '#ffe070' : '#a8e4ff');
+            ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(mid - w / 2 - 2, top + 8, w + 4, 14);
+            ctx.fillStyle = '#58b8ff'; ctx.fillRect(mid - w / 2, top + 10, w * Math.max(0, n.hp / n.maxHp), 10);
         }
         this.renderArrows(ctx, s);
+        if (Network.online) this.renderFriends(ctx, s);
     },
 
     // The way home, and to what one has lost
@@ -610,8 +679,10 @@ const Game = {
         if (Difficulty.getDistance(Player.x) >= 50) list.push([this.originX, '#ffcc44', 'TOWN']);
         if (s.grave && World.tombstones.near(s.grave.x - 2, s.grave.x + 2).length) { if (Math.abs(Player.x - s.grave.x) > 200) list.push([s.grave.x, '#ff8888', 'YOUR THINGS']); } else s.grave = null;
         let up = 0;
+        // Above the thumbs, where there are some
+        const low = s.pointer === 'touch' ? s.uiH * (s.tall ? 0.5 : 0.45) : s.uiH - 60;
         for (const [x, color, name] of list) {
-            const left = Player.x > x, ax = left ? 48 : s.uiW - 48, ay = s.uiH - 60 - up;
+            const left = Player.x > x, ax = left ? 48 + s.safe.l : s.uiW - 48 - s.safe.r, ay = low - up;
             up += 76;
             ctx.globalAlpha = 0.75; ctx.fillStyle = '#1a1a2e';
             ctx.beginPath(); ctx.arc(ax, ay, 24, 0, Math.PI * 2); ctx.fill();
@@ -626,13 +697,30 @@ const Game = {
         }
     },
 
+    // Where the others are, if one does not see them
+    renderFriends(ctx, s) {
+        let i = 0;
+        for (const p of SpatialSyncDB.players) {
+            if (Seats.mine(p.id) || p.dead) continue;
+            const dx = p.x - Player.x, far = Math.abs(p.x - s.camera.x) > s.width / 2, deep = p.under !== Player.under;
+            if (!far && !deep) continue;
+            const left = dx < 0, text = `${left && far ? '◀ ' : ''}${p.name} ${deep ? p.under ? '▼ ' : '▲ ' : ''}${Math.round(Math.abs(dx) / World.TILE_SIZE)}m${!left && far ? ' ▶' : ''}`, y = s.uiH * 0.36 + i++ * 20;
+            ctx.font = 'bold 12px monospace';
+            const w = ctx.measureText(text).width + 12, x = left ? 8 + s.safe.l : s.uiW - w - 8 - s.safe.r;
+            ctx.fillStyle = 'rgba(8,14,26,0.65)'; ctx.fillRect(x, y - 13, w, 18);
+            ctx.fillStyle = Seats.COLORS[p.look] || '#fff'; ctx.fillText(text, x + 6, y);
+        }
+    },
+
     renderMessage(ctx, s) {
         if (this.messageTimer <= 0) return;
-        ctx.font = '14px monospace';
-        // In lines that fit next to the bars
-        const most = Math.max(240, s.uiW - 330), lines = [''];
+        // On a phone between the bars and the buttons, or under them if it is narrow
+        const small = s.small, menu = this.menuOpen(), side = small && !s.tall, dot = (this.dots || 1) / s.uiZoom, x0 = side && !menu ? s.safe.l + 345 : s.safe.l + 8;
+        ctx.font = s.small ? '16px monospace' : '14px monospace';
+        // In lines that fit next to the bars, on a phone below them
+        const most = side ? s.uiW - x0 - s.safe.r - dot * (menu ? 250 : 175) : small ? s.uiW - 16 - (menu ? 0 : dot * 64) : Math.max(240, s.uiW - 330), lines = [''];
         for (const w of this.messageText.split(' ')) { const l = lines[lines.length - 1]; if (l && ctx.measureText(l + ' ' + w).width > most - 40) lines.push(w); else lines[lines.length - 1] = l ? l + ' ' + w : w; }
-        const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 40, h = 12 + lines.length * 18, x = s.uiW - w - 15, y = 13;
+        const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 40, h = 12 + lines.length * 18, x = small ? x0 + (most - w) / 2 : s.uiW - w - 15, y = small && !side ? menu ? s.safe.t + dot * 50 : s.below || 110 : 13 + s.safe.t;
         ctx.globalAlpha = Math.min(1, this.messageTimer * 2);
         ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect(x, y, w, h);
         ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -662,7 +750,7 @@ const Game = {
     },
 
     renderGameOver(ctx, s) {
-        const w = s.uiW, h = s.uiH, alone = Seats.list.length < 2 && !Network.isClient, pad = s.pointer === 'pad' && Pads.get(s.pad);
+        const w = s.uiW, h = s.uiH, alone = Seats.list.length < 2 && !Network.isClient && !Network.connections.length, pad = s.pointer === 'pad' && Pads.get(s.pad);
         ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 0, w, h);
         ctx.textAlign = 'center';
         ctx.fillStyle = '#cc3333'; ctx.font = 'bold 48px monospace'; ctx.fillText('GAME OVER', w / 2, h / 2 - 50);

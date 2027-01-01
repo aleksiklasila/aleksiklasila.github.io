@@ -43,11 +43,14 @@ export class View {
     if (n === 2 || h > w) return Array.from({ length: n }, (_, i) => [0, i / n, 1, 1 / n])
     return Array.from({ length: n }, (_, i) => [i % 2 / 2, (i >> 1) / 2, n === 3 && i === 2 ? 1 : .5, .5])
   }
-  begin(part) {
+  // low: as high as the buttons for thumbs below the picture, which would hide
+  // one's own lane.
+  begin(part, low = 0) {
     const c = this.c, W = this.canvas.width, H = this.canvas.height, [x, y, w, h] = part
     c.save()
     const px = Math.round(x * W), py = Math.round(y * H)
     this.w = Math.round((x + w) * W) - px; this.h = Math.round((y + h) * H) - py
+    if (low) { c.fillStyle = '#16335a'; c.fillRect(px, py, this.w, this.h); this.h -= Math.round(low) }
     c.beginPath(); c.rect(px, py, this.w, this.h); c.clip(); c.translate(px, py)
     this.u = clamp(Math.min(this.w / 860, this.h / 400) * (part[2] < 1 || part[3] < 1 ? 1.18 : 1) * (this.far ? 1.12 : 1), .8 * this.k, 2.6)
     return c
@@ -118,7 +121,7 @@ export class View {
     // Closer for the last metres of a sprint.
     cam.z += ((last ? 1.22 : 1) - cam.z) * .04
     const s = this.s = Math.min(w / 13, h / 6.4, h * .39 / n * 2.3) * cam.z
-    cam.x += (me.x + w / s * (prints ? who?.touch ? .37 : .24 : last ? .08 : .14) + me.v * (prints ? 0 : .12) - cam.x) * (cam.new ? 1 : .12); cam.new = false
+    cam.x += (me.x + w / s * (prints ? who?.touch && !who.low ? .2 : .24 : last ? .08 : .14) + me.v * (prints ? 0 : .12) - cam.x) * (cam.new ? 1 : .12); cam.new = false
     const X = x => (x - cam.x) * s + w * .5, shift = cam.x * s, top = h * .55, deep = h * .39, lane = deep / Math.max(n, 3), slant = .45
     if (swims) this.hall(shift, top); else { this.sky(shift); this.grass(shift) }
     const line = (x, col, wd) => { const a = X(x); if (a < -deep || a > w + deep) return; c.strokeStyle = col; c.lineWidth = wd; c.beginPath(); c.moveTo(a + deep * slant / 2, top); c.lineTo(a - deep * slant / 2, top + deep); c.stroke() }
@@ -247,7 +250,7 @@ export class View {
   }
   // How far everyone is.
   way(e, lanes) {
-    const { c, w, u } = this, x = w * .3, d = w * .4, y = 20 * u
+    const { c, w, u } = this, slim = w < 620 * u, x = w * (slim ? .5 : .3), d = w * .4, y = (slim ? 62 : 20) * u
     c.fillStyle = '#0d1420a8'; this.round(x - 12 * u, y - 10 * u, d + 24 * u, 20 * u, 10 * u)
     c.fillStyle = '#ffffff60'; c.fillRect(x, y - 1.5 * u, d, 3 * u); c.fillStyle = '#fff'; c.fillRect(x + d - 2 * u, y - 7 * u, 3 * u, 14 * u)
     for (const me of [false, true]) for (const l of lanes) if (!!l.me === me) { c.fillStyle = l.color; c.strokeStyle = me ? '#fff' : INK; c.lineWidth = 2 * u; c.beginPath(); c.arc(x + d * clamp(l.r.x / e.length, 0, 1), y, (me ? 7 : 5) * u, 0, 7); c.fill(); c.stroke() }
@@ -471,6 +474,18 @@ export class View {
     if (small) this.text(small, w / 2, y + 30 * u, Math.min(19 * u, w * .036), '#fff')
   }
 
+  // How everyone in the room is doing: { place, name, color, text, me, busy }.
+  board(l, left) {
+    const { c, u, w, h } = this, W = 190 * u, x = left && w > h ? 14 * u : w - W - 14 * u, y = 84 * u, H = 19 * u
+    c.fillStyle = '#0d1420a8'; this.round(x, y, W, l.length * H + 8 * u, 8 * u)
+    l.forEach((o, i) => {
+      const at = y + 4 * u + i * H
+      if (o.me) { c.fillStyle = '#ffffff26'; c.fillRect(x + 3 * u, at, W - 6 * u, H) }
+      c.fillStyle = o.color; c.fillRect(x + 8 * u, at + 4 * u, 5 * u, H - 8 * u)
+      this.text(`${o.place} ${o.name}`, x + 18 * u, at + 14 * u, 13 * u, '#fff', 'left', 0)
+      this.text(o.text, x + W - 8 * u, at + 14 * u, 13 * u, o.busy ? '#dbe8f7' : GOLD, 'right', 0)
+    })
+  }
   // The best three at the end.
   podium(l, cam) {
     const { c, w, h } = this, s = this.s = Math.min(w / 9, h / 6), gy = h * .86, t = performance.now() / 1000
