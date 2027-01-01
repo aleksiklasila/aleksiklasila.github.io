@@ -221,7 +221,7 @@ export const MORE = {
     start(b, 1.25)
     const { d } = b, k = b.r(.1, .2), g = b.r(0, TAU), e = b.r(0, TAU), R = b.r(1.85, 2.2) + d * .15, p = b.shape(round(a => R * (.95 + k * Math.cos(a * 2 + g) + .07 * Math.cos(a * 3 + e)), 52))
     b.far(p, .5, 1 - d * .28); hills(b, p, 6 + d * 2, .17 + d * .055); b.cupAt(p)
-    b.strew(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); if (d > 0) b.strew(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
+    if (!d || b.maybe(.5)) b.strew(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.strew(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
   } },
   shape: { name: 'The figure', make(b) {
     start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.3); for (let i = 1; i < b.d + b.x; i++) litter(b, p, 1); b.cupAt(p)
@@ -287,7 +287,9 @@ export const MORE = {
     }
   } },
   dunes: { name: 'The dunes', make(b) {
-    start(b, 1.25); const { d } = b, p = b.shape(box(b.r(1.7, 2.1), b.r(1.25, 1.5), .4)); b.far(p, .45, 1 - d * .28); hills(b, p, 7 + d * 2, .24 + d * .06); b.cupAt(p); if (d > 1) b.strew(p, d + b.x * 2, .6, (s, t) => b.drop(p, s, t, .17), .32); b.strew(p, 3 + d, .62, (s, t) => b.zone(p, soft(b), s, t, b.r(.28, .42), b.r(.24, .34)), .38)
+    start(b, 1.25); const { d } = b, p = b.shape(box(b.r(1.7, 2.1), b.r(1.25, 1.5), .4)); b.far(p, .45, 1 - d * .28); hills(b, p, 7 + d * 2, .24 + d * .06); b.cupAt(p); 
+    // The hills are the idea, with some holes or some sand between them.
+    if (d > 1 && b.maybe(.5)) b.strew(p, d + b.x, .6, (s, t) => b.drop(p, s, t, .17), .32); else if (b.maybe(.6)) b.strew(p, 2 + (d > 1), .8, (s, t) => b.zone(p, soft(b), s, t, b.r(.28, .42), b.r(.24, .34)), .38)
   } },
   cart: { name: 'The mine cart', make(b) {
     const { d } = b, w = [.18, .16, .145, .13][d], H = b.r(.9, 1.2), W = .75; b.shift(H); b.at.y = H; start(b, b.r(1.3, 1.7))
@@ -416,8 +418,10 @@ export const MORE = {
     for (let i = 0; i < d; i++) b.mover(p, p.mid + at(1 + (i * 2 + 1) % (n - 1)) + c / 2, 0, { kind: 'walk', y: .1, r: .09, len: 0, far: R - .16, flat: 0, w: 1.1 + d * .1 })
   } },
   wells: { name: 'Black holes', make(b) {
-    const { d } = b; start(b); const p = b.shape(outline(b, b.r(1.8, 2.1))); b.far(p, .36, 1 - d * .28)
-    b.strew(p, 1 + (d > 0) + (d > 1) + (d > 2) + b.x, .98, (s, t, i) => i % 3 === 2 ? b.zone(p, 'well', s, t, .5, .5, { v: -3 }) : hole(b, p, s, t), .42); b.strew(p, d, .5, (s, t) => b.post(p, s, t, .06))
+    const { d } = b; start(b); const p = b.shape(outline(b, b.r(1.95, 2.2))); b.far(p, .36, 1 - d * .28)
+    // At least one, closer to the edge if there is no room otherwise.
+    const one = (s, t, i) => i % 3 === 2 ? b.zone(p, 'well', s, t, .5, .5, { v: -3 }) : hole(b, p, s, t)
+    if (!b.strew(p, 1 + (d > 0) + (d > 1) + (d > 2) + b.x, .98, one, .42)) for (let i = 0; i < 4 && !b.strew(p, 1, .7, one, .3 - i * .05); i++);
   } },
   portals: { name: 'The portals', make(b) {
     const { d } = b; b.shift(.8); b.at.y = .8; start(b); const p = b.shape(outline(b, b.r(1.35, 1.55), 'hex')), a = p.a, far = b.r(3.6, 4.4)
@@ -480,7 +484,6 @@ export const MORE = {
   orchard: { name: 'The orchard', make(b) {
     const { d } = b; start(b); const p = b.shape(b.maybe(.5) ? outline(b, b.r(1.9, 2.2)) : box(b.r(1.9, 2.2), b.r(1.3, 1.6), .3)); b.far(p, .42, 1 - d * .28); if (d > 1) hills(b, p, 3, .16); b.cupAt(p)
     b.strew(p, 7 + d * 3, [.66, .58, .52, .47][d], (s, t) => { b.post(p, s, t, .065); b.hole.deco.push({ kind: 'trunk', p: b.hole.patches.indexOf(p), s, t, h: b.r(.62, .8), r: b.r(.17, .24) }) }, .2)
-    if (d) b.strew(p, d, .7, (s, t) => b.drop(p, s, t, .15), .32)
   } },
   doors: { name: 'The revolving doors', make(b) {
     const { d } = b, n = 1 + (d > 0) + (d > 2), W = Math.max(1.3, b.w), o = .5; start(b, b.r(1.2, 1.6)); const p = b.line(n * 1.25 + .35, { w: W, flat: true }); let v = b.pick([-1, 1])
@@ -552,6 +555,25 @@ export const MORE = {
     // The cup is on a landing, and too much goes on down to the next floor.
     const { d } = b, W = b.w + .4, h = .22 + d * .05, y = h * 2, t = b.r(-.28, .28) * W; b.shift(y); b.at.y = y; start(b); const L = 3.6 + b.r(0, .3), p = b.line(L, { w: W, keys: [[0, y], [.35, y], [1.25, h], [2, h], [2.7, 0], [L, 0]] })
     b.cup(p, 1.66, t); if (d) b.post(p, 1.3, t + b.r(-.06, .06), .07 + d * .01); if (d > 1) p.opens[1].push([-W * .3, W * .3])
+  } },
+  redan: { name: 'The redan', make(b) {
+    // As on old links: the whole green leans, and a wall guards the cup on the low side.
+    // So not at the cup, but up the slope, which brings the ball there.
+    const { d } = b, W = b.r(1.7, 1.95), L = b.r(2.9, 3.3), q = b.maybe(.5) ? 1 : -1, h = .24 + d * .03; start(b); const p = b.line(L, { w: W, flat: true }), k = W * [.42, .5, .56, .6][d], s = L - b.r(.6, .75)
+    p.bumps.push({ s: L * .55, t: q * W / 2, rs: L * .55, rt: W * .8, h, p: .1 }); b.cup(p, s, -q * W * .32)
+    b.bar(p, s - .55 - b.r(0, .1), -q * W / 2, s - .38, -q * (W / 2 - k)); if (d > 1) p.opens[1].push(q > 0 ? [-W / 2 + .1, -W * .05] : [W * .05, W / 2 - .1])
+  } },
+  biarritz: { name: 'The gully', make(b) {
+    // A deep gully right across, and the cup soon after it: too soft rolls back into it.
+    const { d } = b, W = b.w + .6, D = .13 + d * .025, n = 1 + (d > 2), y = D; b.shift(y); b.at.y = y; start(b); const keys = [[0, y], [.5, y]]; let s = .5
+    for (let i = 0; i < n; i++) { keys.push([s + .5, 0], [s + .6, 0], [s + 1.1, y]); s += 1.1; if (i + 1 < n) keys.push([s += .25, y]) }
+    const L = s + 1.25; keys.push([L, y]); const p = b.line(L, { w: W, keys }); b.cup(p, s + .5 - d * .05, b.r(-.3, .3) * W); if (d > 1) p.opens[1].push([-W * .35, W * .35])
+  } },
+  horseshoe: { name: 'The horseshoe', make(b) {
+    // A low ridge around the cup, open on one side. Over it, or in by the opening off a wall.
+    const { d } = b, R = b.r(1.45, 1.6), g = b.pick(d ? [1.7, -1.7, 2.3, -2.3, .7] : [1.2, -1.2]), k = .66, r = .26, h = .14 + d * .03, n = Math.round(TAU * k / r), gap = 3 - (d > 1); start(b); const p = b.disc(R), c = .12
+    for (let i = 0; i < n; i++) { if (i < gap) continue; const a = Math.PI + g + (i - (gap - 1) / 2) / n * TAU; p.bumps.push({ s: c + Math.cos(a) * k, t: Math.sin(a) * k, rs: r, rt: r, h }) }
+    b.cup(p, c, 0)
   } },
   offwall: { name: 'Off the wall', make(b) {
     // The cup is right behind a wall, and the only way there is off another one.

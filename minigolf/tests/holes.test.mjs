@@ -98,3 +98,7 @@ test('one can try each kind, at its own place', () => {
 test('full force straight ahead does not get one far', () => {
   for (const p of SPOTS) for (const l of [2, 4]) for (const long of [0, 1]) for (const h of holes(p, l, long).filter((_, i) => i % 12 === 5)) assert.ok(careless(make(h)) > 2, `${p} ${l} ${long} ${h.kind} ${h.seed}`)
 })
+test('what a hole is named after is there', () => {
+  const has = { wells: h => h.patches.some(p => p.zones.some(z => z.type === 'well')), loop: h => h.tracks.length, mill: h => h.movers.some(m => m.kind === 'mill'), horseshoe: h => h.patches.some(p => p.bumps.length > 8), pinball: h => h.posts.length > 2 }
+  for (const k in has) for (const p of SPOTS) if (PLACES[p].kinds[k]) for (let level = 0; level < 5; level++) for (let seed = 1; seed < 40; seed++) assert.ok(has[k](build(p, level, seed, 0, k)), `${k} ${p} ${level} ${seed}`)
+})
