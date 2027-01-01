@@ -131,10 +131,16 @@ export class View {
     return m
   }
 
+  // Takes something out for good, with all that the graphics card keeps of it.
+  drop(g) {
+    this.scene.remove(g)
+    g.traverse(o => { o.geometry?.dispose(); o.isInstancedMesh && o.dispose(); if (o.material && o.material !== this.ghostMat && o.material !== this.ringMat) { o.material.map?.dispose(); o.material.dispose() } })
+  }
+
   // Everything of a hole, in place of the last one.
   hole(hole) {
     this.now = hole
-    if (this.group) { this.scene.remove(this.group); this.group.traverse(o => { o.geometry?.dispose(); o.isInstancedMesh && o.dispose(); if (o.material && o.material !== this.ghostMat) o.material.dispose() }) }
+    if (this.group) { this.drop(this.group) }
     hole.at()
     const look = lookOf(hole, !this.dusk), g = this.group = new Group(), mat = o => this.material(o), { size } = hole
     this.look2 = look
@@ -280,7 +286,7 @@ export class View {
 
   // list: which colour each one's ball has.
   players(list) {
-    for (const b of this.balls) this.scene.remove(b)
+    for (const b of this.balls) this.drop(b)
     this.balls = list.map(c => {
       const b = new Group(), g = new SphereGeometry(BALL, 24, 16), m = new Mesh(g, new MeshLambertMaterial({ color: COLORS[c], emissive: COLORS[c], emissiveIntensity: .18 })), o = new Mesh(g, this.ghostMat), ring = new Mesh(g, this.ringMat)
       m.castShadow = true

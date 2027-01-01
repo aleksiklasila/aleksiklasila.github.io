@@ -577,6 +577,32 @@ export const MORE = {
     const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
     b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
   } },
+  leaf: { name: 'The leaf', make(b) {
+    // A leaf with its rib as a ridge down the middle. The cup is on one half, and one starts at the stalk.
+    const { d } = b, X = b.r(1.6, 1.75), Z = b.r(.98, 1.1), n = 16, q = b.maybe(.5) ? 1 : -1, edge = i => Z * Math.sin(Math.PI * (i / n) ** .8) ** .8 + .03, l = Array.from({ length: n + 1 }, (_, i) => [-X + 2 * X * i / n, edge(i)]); start(b)
+    const p = b.shape([...l.map(([s, t]) => [s, -t]), ...l.slice().reverse()]), h = .1 + d * .016
+    // The rib bends a little, and the veins go off it.
+    for (let i = 0; i <= 12; i++) { const u = i / 12; p.bumps.push({ s: p.mid - X * .5 + u * X * 1.25, t: -q * Math.sin(u * Math.PI) * .12, rs: .24, rt: .24, h }) }
+    b.cup(p, p.mid + X * b.r(.2, .42), q * Z * b.r(.5, .58)); if (d > 1) b.post(p, p.mid - X * .1, q * Z * .5, .07)
+  } },
+  riverbed: { name: 'The dry riverbed', make(b) {
+    // It winds through a wide field, and what rolls gently in it gets to the cup.
+    const { d } = b, W = b.w + .9, L = b.r(3.2, 3.6), q = b.maybe(.5) ? 1 : -1, k = W * b.r(.2, .26), f = b.r(.85, 1.05), way = s => q * k * Math.sin(s / L * TAU * f), N = Math.ceil(L / .14); start(b); const y = b.at.y; const p = b.line(L, { w: W, flat: true }), e = L - .6
+    for (let i = 0; i <= N; i++) { const s = i / N * L; if (s > .4 && s < e - .56) p.bumps.push({ s, t: way(s), rs: .34, rt: .34, h: -.078 - d * .004 }) }
+    // It ends in a pan as deep as itself, and there is the cup.
+    p.bumps.push({ s: e, t: way(e), rs: .68, rt: .68, h: p.h(L / 2, way(L / 2)) - y, p: .5 })
+    b.cup(p, e, way(e)); if (d) b.strew(p, d, .7, (s, t) => b.post(p, s, t, b.r(.08, .11)), .25)
+  } },
+  snowman: { name: 'The snowman', make(b) {
+    // Three balls of snow, one after the other, and leaning. From the large one to the head.
+    const { d } = b, R = [b.r(.98, 1.06), b.r(.72, .78), .5], q = b.maybe(.5) ? 1 : -1, lean = b.r(16, 24) + d * 2, c = [[0, 0]]; start(b)
+    for (const i of [1, 2]) { const a = q * (i < 2 ? lean : -lean * .9) * RAD, l = (R[i - 1] + R[i]) * (.9 - .012 * d); c.push([c[i - 1][0] + Math.cos(a) * l, c[i - 1][1] + Math.sin(a) * l]) }
+    // Around all three: what lies in none of the others.
+    const cut = i => { const [x, z] = c[i], [u, v] = c[i + 1], l = Math.hypot(u - x, v - z), a = Math.atan2(v - z, u - x), m = (l * l + R[i] ** 2 - R[i + 1] ** 2) / 2 / l; return { a, out: Math.acos(m / R[i]), in: Math.acos((l - m) / R[i + 1]) } }
+    const A = cut(0), B = cut(1), on = (i, g) => [c[i][0] + Math.cos(g) * R[i], c[i][1] + Math.sin(g) * R[i]], run = (i, g, h, n) => Array.from({ length: n + 1 }, (_, j) => on(i, lerp(g, h, j / n)))
+    const p = b.shape([...run(0, -Math.PI, A.a - A.out, 16), ...run(1, A.a - Math.PI + A.in, B.a - B.out, 9).slice(1), ...run(2, B.a - Math.PI + B.in, B.a + Math.PI - B.in, 18).slice(1), ...run(1, B.a + B.out, A.a + Math.PI - A.in, 9).slice(1), ...run(0, A.a + A.out, Math.PI, 16).slice(1, -1)])
+    b.cup(p, p.mid + c[2][0] + .06, b.t(c[2][1])); if (d) b.post(p, p.mid + c[1][0], b.t(c[1][1]), .07 + d * .012)
+  } },
   berth: { name: 'The berth', make(b) {
     // The cup lies in a berth beside the way, and across from it a slanted board sends the ball in there.
     const { d } = b, h = b.r(.58, .66), X = b.r(1.45, 1.6), D = .68, o = [.84, .74, .64, .58][d], m = X * b.r(.2, .35), q = b.maybe(.5) ? 1 : -1, k = [.42, .38, .34, .3][d]; start(b)
