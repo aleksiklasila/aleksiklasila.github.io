@@ -99,7 +99,7 @@ function stones(b, n = 3 + (b.d > 1)) {
 // Pads that throw the ball on, always as far.
 function springs(b, n = 1 + (b.d > 1)) {
   const from = { ...b.at }, T = b.g < 9 ? .75 : .56, v = T * b.g / 2, D = b.r(1.15, 1.45), w = Math.min(1.1, b.w)
-  const pad = p => b.zone(p, 'spring', p.L - .3, 0, .3, p.w / 2, { box: true, v, on: D / T })
+  const pad = p => b.zone(p, 'spring', p.L - .3, 0, .3, p.w / 2, { box: true, v, on: D / T, land: p.L - .55 + D, time: T })
   let p = b.line(.75, { w }); p.opens[1].push(all); pad(p)
   for (let i = 0; i < n; i++) {
     const a = [...b.at.x !== undefined ? [b.at.x, b.at.y, b.at.z] : []]
@@ -299,9 +299,6 @@ export const MORE = {
     b.far(p, .5, 1 - d * .28); hills(b, p, 6 + d * 2, .17 + d * .055); b.cupAt(p)
     if (!d || b.maybe(.5)) b.lay(p, 1 + d, .7, (s, t) => b.post(p, s, t, .08)); else b.lay(p, d * 2 - 1 + b.x * 2, .62, (s, t) => b.drop(p, s, t, .15 + d * .012), .32)
   } },
-  shape: { name: 'The figure', make(b) {
-    start(b); const p = b.shape(outline(b, b.r(1.65, 1.95) + b.d * .12)); b.far(p, .36, 1 - b.d * .28); litter(b, p, 1.5); if (b.d > 1) litter(b, p, .7); b.cupAt(p)
-  } },
   parade: { name: 'The parade', make(b) {
     const { d } = b; start(b)
     if (b.maybe(.5)) {
@@ -403,10 +400,10 @@ export const MORE = {
     b.line(.4); b.green({ s: b.r(0, .4) })
   } },
   jump: { name: 'The ski jump', make(b) {
-    const { d } = b, H = b.r(.85, 1), gap = b.r(.8, .95) + d * .1, W = Math.max(1.05, b.w), run = 1.7; b.shift(H); b.at.y = H; start(b, b.r(1.2, 1.5))
+    const { d } = b, H = b.r(.85, 1), gap = b.r(.72, .84) + d * .05, W = Math.max(1.05, b.w), run = 1.7; b.shift(H); b.at.y = H; start(b, b.r(1.2, 1.5))
     const p = b.line(run + .75, { w: W, keys: [[0, H], [.1, H], [run, .12], [run + .75, .3, 'k']] }); p.opens[1].push(all)
     const { x, z, a } = b.at, e = [x + Math.cos(a) * gap, z + Math.sin(a) * gap]; b.hole.hops.push({ a: [x, .3, z], b: [e[0] + Math.cos(a) * .3, .06, e[1] + Math.sin(a) * .3] }); b.pool((x + e[0]) / 2, (z + e[1]) / 2, a, gap + .1, W + .9)
-    b.at = { x: e[0], z: e[1], a, y: .12 }; const L = b.r(2.2, 2.8), l = over(b, L, { w: W + [.6, .4, .3, .2][d], keys: [[0, .12], [L - .4, 0], [L, 0]] }); b.zone(l, 'rough', L - .6, 0, .35, l.w / 2, { box: true }); if (d > 1) b.post(l, 1.3, 0, .09); b.green({ R: b.r(1.15, 1.35) })
+    b.at = { x: e[0], z: e[1], a, y: .12 }; const L = b.r(2.2, 2.8), l = over(b, L, { w: W + [.6, .4, .3, .2][d], keys: [[0, .16], [.7, .08], [L - .4, 0], [L, 0]] }); b.zone(l, 'rough', L - .6, 0, .35, l.w / 2, { box: true }); if (d > 1) b.post(l, L - .55, b.pick([-1, 1]) * l.w * .26, .09); b.green({ R: b.r(1.15, 1.35) })
   } },
   floes: { name: 'The floes', make(b) {
     const { d } = b, n = 2 + (d > 0) + (d > 2), gap = [.09, .11, .125, .14][d]; start(b, b.r(1.5, 1.9)); const from = { ...b.at }; open(b)
@@ -852,11 +849,6 @@ export const MORE = {
     // In through the neck, and then there is much room to be wrong in.
     const { d } = b, w = [.6, .5, .42, .36][d]; start(b, b.r(1.5, 1.9)); b.line(b.r(.6, .9), { w, flat: true }); const p = b.shape(box(b.r(1.2, 1.4), b.r(.85, 1), .35)); b.far(p, .3, .6); if (d) b.strew(p, 1 + (d > 1), .6, (s, t) => b.post(p, s, t, .08))
   } },
-  wedge: { name: 'The wedge', make(b) {
-    // The cup is in the sharpest corner there is.
-    const { d } = b, q = b.maybe(.5) ? 1 : -1, X = b.r(1.4, 1.7), Z = b.r(1.3, 1.5); start(b, b.r(1.2, 1.6)); const p = b.shape([[-X, -Z * .6], [X * (q > 0 ? .35 : .1), -Z * .9], [X, q * Z], [X * (q > 0 ? .1 : .35), Z * .9], [-X, Z * .6]]), k = [.5, .56, .62, .66][d]
-    b.cup(p, p.mid + X * k, q * Z * k * .92); const l = {}; if (!p.inside(p.mid + X * k, q * Z * k * .92, -.2)) b.far(p, .3, .3); if (d) b.lay(p, d, .55, (s, t) => b.post(p, s, t, .08)); if (d > 1) hills(b, p, 2, .16); b.cupAt(p)
-  } },
   saddle: { name: 'The saddle', make(b) {
     // Between two hills it is easy, over them it is not.
     const { d } = b, W = b.w + .7, h = .16 + d * .04; start(b); const p = b.line(b.r(2, 2.4), { w: W, flat: true }), t = b.r(-.12, .12) * W; for (const e of [-1, 1]) p.bumps.push({ s: p.L / 2, t: t + e * W * .42, rs: .85, rt: W * .34, h }); if (d > 1) b.drop(p, p.L - .3, t, .15); b.green()
@@ -1021,6 +1013,150 @@ export const MORE = {
     const p = b.shape([...half, ...half.slice().reverse().map(([s, t]) => [s, -t])]), o = p.mid; b.cup(p, o + n * l - .22, 0)
     b.post(p, o + l * .55, b.t(q * .1), .11 + d * .01); b.post(p, o + l * 1.5, b.t(-q * b.r(.12, .2)), .1 + d * .01); if (d > 1) b.post(p, o + l * .3, b.t(-q * .6), .09)
   } },
+  whale: { name: 'The whale', make(b) {
+    // It opens and shuts its mouth. Who gets in is blown out at the top, over to the cup. Who does not has to go around it, past the fins.
+    const { d } = b, W = Math.max(2.35, b.w + .9), o = [.5, .44, .38, .34][d], m = b.r(1.25, 1.5), L = m + 1.75, q = b.side(80), B = .56; b.tee(b.line(b.r(1.1, 1.4))); const p = b.line(L, { w: W })
+    for (const e of [-1, 1]) { const l = [[m, o / 2], [m + .06, .4], [m + .5, B], [m + .95, .36], [m + 1.35, .02]]; for (let i = 0; i < 4; i++) b.bar(p, l[i][0], e * l[i][1], l[i + 1][0], e * l[i + 1][1], .2); b.bar(p, m, e * o / 2, m + .5, e * o / 2, .2)
+      // The fins: in the ways beside it, one further back than the other.
+      const s = m + (e > 0 ? .5 : .95), far = W / 2 - (e > 0 ? B : .36), way = [.46, .4, .34, .3][d]; b.bar(p, s, e * W / 2, s - .12, e * (W / 2 - far + way), .14) }
+    b.bar(p, m + .52, -o / 2, m + .52, o / 2, .2); b.mover(p, m + .03, 0, { kind: 'lift', y: .07, r: .035, len: o / 2 - .04, far: 0, w: 1.05, jaw: true }, 1 + d * .12)
+    b.arc(b.r(1, 1.2), q * b.r(60, 95)); b.green({ R: b.r(1.15, 1.35) })
+    const { cup } = b.hole, [x, z] = p.world(m + .8, 0), c = p.world(m + .3, 0), y = p.h(m, 0), a = Math.atan2(cup.z - z, cup.x - x), D = Math.hypot(cup.z - z, cup.x - x) - .5, n = 12, top = .5 + D * .18
+    // Up through the whale and over in an arc, so that it always comes down by the cup.
+    const path = [[c[0], y - .06, c[1]], [x, y + .1, z]]; for (let i = 0; i <= n; i++) { const u = i / n; path.push([x + Math.cos(a) * D * u, lerp(y + .62, cup.y + BALL, u) + top * 4 * u * (1 - u), z + Math.sin(a) * D * u]) }
+    b.gate(p, m + .3, 0, 'spout', null, a, { time: 1.1 + D * .1, v: .5, path, color: '#9fe3ff' })
+    b.hole.deco.push({ kind: 'whale', p: b.hole.patches.indexOf(p), s: m, t: 0, o })
+  } },
+  moles: { name: 'The moles', make(b) {
+    // Three holes, and moles that look out of them in turn. Where none is the ball drops in, and comes out again by the cup. Past them it is a longer way, through the gap in the hedge.
+    const { d } = b, W = Math.max(2.05, b.w + .7), m = b.r(1.3, 1.6), q = b.side(90), g = [.56, .48, .4, .34][d], f = b.r(0, TAU), v = .95 + d * .15; b.tee(b.line(b.r(1.1, 1.4))); const p = b.line(m + 1.15, { w: W }), at = [-1, 0, 1].map(k => [m + (k ? .1 : -.08), k * W * .31])
+    b.bar(p, m + .55, q * b.m * W / 2, m + .55, -q * b.m * (W / 2 - g), .2); b.arc(b.r(1, 1.25), q * b.r(75, 110)); const l = b.line(b.r(.5, .8)); if (d > 1) b.post(l, l.L / 2, 0, .1); b.green({ R: b.r(1.15, 1.35), t: b.r(-.2, .2) })
+    const { cup } = b.hole, a = l.a + b.r(-.3, .3), y = cup.y, x = cup.x - Math.cos(a) * .62, z = cup.z - Math.sin(a) * .62
+    at.forEach(([s, t], i) => { b.mover(p, s, t, { kind: 'pop', y: 0, r: .1, len: .02, far: 0, w: 1, f: f + i * TAU / 3, mole: true }, v); b.gate(p, s, t, 'hole', [x, y + BALL, z], a, { r: .15, time: .7, v: [.55, .7, .8, .9][d] }); b.hole.deco.push({ kind: 'molehill', p: b.hole.patches.indexOf(p), s, t, r: .15 }) })
+    b.hole.deco.push({ kind: 'molehill', x, z, y, a, r: .15, out: true })
+  } },
+  railway: { name: 'The little railway', make(b) {
+    // A train goes around the cup, and its cars leave one gap. The rails are no wall: only the train is.
+    const { d } = b, R = [.62, .66, .7, .74][d], n = 4 + d, q = b.side(80), v = (.62 + d * .1) * b.pick([-1, 1]), f = b.r(0, TAU), step = .3 / R; b.tee(b.line(b.r(1.2, 1.5))); b.arc(b.r(1, 1.3), q * b.r(50, 90)); b.line(b.r(.3, .6))
+    const p = b.shape(round(a => 1.5 + .1 * Math.cos(a * 3 + f), 44)), s = p.mid; b.cup(p, s, 0); b.hole.deco.push({ kind: 'rails', p: b.hole.patches.indexOf(p), s, t: 0, r: R })
+    for (let i = 0; i < n; i++) b.mover(p, s, 0, { kind: 'walk', y: .1, r: .115, len: 0, far: R, flat: 1, w: 1, f: f - Math.sign(v) * i * step, train: i }, v)
+    // A water tower, and a shed: to go past or to bounce off.
+    b.post(p, s + b.pick([-1, 1]) * b.r(.1, .4), b.pick([-1, 1]) * b.r(1.08, 1.15), .12); if (d) b.post(p, s - 1.05, b.r(-.3, .3), .09 + d * .01)
+  } },
+  goalie: { name: 'The goalie', make(b) {
+    // A goal on the ice with the cup in it, and someone who keeps it. It looks to a side, so one may come off the boards.
+    const { d } = b, q = b.side(70), X = b.r(1.6, 1.75), Z = b.r(1.1, 1.2); b.tee(b.line(b.r(1.1, 1.4))); b.arc(b.r(.95, 1.2), q * b.r(50, 80)); b.line(.3)
+    const p = b.shape(round(a => { const c = Math.abs(Math.cos(a)) / X, s = Math.abs(Math.sin(a)) / Z; return (c ** 4 + s ** 4) ** -.25 }, 40)), g = b.pick([-1, 1]) * b.r(.1, [.25, .5, .8, 1][d]), s = p.mid + .62, t = g * -.25, u = -Math.cos(g), v = Math.sin(g), at = (f, e) => [s + u * f - v * e, t + v * f + u * e], h = .36
+    // Two sides and a back. f: how far out of it, e: to the side.
+    for (const [a, c] of [[at(.2, h), at(-.24, h)], [at(-.24, h), at(-.24, -h)], [at(-.24, -h), at(.2, -h)]]) b.bar(p, ...a, ...c, .16)
+    b.cup(p, ...at(-.03, 0)); const a = p.a + Math.atan2(v, u), m = at(.32, 0); b.mover(p, ...m, { kind: 'slide', a, y: .1, r: .095, len: [.03, .05, .07, .09][d], far: .25, w: 1.25, keeper: true }, 1 + d * .14)
+    b.hole.deco.push({ kind: 'goal', p: b.hole.patches.indexOf(p), s, t, turn: Math.atan2(v, u), h }); b.zone(p, 'slick', p.L / 2, 0, p.L, p.w, { box: true, whole: true })
+  } },
+  dragon: { name: 'The dragon', make(b) {
+    // It sleeps around the cup. In front one gets in under its neck, when it breathes in. Otherwise all the way around to where its tail ends.
+    const { d } = b, R = b.r(1.75, 1.9), r = .74, q = b.pick([-1, 1]), o = [.3, .27, .24, .22][d], front = Math.PI + q * b.r(-.2, .35), back = front + q * b.r(2.6, 3.1), w = [.62, .54, .46, .4][d], turn = b.side(60); b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.3), turn * b.r(40, 75))
+    const p = b.disc(R), from = front + q * Math.asin(o / r), long = Math.abs(back - front) - Math.asin(o / r) - w / r / 2, far = TAU - Math.abs(back - front) - Math.asin(o / r) - w / r / 2, n = 12
+    // Its body from the neck to the back, and from there on, past the gap, its tail.
+    const body = []; for (const [a0, L] of [[from, long], [back + q * w / r / 2, far]]) { const k = Math.max(2, Math.round(L / .24)); for (let i = 0; i < k; i++) { const a = a0 + q * L * i / k, e = a0 + q * L * (i + 1) / k; b.bar(p, Math.cos(a) * r, Math.sin(a) * r, Math.cos(e) * r, Math.sin(e) * r, .18) } body.push([a0, q * L]) }
+    b.mover(p, Math.cos(front) * r, Math.sin(front) * r, { kind: 'lift', a: p.a + front, y: .08, r: .06, len: o - .03, far: 0, w: 1, neck: q }, .95 + d * .12)
+    b.cup(p, b.r(-.15, .15), b.r(-.15, .15)); b.hole.deco.push({ kind: 'dragon', p: b.hole.patches.indexOf(p), s: 0, t: 0, r, q, front, o, body })
+  } },
+  saucer: { name: 'The saucer', make(b) {
+    // It hovers over a mound. Whoever gets up there is beamed up and put down by the cup. All others have to go the long way around.
+    const { d } = b, R = b.r(1.3, 1.45), q = b.side(100); b.tee(b.line(b.r(1.2, 1.5))); const p = b.disc(R), h = .15 + d * .022; p.bumps.push({ s: 0, t: 0, rs: .78, rt: .78, h, p: .45 }, { s: 0, t: 0, rs: .3, rt: .3, h: -.06 })
+    b.leave(p, q * b.m * b.r(.9, 1.35)); b.line(b.r(.4, .7)); b.arc(b.r(.95, 1.2), q * b.r(70, 100)); const l = b.line(b.r(.9, 1.3)); b.dress(l, .2, l.L - .1, .6 + d * .25, ['mill']); b.green({ R: b.r(1.1, 1.3) })
+    const { cup } = b.hole, y = p.h(0, 0), a = b.at.a + b.r(-.4, .4), x = cup.x - Math.cos(a) * .55, z = cup.z - Math.sin(a) * .55, top = y + 1.15
+    b.gate(p, 0, 0, 'beam', [x, cup.y + BALL, z], a, { r: .19, time: 2.1, v: .55, color: '#8dffb0', path: [[p.x, y + BALL, p.z], [p.x, top, p.z], [x, top, z], [x, cup.y + BALL, z]] })
+    b.hole.deco.push({ kind: 'saucer', p: b.hole.patches.indexOf(p), s: 0, t: 0, x1: x, z1: z, y1: cup.y })
+  } },
+  banquet: { name: 'The banquet', make(b) {
+    // Up onto the long table, between the plates and the candles, and off its end, where the cup is. Or along the floor on either side, past the chairs and around the benches.
+    const { d } = b, W = b.r(2.3, 2.45), w = [.7, .62, .54, .47][d], L = b.r(2.2, 2.6), h = .2, f = (W - w) / 2, q = b.side(70), keep = b.w; b.tee(b.line(b.r(1, 1.2))); b.arc(b.r(1, 1.2), q * b.r(50, 80)); b.w = W
+    const a = b.line(.7); a.opens[1].push(all); const at = { ...b.at }, lane = (t, w, o) => { b.at = { ...at, x: at.x - Math.sin(at.a) * t, z: at.z + Math.cos(at.a) * t }; b.last = null; const p = b.line(L, { w, ...o }); p.opens[0].push(all); p.opens[1].push(all); return p }
+    const top = lane(0, w, { keys: [[0, 0], [.5, h], [L, h]], bare: true }); top.opens.l.push([-1, L + 1]); top.opens.r.push([-1, L + 1])
+    // The table has no walls, but from the floor one runs into its side.
+    for (const e of [-1, 1]) { const p = lane(e * (w + f) / 2, f), n = 2 + (d > 1); p.opens[e > 0 ? 'r' : 'l'].push([-1, L + 1]); p.wall('side', -e * (f / 2 - .012), .2, L, h - .015); for (let i = 0; i < n; i++) b.post(p, L * (i + .7) / n - .1, (i % 2 ? -1 : 1) * e * f * .24, .1 + d * .008) }
+    b.at = { ...at, x: at.x + Math.cos(at.a) * L, z: at.z + Math.sin(at.a) * L }; b.last = null; const p = b.line(1.25, { w: W }); p.opens[0].push(all); b.w = keep
+    for (const e of [-1, 1]) b.bar(p, .04, e * (w / 2 + .03), .3, e * (W / 2 - [.44, .38, .33, .29][d]), .14)
+    b.cup(p, .62 + d * .04, b.r(-.06, .06)); const k = b.hole.patches.indexOf(top); b.hole.deco.push({ kind: 'table', p: k, s: 0, t: 0, L, w, h })
+    for (let i = 0; i < 2 + d; i++) { const s = .85 + (L - 1.15) * i / (1 + d), e = i % 2 ? 1 : -1; b.post(top, s, e * (w / 2 - .09), .045 + (i % 3 === 0) * .02) }
+  } },
+  fossil: { name: 'The fossil', make(b) {
+    // Old bones lie there in a curve. In at the tail the ribs lead the ball around and right into the jaws, where the cup is. From outside one has to get to the front of the skull.
+    const { d } = b, R = b.r(1.98, 2.1), q = b.side(70), e = q * b.m, r = b.r(.84, .92), o = [.28, .25, .225, .2][d], c0 = -.5, turn = b.r(104, 116) * RAD; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), -q * b.r(40, 70)); const p = b.disc(R)
+    const at = (a, k) => [c0 + Math.sin(a) * k, e * (r - Math.cos(a) * k)], n = 9, wall = (k, a0, a1, w) => b.bar(p, ...at(a0, k), ...at(a1, k), w)
+    for (let i = 0; i < n; i++) { const a = turn * i / n, g = turn * (i + .97) / n; wall(r + o, a, g, .14); if (i % 2 === 0 || d < 2) wall(r - o, a, turn * (i + .72) / n, .14) }
+    // The skull goes on straight from there, and its mouth is open.
+    const [x, z] = at(turn, r), f = turn * e, go = (l, t) => [x + Math.cos(f) * l - Math.sin(f) * t, z + Math.sin(f) * l + Math.cos(f) * t], l = [.34, .42, .48, .52][d]
+    // Whatever comes around runs along the outer side, so the cup lies there, and the jaw goes out around it.
+    const c = o - .09; b.bar(p, ...go(0, -e * o), ...go(.12, -e * (c + .24)), .2); b.bar(p, ...go(.12, -e * (c + .24)), ...go(l, -e * (c + .24)), .2); b.bar(p, ...go(0, e * o), ...go(.14, e * (.25 - c)), .2); b.bar(p, ...go(.14, e * (.25 - c)), ...go(l, e * (.25 - c)), .2)
+    b.cup(p, ...go(.32, -e * c)); if (d) b.lay(p, 1 + d, .55, (s, t) => { if (Math.hypot(s - c0, t - e * r) > r + o + .3 && Math.hypot(s + R, t) > .7) b.post(p, s, t, .09) }, .3)
+    b.hole.deco.push({ kind: 'bones', p: b.hole.patches.indexOf(p), s: 0, t: 0, ribs: Array.from({ length: n + 1 }, (_, i) => [...at(turn * i / n, r), turn * i / n * e]), o, skull: [...go(0, -e * c), f, l] })
+  } },
+  octopus: { name: 'The octopus', make(b) {
+    // Its eight arms all curl the same way, and whatever rolls in between two of them is led to its head. The cup lies there, between two on the far side.
+    const { d } = b, R = b.r(1.85, 1.98), q = b.pick([-1, 1]), n = 8, out = [1.2, 1.26, 1.32, 1.36][d], curl = [.9, 1.05, 1.2, 1.35][d], f = b.r(0, TAU); b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.25), b.side(60) * b.r(45, 75)); const p = b.disc(R), arms = []
+    const at = (a, u) => { const k = .27 + (out - .27) * u, g = a + q * curl * u ** 1.3; return [Math.cos(g) * k, Math.sin(g) * k] }; b.post(p, 0, 0, .25)
+    for (let i = 0; i < n; i++) { const a = f + i / n * TAU, l = []; for (let j = 0; j <= 8; j++) l.push(at(a, j / 8 * (i % 2 ? .86 : 1))); for (let j = 0; j < 8; j++) b.bar(p, ...l[j], ...l[j + 1], .1); arms.push(l) }
+    // Between which two: what opens towards the back.
+    const open = i => { const [s] = at(f + (i + .5) / n * TAU, 1); return s }, order = [...Array(n).keys()].sort((a, c) => open(c) - open(a)), i = order[b.maybe(.5) ? 0 : 1]; b.cup(p, ...at(f + (i + .5) / n * TAU, .46))
+    b.hole.deco.push({ kind: 'octopus', p: b.hole.patches.indexOf(p), s: 0, t: 0, arms, face: Math.PI })
+  } },
+  saturn: { name: 'The ringed planet', make(b) {
+    // Fast enough, a ball goes up onto the ring, all around the planet, and is let go where the cup is. On the floor one has to go around the back of its pen.
+    const { d } = b, R = b.r(2.05, 2.15), q = b.side(70), e = q * b.m, r = .86, width = [.16, .145, .13, .12][d], c0 = .05, turn = b.r(196, 206) * RAD, H = .2 + d * .03; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), -q * b.r(40, 70)); const p = b.disc(R), f = p.a, n = 90, pts = [], ups = [], run = .55, all_ = run + turn * r + .12
+    const put = (s, t, l, a) => { const [x, z] = p.world(s, t), u = Math.sin(l / all_ * Math.PI), g = f + e * (a + Math.PI / 2), lean = .55 * clamp((l - run * .6) / .5, 0, 1) * clamp((all_ - l) / .5, 0, 1); pts.push([x, p.h(s, t) + BALL + H * u * u, z]); ups.push([Math.cos(g) * Math.sin(lean), Math.cos(lean), Math.sin(g) * Math.sin(lean)]) }
+    for (let i = 0; i <= n; i++) { const l = all_ * i / n, a = clamp((l - run) / r, 0, turn), over = Math.max(0, l - run - turn * r); put(c0 - Math.max(0, run - l) + Math.sin(a) * r + Math.cos(turn) * over, e * (r - Math.cos(a) * r + Math.sin(turn) * over), l, a) }
+    b.hole.tracks.push(track(pts, ups, { w: width, ring: true }))
+    // Two boards lead onto it.
+    for (const t of [-1, 1]) b.bar(p, c0 - run - .32, t * (width + [.2, .15, .11, .08][d]), c0 - run + .02, t * (width + .02), .1)
+    b.post(p, c0, e * r, .44)
+    const out = at => [c0 + Math.sin(turn) * r + Math.cos(turn) * at, e * (r - Math.cos(turn) * r + Math.sin(turn) * at)], cup = out(.46), g = e * turn, pen = [.36, .34, .32, .31][d], gap = 1.1, m = 9, side = a => [cup[0] + Math.cos(a) * pen, cup[1] + Math.sin(a) * pen]
+    b.cup(p, ...cup); for (let i = 0; i < m; i++) { const a = g + Math.PI + gap + (TAU - gap * 2) * i / m, z = a + (TAU - gap * 2) / m; b.bar(p, ...side(a), ...side(z), .14) }
+    b.hole.deco.push({ kind: 'saturn', p: b.hole.patches.indexOf(p), s: c0, t: e * r, r: .44 })
+  } },
+  pools: { name: 'The hot springs', make(b) {
+    // Round pools one below the other, in a zigzag. Each holds the ball, and with enough speed it gets over the rim and falls into the next one.
+    const { d } = b, n = 2 + (d > 0) + (d > 2), fall = b.r(.2, .26), w = [.85, .74, .64, .56][d]; b.shift(n * fall - fall); b.at.y = (n - 1) * fall; b.tee(b.line(b.r(1.1, 1.4))); let q = b.side(70)
+    for (let i = 0; i < n; i++) {
+      const last = i === n - 1, R = b.r(.82, .95) + last * .2, p = b.disc(R, i ? { enter: w + .06, apart: true } : {}), k = b.hole.patches.indexOf(p)
+      p.bumps.push({ s: 0, t: 0, rs: R * .88, rt: R * .88, h: last ? -.035 : -.05 - d * .008 }); b.hole.deco.push({ kind: 'pool', p: k, s: 0, t: 0, r: R * .66, y: last ? .016 : .03 + d * .005 })
+      if (last) { const a = b.pick([-1, 1]) * b.r(.7, 2.2), u = [.25, .36, .46, .54][d]; b.cup(p, Math.cos(a) * u, Math.sin(a) * u); b.cupAt(p); continue }
+      b.leave(p, q * b.r(.95, 1.35), w); q = -q; const { y } = b.at, rim = b.line(.36, { w, thin: true, keys: [[0, y], [.2, y + .045 + d * .012], [.36, y + .03]] }); rim.link = [k + 2]; open(b); b.last = null; b.at.y = y - fall
+    }
+  } },
+  rainbow: { name: 'The rainbow', make(b) {
+    // Over the rainbow lies a pot of gold. Too soft and the ball rolls back down, and next to it is a pond. The path around the pond is longer.
+    const { d } = b, D = b.r(2.3, 2.6), w = [.74, .64, .54, .46][d], H = .36 + d * .045; b.tee(b.line(b.r(.9, 1.1))); b.arc(b.r(1, 1.2), b.side(70) * b.r(40, 75)); let p
+    const g = b.fork(D, ({ at }) => {
+      p = b.line(D + .05, { w, bare: true, thin: true, keys: [[0, 0], [D / 2, H], [D, 0], [D + .05, 0]] }); b.open(p, 1, .1, D - .1); b.open(p, -1, .1, D - .1); p.opens[1].push(all); b.pool(at.x + Math.cos(at.a) * D / 2, at.z + Math.sin(at.a) * D / 2, at.a, D - .5, b.w + .5)
+    }, { enter: w, s: -.05, t: b.r(-.1, .1), plain: true })
+    // The green rises towards the back, and sinks towards the cup. So whatever comes over ends near it.
+    for (const a of [-.7, -.35, 0, .35, .7]) g.bumps.push({ s: Math.cos(a) * g.R, t: Math.sin(a) * g.R, rs: .62, rt: .62, h: .1 }); g.bumps.push({ s: -.05, t: 0, rs: g.R * 1.05, rt: g.R * 1.05, h: -.1 + d * .014 }); b.cupAt(g)
+    b.hole.deco.push({ kind: 'rainbow', p: b.hole.patches.indexOf(p), s: 0, t: 0, L: D, w })
+  } },
+  yeti: { name: 'The yeti', make(b) {
+    // It marches on the spot, and lifts one foot after the other. Under the one that is up one gets right to the cup. There is also a gap by the wall, on the other side.
+    const { d } = b, W = b.r(1.95, 2.1), L = b.r(2.3, 2.6), q = b.pick([-1, 1]), s = b.r(.95, 1.1), o = [.24, .22, .2, .185][d], e = o + .035, gap = [.42, .36, .3, .27][d], f = b.r(0, TAU), keep = b.w; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), b.side(70) * b.r(45, 80)); b.line(.25); const p = b.line(L, { w: W, flat: true }); b.w = keep
+    b.bar(p, s, -q * W / 2, s, -q * (e + o + .03), .26); b.bar(p, s, q * (e + o + .03), s, q * (W / 2 - gap), .26); b.post(p, s, 0, .035)
+    for (const k of [-1, 1]) b.mover(p, s, k * e, { kind: 'lift', y: .08, r: .07, len: o - .07, far: 0, w: 1, f: f + (k > 0 ? Math.PI : 0), foot: k }, 1.1 + d * .16)
+    b.cup(p, s + b.r(.6, .8), -q * b.r(.2, .35)); if (d) b.post(p, s + .5, q * (W / 2 - gap * .6), .07)
+    b.hole.deco.push({ kind: 'yeti', p: b.hole.patches.indexOf(p), s, t: 0, e })
+  } },
+  joust: { name: 'The joust', make(b) {
+    // Two knights ride at each other, one on each side of the fence, and each rides aslant: near you he is by the fence, and at the far end by the wall, or the other way around.
+    // So there is room to pass him on the one side and then on the other. The cup is behind the end of the fence.
+    const { d } = b, W = [1.9, 1.78, 1.68, 1.6][d], L = b.r(3.1, 3.4), q = b.pick([-1, 1]), keep = b.w, far = b.r(.8, .9), f = b.r(0, TAU), m = L * .48, lean = [.2, .2, .19, .18][d] * b.m; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), b.side(70) * b.r(45, 80)); b.line(.2); const p = b.line(L, { w: W, flat: true }); b.w = keep
+    b.bar(p, .55, 0, L - .95, 0, .2); b.bar(p, L - .95, -q * .02, L - .8, -q * .34, .2)
+    for (const e of [-1, 1]) b.mover(p, m, e * (W / 4 + .02), { kind: 'slide', a: p.a - Math.PI / 2 + lean * e, y: .1, r: .1 + d * .006, len: .1, far, w: 1.15, f: f + (e > 0 ? Math.PI : 0), knight: e }, 1 + d * .15)
+    b.cup(p, L - .42, -q * b.r(.1, .25)); b.hole.deco.push({ kind: 'joust', p: b.hole.patches.indexOf(p), s: 0, t: 0, a: .55, b: L - .95 })
+  } },
+  hat: { name: 'The cowboy hat', make(b) {
+    // The cup lies in the dent on top of the crown. Too soft rolls back down, and the brim, which curls up at both sides, brings it around again.
+    const { d } = b, X = b.r(1.75, 1.9), Z = b.r(1.42, 1.52), H = [.2, .25, .3, .34][d]; b.tee(b.line(b.r(1, 1.3))); b.arc(b.r(1, 1.2), b.side(70) * b.r(45, 80)); const p = b.shape(round(a => 1 / Math.hypot(Math.cos(a) / X, Math.sin(a) / Z), 48)), m = p.mid
+    p.bumps.push({ s: m, t: 0, rs: 1.12, rt: .86, h: H, p: .45 }, { s: m, t: 0, rs: .44, rt: .3, h: [-.07, -.06, -.05, -.042][d] }); for (const e of [-1, 1]) for (const u of [-.6, 0, .6]) p.bumps.push({ s: m + u, t: e * Z * (u ? .93 : 1), rs: .62, rt: .5, h: .1 })
+    b.cup(p, m, 0); b.cupAt(p); b.hole.deco.push({ kind: 'hat', p: b.hole.patches.indexOf(p), s: m, t: 0, rs: 1.12, rt: .86, X, Z })
+  } },
   pillar: { name: 'The pillar', make(b) {
     // A ramp, a gap, and on the other side a pillar of rock with a hollow top. Whoever lands on it has the cup at the bottom of the hollow.
     const { d } = b, W = Math.max(1, b.w), R = [1.15, 1.05, .98, .92][d], h = .5; b.shift(h); b.tee(b.line(b.r(1.2, 1.5)))
@@ -1052,7 +1188,7 @@ export const MORE = {
   log: { name: 'The log', make(b) {
     // A round trunk that floats in the harbour. On its top one goes straight, and everything else rolls off it.
     const { d } = b, L = [1.55, 1.7, 1.85, 2][d] * b.r(.97, 1.05), w = [.62, .58, .54, .5][d], h = [.02, .03, .04, .05][d]; b.fork(L, ({ at }) => {
-      const keep = b.w, p = b.line(L, { w, bare: true, thin: true }); p.opens[1].push(all); p.bumps.push({ s: L / 2, t: 0, rs: 1e6, rt: w * .62, h }); b.hole.deco.push({ kind: 'log', p: b.hole.patches.indexOf(p), s: L / 2, t: 0, l: L, w, h })
+      const keep = b.w, p = b.line(L, { w, bare: true, thin: true, keys: [[0, -h], [L, -h]] }); b.at.y = 0; p.opens[1].push(all); p.bumps.push({ s: L / 2, t: 0, rs: 1e6, rt: w * .62, h }); b.hole.deco.push({ kind: 'log', p: b.hole.patches.indexOf(p), s: L / 2, t: 0, l: L, w, h })
       b.last = { meets: true, kind: 'line', w, opens: { 1: [] } }; b.w = keep; const m = L / 2; b.pool(at.x + Math.cos(at.a) * m, at.z + Math.sin(at.a) * m, at.a, L + .1, b.w + .4)
     }, { enter: w, s: b.r(-.1, .5) })
   } },

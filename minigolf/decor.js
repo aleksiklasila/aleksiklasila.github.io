@@ -93,6 +93,80 @@ export function adorn(hole, look, mat, group) {
       // On a post, that is what one can hit.
       const c = mat({ color: d.dark ? '#33303a' : '#f3ecdc' }); g.add(solid(cyl(.105, .112, .06, 16), c, 0, .03, 0), solid(cyl(.06, .1, .3, 14), c, 0, .19, 0))
       if (d.how === 0) g.add(solid(new SphereGeometry(.07, 14, 10), c, 0, .4, 0)); else if (d.how === 1) { g.add(solid(cyl(.095, .08, .1, 14), c, 0, .38, 0)); for (let i = 0; i < 4; i++) g.add(solid(new BoxGeometry(.045, .045, .045), c, Math.cos(i * TAU / 4) * .07, .45, Math.sin(i * TAU / 4) * .07)) } else g.add(solid(cone(.075, .17, 12), c, 0, .42, 0), solid(new SphereGeometry(.024, 8, 6), c, 0, .52, 0))
+    } else if (d.kind === 'whale') {
+      // The nose is at s. What one can hit is under it, so it only has to look like it.
+      const skin = mat({ color: '#2f6f9f' }), pale = mat({ color: '#dcebf2' }), ball = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 26, 18), k, x, y, z); o.scale.set(a, h, w); g.add(o); return o }
+      const back = new Mesh(new SphereGeometry(.62, 30, 14, 0, TAU, 0, Math.PI / 2), skin); back.scale.set(1.2, .62, .96); back.position.set(.66, .2, 0); back.castShadow = true; g.add(back)
+      for (const e of [-1, 1]) {
+        // The sides of the mouth, the eyes, the fins and the tail.
+        g.add(solid(new BoxGeometry(.5, .2, .56 - d.o / 2), pale, .3, .1, e * (d.o / 2 + (.56 - d.o / 2) / 2)))
+        ball(.055, .2, .34, e * .47, pale); ball(.03, .17, .35, e * .51, mat({ color: '#10202b' }))
+        const t = ball(.24, 1.72, .3, e * .2, skin, .6, .18, 1.1); t.rotation.y = e * .6
+      }
+      const tail = solid(cone(.3, .95, 16), skin, 1.38, .16, 0); tail.rotation.z = -Math.PI / 2 + .12; g.add(tail)
+      const jet = mat({ color: '#d9f3ff' }); g.add(solid(cyl(.05, .035, .22, 10), jet, .8, .66, 0)); for (let i = 0; i < 6; i++) ball(.045, .8 + Math.cos(i) * .09, .78 + (i % 2) * .03, Math.sin(i) * .09, jet)
+    } else if (d.kind === 'rails') {
+      for (const e of [-.05, .05]) { const t = new Mesh(new TorusGeometry(d.r + e, .006, 5, 60), mat({ color: '#8b8f96' })); t.rotation.x = Math.PI / 2; t.position.y = .004; g.add(t) }
+      const n = Math.round(d.r * 50); for (let i = 0; i < n; i++) { const a = i / n * TAU, o = new Mesh(new BoxGeometry(.16, .004, .03), mat({ color: '#5a3d28' })); o.position.set(Math.cos(a) * d.r, .002, Math.sin(a) * d.r); o.rotation.y = -a; g.add(o) }
+    } else if (d.kind === 'goal') {
+      // Red pipes and a net. The opening looks along x.
+      const o = new Group(), red = mat({ color: '#d8332e' }), net = mat({ color: '#f4f8fb', opacity: .45, transparent: true, side: DoubleSide }); o.rotation.y = -d.turn; g.add(o)
+      const rod = (l, x, y, z, rx, rz) => { const t = solid(cyl(.02, .02, l, 10), red, x, y, z); t.rotation.set(rx, 0, rz); o.add(t) }; for (const e of [-1, 1]) { rod(.44, .2, .22, e * d.h, 0, 0); const w = new Mesh(new PlaneGeometry(.44, .4), net); w.position.set(-.02, .2, e * d.h); o.add(w) } rod(d.h * 2 + .04, .2, .44, 0, Math.PI / 2, 0)
+      const w = new Mesh(new PlaneGeometry(d.h * 2, .48), net); w.position.set(-.13, .22, 0); w.rotation.set(0, Math.PI / 2, 0); o.add(w)
+      const line = new Mesh(new PlaneGeometry(.025, d.h * 2), new MeshBasicMaterial({ color: '#d8332e' })); line.rotation.x = -Math.PI / 2; line.position.set(.2, .006, 0); o.add(line)
+    } else if (d.kind === 'dragon') {
+      // Round pieces one after the other, thinner towards the tail, with spikes on them. What one can hit is under them.
+      const skin = mat({ color: '#7c2f6b' }), spike = mat({ color: '#ffb03a', flat: true }); let all = d.body.reduce((n, [, L]) => n + Math.abs(L), 0), done = 0
+      for (const [a0, L] of d.body) { const n = Math.ceil(Math.abs(L) * d.r / .07); for (let i = 0; i <= n; i++) { const a = a0 + L * i / n, u = (done + Math.abs(L) * i / n) / all, r = .135 * (u < .35 ? .8 + u * .8 : 1.08 - (u - .35) * 1.15), x = Math.cos(a) * d.r, z = Math.sin(a) * d.r; g.add(solid(new SphereGeometry(r, 14, 10), skin, x, r * .75, z)); if (i % 2) g.add(solid(cone(r * .3, r * .75, 5), spike, x, r * 1.95, z)) } done += Math.abs(L) }
+      const a = d.front + d.q * (d.o / d.r + .5); for (const e of [-1, 1]) { const f = solid(new SphereGeometry(.13, 12, 8), mat({ color: '#b04a96' }), Math.cos(a) * (d.r + e * .1), .26, Math.sin(a) * (d.r + e * .1)); f.scale.set(1.5, .2, .9); f.rotation.y = -a + e * .6; f.rotation.z = e * .3; g.add(f) }
+      for (let i = 0; i < 12; i++) { const a = i * 2.4, r = .25 + (i % 4) * .04; const c = solid(cyl(.028, .028, .008, 12), mat({ color: '#ffd23f' }), Math.cos(a) * r, .006, Math.sin(a) * r); g.add(c) }
+    } else if (d.kind === 'saucer') {
+      const hull = mat({ color: '#c9d1e6' }), light = new MeshBasicMaterial({ color: '#8dffb0' }), ray = new MeshBasicMaterial({ color: '#8dffb0', transparent: true, opacity: .2, side: DoubleSide, depthWrite: false })
+      const body = solid(new SphereGeometry(.5, 30, 14), hull, 0, 1.4, 0); body.scale.y = .2; const top = solid(new SphereGeometry(.2, 20, 12), mat({ color: '#7fd6ff' }), 0, 1.48, 0); g.add(body, top); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU, o = new Mesh(new SphereGeometry(.03, 8, 6), light); o.position.set(Math.cos(a) * .43, 1.37, Math.sin(a) * .43); g.add(o) }
+      const c = new Mesh(new CylinderGeometry(.13, .24, 1.3, 24, 1, true), ray); c.position.y = .68; g.add(c)
+      // Where it puts down what it took.
+      const t = new Mesh(new TorusGeometry(.14, .012, 6, 28), light); t.rotation.x = Math.PI / 2; t.position.set(d.x1, d.y1 + .008, d.z1); group.add(t)
+    } else if (d.kind === 'table') {
+      // A red cloth over its sides, and what there is to eat.
+      const cloth = mat({ color: '#a52a35' }), gold_ = gold(), y = d.h; for (const e of [-1, 1]) { g.add(solid(new BoxGeometry(d.L - .5, d.h - .01, .05), cloth, .5 + (d.L - .5) / 2, d.h / 2, e * (d.w / 2 + .03))); g.add(solid(new BoxGeometry(d.L - .5, .02, .02), gold_, .5 + (d.L - .5) / 2, .03, e * (d.w / 2 + .05))) }
+      g.add(solid(new BoxGeometry(.015, d.h, d.w), cloth, d.L, d.h / 2, 0))
+      for (let i = 0; i < 5; i++) { const x = .7 + (d.L - .9) * i / 4, z = (i % 2 ? -1 : 1) * d.w * .27; g.add(solid(cyl(.07, .05, .008, 20), mat({ color: '#e6e2d6' }), x, y + .005, z)) }
+    } else if (d.kind === 'bones') {
+      // Ribs stand over the way, smaller towards the tail, and a skull lies at the end.
+      const bone = mat({ color: '#efe3c6' }), dark = mat({ color: '#3a2b22' }), n = d.ribs.length - 1, lump = (r, x, y, z, k, a = 1, h = 1, w = 1, to = g) => { const o = solid(new SphereGeometry(r, 14, 10), k, x, y, z); o.scale.set(a, h, w); to.add(o) }
+      d.ribs.forEach(([x, z, a], i) => { const u = i / n, r = d.o + .05, o = new Group(); o.position.set(x, 0, z); o.rotation.y = -a; const t = solid(new TorusGeometry(r, .024, 8, 22, Math.PI), bone, 0, .02, 0); t.rotation.y = Math.PI / 2; t.scale.y = .85 + u * .35; o.add(t); lump(.05, 0, .02 + r * t.scale.y, 0, bone, 1.5, .9, 1, o); g.add(o) })
+      const [x, z, a, l] = d.skull, o = new Group(), y = d.o * 1.2 + .1; o.position.set(x, 0, z); o.rotation.y = -a; g.add(o)
+      lump(.2, .04, y, 0, bone, 1, .75, 1.25, o); lump(.13, .2, y - .02, 0, bone, 1.5, .6, 1.2, o); for (const e of [-1, 1]) { lump(.055, .12, y + .05, e * .18, dark, 1, 1, .6, o); for (let i = 0; i < 4; i++) { const t = solid(cone(.022, .07, 6), bone, .15 + (l - .18) * i / 3, .225, e * (d.o + .05)); o.add(t) } }
+      for (let i = 1; i < 6; i++) { const [x, z] = d.ribs[0]; lump(.05 - i * .006, x - i * .085, .36 - i * .045, z + (i % 2 ? .008 : -.008), bone) }
+    } else if (d.kind === 'octopus') {
+      const skin = mat({ color: '#e2603f' }), pale = mat({ color: '#f6b79c' }), white = mat({ color: '#fff' }), dark = mat({ color: '#1d1d26' }), lump = (r, x, y, z, k, h = 1) => { const o = solid(new SphereGeometry(r, 16, 12), k, x, y, z); o.scale.y = h; g.add(o) }
+      for (const l of d.arms) for (let j = 0; j < l.length - 1; j++) for (let i = 0; i < 4; i++) { const u = (j + i / 4) / (l.length - 1), x = l[j][0] + (l[j + 1][0] - l[j][0]) * i / 4, z = l[j][1] + (l[j + 1][1] - l[j][1]) * i / 4, r = .1 - u * .045; lump(r, x, .035 + r * .55, z, skin); if (i === 0 && j) lump(.02, x, .04 + r * 1.5, z, pale) }
+      lump(.29, 0, .4, 0, skin, 1.15); for (const e of [-1, 1]) { const a = d.face + e * .42; lump(.075, Math.cos(a) * .25, .44, Math.sin(a) * .25, white); lump(.036, Math.cos(a) * .315, .445, Math.sin(a) * .315, dark) }
+    } else if (d.kind === 'saturn') {
+      for (const [r, y, c] of [[.46, .36, '#e8a85c']]) { const o = solid(new SphereGeometry(r, 30, 20), mat({ color: c }), 0, y, 0); g.add(o); for (const [u, k, c2] of [[.22, .05, '#f6d08a'], [-.04, .07, '#c97f45'], [-.26, .04, '#f6d08a']]) { const t = solid(new TorusGeometry(Math.sqrt(r * r - u * u) - k * .7, k, 10, 40), mat({ color: c2 }), 0, y + u, 0); t.rotation.x = Math.PI / 2; t.scale.z = .8; g.add(t) } }
+    } else if (d.kind === 'pool') {
+      const c = new Mesh(new TorusGeometry(d.r, .014, 6, 44), mat({ color: '#5fe0d0' })); c.rotation.x = Math.PI / 2; c.position.y = d.y; g.add(c)
+      // Water fills the hollow.
+      const w = new Mesh(new CylinderGeometry(d.r, d.r, .002, 44), new MeshBasicMaterial({ color: '#3fd6c8', transparent: true, opacity: .42, depthWrite: false })); w.position.y = d.y; g.add(w)
+    } else if (d.kind === 'yeti') {
+      const fur = mat({ color: '#eef4fa' }), skin = mat({ color: '#8fb7d6' }), white = mat({ color: '#fff' }), dark = mat({ color: '#1d1d26' }), lump = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 18, 14), k, x, y, z); o.scale.set(a, h, w); g.add(o) }
+      lump(.4, .04, .95, 0, fur, .85, 1, 1.15); lump(.27, 0, 1.4, 0, fur); lump(.19, -.12, 1.38, 0, skin, .9, 1, 1); for (const e of [-1, 1]) { lump(.05, -.27, 1.44, e * .075, white); lump(.024, -.315, 1.44, e * .072, dark); lump(.13, -.02, 1.02, e * .5, fur, 1, 1.9, 1); lump(.1, -.1, .78, e * .54, skin); const h = solid(cone(.045, .16, 8), skin, 0, 1.66, e * .16); h.rotation.x = e * .5; g.add(h) }
+      const m = solid(new BoxGeometry(.03, .02, .13), dark, -.29, 1.32, 0); g.add(m); for (const e of [-1, 1]) g.add(solid(cone(.014, .04, 5), white, -.3, 1.345, e * .04))
+    } else if (d.kind === 'rainbow') {
+      // Six stripes over the bridge, and gold around the cup.
+      const o = new Heap(), q = hole.patches[d.p], n = 30, c = ['#e0453a', '#f08a2c', '#f5d33b', '#4caf50', '#3d84d6', '#8a4fc0'].map(k => col(k)), at = (i, j) => { const s = d.L * i / n, [x, z] = q.world(s, (j / 6 - .5) * d.w); return [x, q.h(s, 0) + .004, z] }
+      for (let i = 0; i < n; i++) for (let j = 0; j < 6; j++) o.quad(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), c[j]); group.add(o.mesh(mat({ side: DoubleSide })))
+      const u = hole.cup, k = solid(new TorusGeometry(u.r + .02, .012, 8, 30), gold(), u.x, u.y + .006, u.z); k.rotation.x = Math.PI / 2; group.add(k); for (let i = 0; i < 9; i++) { const a = i * 2.4, r = u.r + .07 + (i % 3) * .035; group.add(solid(cyl(.024, .024, .008, 12), gold(), u.x + Math.cos(a) * r, u.y + .005, u.z + Math.sin(a) * r)) }
+    } else if (d.kind === 'joust') {
+      // The fence between them, striped, with posts.
+      const l = d.b - d.a, n = Math.round(l / .2); for (let i = 0; i < n; i++) g.add(solid(new BoxGeometry(l / n, .09, .05), mat({ color: i % 2 ? '#f2ead8' : '#c8323a' }), d.a + (i + .5) * l / n, .22, 0)); for (let i = 0; i <= 3; i++) g.add(solid(cyl(.03, .03, .32, 10), wood(), d.a + l * i / 3, .16, 0))
+    } else if (d.kind === 'hat') {
+      // A band around the crown, and a seam along the brim.
+      const o = new Heap(), q = hole.patches[d.p], n = 60, ring = (rs, rt, k0, k1, c, up) => { const at = (i, k) => { const a = i / n * TAU, s = d.s + Math.cos(a) * rs * k, t = d.t + Math.sin(a) * rt * k, [x, z] = q.world(s, t); return [x, q.h(s, t) + up, z] }; for (let i = 0; i < n; i++) o.quad(at(i, k0), at(i, k1), at(i + 1, k1), at(i + 1, k0), c) }
+      ring(d.rs, d.rt, .74, .9, col('#7a2f22'), .004); ring(d.X, d.Z, .9, .915, col('#f3e2bd'), .004); ring(d.X, d.Z, .87, .885, col('#f3e2bd'), .004); group.add(o.mesh(mat({ side: DoubleSide })))
+    } else if (d.kind === 'molehill') {
+      const earth = mat({ color: '#6b4a2e', flat: true }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; if (d.out && Math.cos(a) > .55) continue; const r = d.r + .035, k = .035 + (i * 7 % 5) * .006, o = solid(new SphereGeometry(k, 6, 5), earth, Math.cos(a) * r, .008, Math.sin(a) * r); o.scale.y = d.out ? 1.6 : .7; g.add(o) }
+      if (d.out) g.add(solid(cyl(.13, .13, .008, 18), new MeshBasicMaterial({ color: '#1a100a' }), 0, .01, 0))
     } else if (d.kind === 'dome') {
       // Blocks of ice with a round roof. The walls are there already.
       const ice = mat({ color: '#e9f5fb', flat: true }), roof = new Mesh(new SphereGeometry(d.r + .03, 18, 6, 0, TAU, 0, Math.PI / 2), ice); roof.scale.y = .8; roof.position.y = .2; roof.castShadow = roof.receiveShadow = true; g.add(roof)
@@ -135,7 +209,7 @@ export function adorn(hole, look, mat, group) {
   for (const [list, shape, m] of [[trees.wood, cyl(.03, .06, 1, 8), wood()], [trees.cone, cone(1, .24, 9), mat({ color: '#fff' })], [trees.ball, new SphereGeometry(1, 10, 8), mat({ color: '#fff' })]]) if (list.length) group.add(many(shape, m, list))
   for (const g of hole.pipes) if (g.how) {
     // A hole that takes the ball elsewhere glows, or is as black as a barrel.
-    const m = new Mesh(cyl(g.r * .98, g.r * .98, .004, 28), new MeshBasicMaterial({ color: g.how === 'portal' ? g.color : '#120c0a' })); m.position.set(g.x, g.y - .05, g.z); group.add(m)
+    const m = new Mesh(cyl(g.r * .98, g.r * .98, .004, 28), new MeshBasicMaterial({ color: g.how === 'portal' || g.how === 'beam' ? g.color : '#120c0a' })); m.position.set(g.x, g.y - .05, g.z); group.add(m)
   }
 }
 

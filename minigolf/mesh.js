@@ -256,9 +256,32 @@ const MOVES = '#ffc21f'
 // What moves. Gives its shapes for parts() to be laid on.
 export function mover(m, look, mat) {
   const g = new Group(), red = mat({ color: MOVES }), pale = mat({ color: '#fbf3e2' }), dark = mat({ color: '#33312e' }), l = m.kind === 'swing' ? 0 : m.kind === 'pop' ? .4 : m.len, rods = []
+  if (m.train !== undefined) { g.beast = train(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'walk') { g.beast = beast(m, look, mat); g.add(g.beast); g.rods = []; return g }
+  // A knight on his horse, who looks where he rides. The lance goes over the ball.
+  if (m.knight) {
+    const o = new Group(), coat = mat({ color: m.knight > 0 ? '#c8323a' : '#2f63c0' }), horse = mat({ color: m.knight > 0 ? '#efe9df' : '#4a3628' }), steel = mat({ color: '#c3cad4' }), wood = mat({ color: '#b98a52' }), ball = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const t = solid(new SphereGeometry(r, 16, 12), k, x, y, z); t.scale.set(a, h, w); o.add(t) }, rod = (r, l, x, y, z, k, rz = 0) => { const t = solid(new CylinderGeometry(r, r, l, 10), k, x, y, z); t.rotation.z = rz; o.add(t) }
+    ball(.1, 0, .13, 0, coat, 1.65, .85, 1); for (const x of [-.1, .1]) for (const z of [-.055, .055]) rod(.022, .17, x, -.01, z, horse); rod(.045, .17, .17, .22, 0, horse, -.7); ball(.055, .25, .29, 0, horse, 1.5, .8, .8); rod(.016, .16, -.19, .1, 0, horse, -.5)
+    rod(.055, .15, 0, .28, 0, steel); ball(.058, 0, .4, 0, steel); ball(.03, -.02, .47, 0, coat, 1, 1.6, .7); rod(.012, .62, .22, .29, .085, wood, Math.PI / 2 + .06); const t = solid(new BoxGeometry(.02, .12, .09), coat, .05, .28, -.08); o.add(t)
+    g.beast = o; g.add(o); g.rods = []; return g
+  }
+  if (m.keeper) { g.beast = beast({ ...m, r: .13 }, look, mat); g.beast.faces = -m.a; g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'slide') { g.beast = m.f > Math.PI ? car(m, mat) : log(m, mat); g.add(g.beast); g.rods = []; return g }
   if (m.kind === 'lift') {
+    // A foot of the yeti, with its leg.
+    if (m.foot) {
+      const o = new Group(), fur = mat({ color: '#eef4fa' }), sole = mat({ color: '#8fb7d6' }), f = solid(new SphereGeometry(1, 18, 12), fur, -.06, .02, 0); f.scale.set(.2, .1, m.len + .06); o.add(f, solid(new CylinderGeometry(.1, .11, .5, 14), fur, .04, .3, 0))
+      for (let i = -1; i < 2; i++) o.add(solid(new SphereGeometry(.035, 10, 8), sole, -.24, .0, i * m.len * .55)); o.rotation.x = -Math.PI / 2; const t = new Group(); t.add(o); g.add(t); g.rods = [t]; return g
+    }
+    // The neck of the dragon, with its head at the other end.
+    if (m.neck) {
+      const bar = new Group(), skin = mat({ color: '#7c2f6b' }), put = (r, x, y, z, k, a = 1, h = 1, w = 1) => { const o = solid(new SphereGeometry(r, 14, 10), k, x, y, z); o.scale.set(a, h, w); bar.add(o) }, n = 6, e = -m.neck
+      for (let i = 0; i <= n; i++) put(.085, 0, -e * m.len * (1 - i / n * 1.7), 0, skin); const y = e * (m.len * .8 + .04)
+      put(.125, 0, y, 0, skin, 1, 1.15, 1); put(.09, .11, y, 0, skin, 1.3, .9, .8); for (const z of [-1, 1]) { put(.03, .07, y + z * .07, .09, mat({ color: '#ffe45e' })); put(.014, .095, y + z * .072, .098, dark); put(.016, .22, y + z * .035, .03, dark); const h = solid(new CylinderGeometry(.004, .024, .13, 7), mat({ color: '#ffb03a' }), -.09, y + z * .06, .12); h.rotation.x = Math.PI / 2; bar.add(h) }
+      g.add(bar); g.rods = [bar]; return g
+    }
+    // Teeth, where it is the mouth of something.
+    if (m.jaw) { const bar = new Group(); for (let i = 0, n = Math.round(m.len * 2 / .07); i < n; i++) { const t = solid(new CylinderGeometry(.001, .034, .1, 7), pale, 0, (i + .5 - n / 2) * m.len * 2 / n, 0); t.rotation.z = Math.PI / 2; bar.add(t) } bar.add(solid(new CylinderGeometry(.02, .02, m.len * 2, 8), mat({ color: '#d9707c' }), 0, 0, 0)); g.add(bar); g.rods = [bar]; return g }
     // A barrier in two posts.
     const L = m.len * 2, bar = new Group(); bar.add(solid(new CylinderGeometry(m.r, m.r, L, 12), red, 0, 0, 0)); for (let i = 0; i < 5; i++) bar.add(solid(new CylinderGeometry(m.r * 1.04, m.r * 1.04, L * .09, 12), dark, 0, (i - 2) * L * .2, 0))
     for (const q of [-1, 1]) g.add(solid(new BoxGeometry(.07, .66, .07), dark, m.x - Math.sin(m.a) * q * (m.len + .07), m.y + .25, m.z + Math.cos(m.a) * q * (m.len + .07)))
@@ -273,7 +296,8 @@ export function mover(m, look, mat) {
     const r = solid(m.kind === 'swing' ? new SphereGeometry(m.r, 22, 14) : new CapsuleGeometry(m.r, l, 6, 14), m.kind === 'mill' ? mat({ color: look.block }) : red, 0, 0, 0)
     if (m.kind === 'mill') { const s = solid(new BoxGeometry(.012, l * .72, .17), pale, 0, l * .1, .1); r.add(s) }
     if (m.kind === 'spin') r.add(solid(new CylinderGeometry(m.r * 1.05, m.r * 1.05, .05, 14), dark, 0, l * .42, 0))
-    if (m.kind === 'pop') r.add(solid(new CylinderGeometry(m.r * 1.03, m.r * 1.03, .04, 14), dark, 0, l * .42, 0))
+    if (m.mole) { const fur = mat({ color: '#5b4436' }), y = l / 2, dot = (q, x, h, z, c) => r.add(solid(new SphereGeometry(q, 10, 8), c, x, y + h, z)); r.material = fur; dot(.028, -m.r, .02, 0, mat({ color: '#f29aa5' })); for (const e of [-1, 1]) { dot(.014, -m.r * .82, .055, e * .035, dark); dot(.03, -m.r * .6, -.06, e * .075, mat({ color: '#f2b8a8' })) } }
+    else if (m.kind === 'pop') r.add(solid(new CylinderGeometry(m.r * 1.03, m.r * 1.03, .04, 14), dark, 0, l * .42, 0))
     rods.push(r); g.add(r)
   }
   if (m.kind === 'spin') g.add(solid(new CylinderGeometry(.07, .085, .17, 16), pale, m.x, m.y, m.z))
@@ -295,6 +319,14 @@ function log(m, mat) {
   put(m.r, l, 0, bark); for (const q of [-1, 1]) { put(m.r * .84, .008, q * l / 2, cut); put(m.r * 1.03, .02, q * l * .27, mat({ color: '#5c3a20' })) }
   g.drives = true
   return g
+}
+// An engine, and cars with something in them.
+function train(m, mat) {
+  const g = new Group(), c = k => mat({ color: k }), put = (a, h, w, k, x, y, z = 0) => g.add(solid(new BoxGeometry(a, h, w), c(k), x, y, z)), tube = (r, l, k, x, y, lies) => { const t = solid(new CylinderGeometry(r, r, l, 14), c(k), x, y, 0); if (lies) t.rotation.z = Math.PI / 2; g.add(t) }
+  put(.25, .035, .15, '#2a2d33', 0, -.045); for (const x of [-.07, .07]) for (const z of [-.075, .075]) { const t = solid(new CylinderGeometry(.033, .033, .02, 12), c('#15171a'), x, -.06, z); t.rotation.x = Math.PI / 2; g.add(t) }
+  if (!m.train) { tube(.06, .17, '#c8322b', .035, .035, true); tube(.022, .09, '#15171a', .08, .12); tube(.034, .02, '#e8b83a', .08, .165); put(.08, .15, .14, '#c8322b', -.08, .05); put(.11, .018, .17, '#15171a', -.08, .135) }
+  else { const k = ['#2f7d4f', '#d99a2b', '#3a6ea8'][m.train % 3]; put(.21, .09, .14, k, 0, .015); for (let i = 0; i < 5; i++) { const o = solid(new SphereGeometry(.036, 6, 5), c(m.train % 2 ? '#2b2a2c' : '#e6c04a'), -.07 + i * .035, .07, (i % 2 - .5) * .05); g.add(o) } }
+  g.runs = true; return g
 }
 // A small car, as long as what one can hit. It drives there and back again.
 function car(m, mat) {

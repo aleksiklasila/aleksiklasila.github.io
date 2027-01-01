@@ -60,7 +60,7 @@ test('the length one asks for is what one gets', () => {
   const l = [...LONGS.keys()].map(way); for (let i = 1; i < l.length; i++) assert.ok(l[i] > l[i - 1] * 1.2, l.join())
 })
 test('places and lengths are drawn from what is not left out', () => {
-  const all = course(30, [], dice(2)); assert.equal(new Set(all.map(h => h.place)).size, 7); assert.equal(new Set(all.map(h => h.long)).size, 4); assert.ok(all.every((h, i) => !i || h.place !== all[i - 1].place && h.long !== all[i - 1].long))
+  const all = course(60, [], dice(2)); assert.equal(new Set(all.map(h => h.place)).size, 7); assert.equal(new Set(all.map(h => h.long)).size, 4); assert.ok(all.every((h, i) => !i || h.place !== all[i - 1].place && h.long !== all[i - 1].long))
   const some = course(12, [...only(0, 'fort', 'orbit'), 'long0', 'long3'], dice(3)); assert.deepEqual([...new Set(some.map(h => h.place))].sort(), ['fort', 'orbit']); assert.ok(some.every(h => h.long === 1 || h.long === 2)); assert.ok(LENGTHS.includes(0))
 })
 test('a code brings a course back, and nothing else gets through', () => {
