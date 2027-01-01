@@ -16,6 +16,9 @@ const M = {
   night: { name: 'Night', sun: [-.5, .62, .55], glow: '#8fa8d4', power: .6, low: [.085, .11, .165], top: [.02, .032, .066], haze: '#121820', far: [8, 58], clouds: .42, above: '#7f93b8', below: '#444a54', fill: 2.3, wet: .35, lamps: 2.3 },
   fog: { name: 'Fog', sun: [.5, .7, -.4], glow: '#aab4b8', power: .35, low: [.15, .175, .185], top: [.09, .105, .12], haze: '#262e31', far: [4, 42], clouds: .2, above: '#8a989e', below: '#4c5353', fill: 2.1, wet: .6, lamps: 2.1 },
   storm: { name: 'Storm at night', sun: [.45, .7, .5], glow: '#a4b6c8', power: .5, low: [.11, .14, .18], top: [.04, .055, .08], haze: '#1a222b', far: [9, 80], clouds: .2, above: '#8b9cb2', below: '#474f56', fill: 2.2, wet: 1, fall: 'rain', lamps: 2.2 },
+  // Two that come with the place, see LAND in shelter.js.
+  bog: { name: 'Mist over the marsh', sun: [-.5, .62, .55], glow: '#9dbfae', power: .55, low: [.14, .185, .165], top: [.05, .075, .075], haze: '#1f2b27', far: [5, 46], clouds: .3, above: '#82a394', below: '#434f48', fill: 2.3, wet: .9, lamps: 2.3 },
+  white: { name: 'Snow at night', sun: [.5, .62, -.45], glow: '#b8cdf0', power: .7, low: [.2, .235, .29], top: [.06, .08, .125], haze: '#2b3442', far: [7, 62], clouds: .2, above: '#94a9cc', below: '#6a7488', fill: 2.3, wet: 0, fall: 'snow', lamps: 2.2 },
   ember: { name: 'The city burns', sun: [-.7, .32, -.4], glow: '#ff9a5c', power: 1.2, low: [.42, .2, .12], top: [.08, .07, .1], haze: '#4a2e28', far: [12, 85], clouds: .3, above: '#a08a94', below: '#5d4c46', fill: 2.6, wet: .4, lamps: 2 },
   under: { name: 'Under ground', sun: [.2, .95, .2], glow: '#000000', power: .001, low: [.05, .06, .07], top: [.02, .02, .03], haze: '#15191c', far: [10, 60], clouds: .2, above: '#8c98a4', below: '#6c6a66', fill: 1.5, wet: 0, lamps: 1.2 },
   // Inside of something: white light, and the colors of the walls.
@@ -46,6 +49,7 @@ export const TIMES = { any: 'By layout', day: 'Day', dusk: 'Evening', night: 'Ni
 export const timesOf = site => Object.keys(TIMES).filter(k => OF[site][k])
 // time: what was chosen for the match, if the place has it.
 export const moodOf = (site, seed, time) => { const o = OF[site], l = Object.hasOwn(TIMES, time) && o[time] || o.any; return M[l[(seed * 7 + (seed >> 3) & 3) % l.length]] }
-export const mood = map => moodOf(map.site, map.seed, map.time)
+// Some layouts bring their own, unless another time of day was chosen.
+export const mood = map => map.sky && (!OF[map.site][map.time] || map.time === 'any' || map.time === 'night') ? M[map.sky] : moodOf(map.site, map.seed, map.time)
 // How dark it is, from 0 to 1.
 export const dark = m => Math.max(0, Math.min(1, 1.25 - m.low[1] * 2.2))

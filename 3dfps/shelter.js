@@ -14,7 +14,7 @@ export const HOUSES = {
   church: { name: 'Church', make: church }
 }
 const WALLS = [['planks', '#7d7568', '#57504a'], ['brick', '#86706a', '#4d4542'], ['planks', '#727b79', '#48504f'], ['concrete', '#989286', '#565049']]
-const KINDS = ['kitchen', 'living', 'bedroom', 'study', 'living']
+const KINDS = ['kitchen', 'living', 'bedroom', 'study', 'living', 'office', 'mess', 'shop']
 
 export function shelter(r, q, kind) {
   return HOUSES[kind].make(r, q, HOUSES[kind])
@@ -75,20 +75,96 @@ function roof(b, x1, z1, x2, z2, y, W, steep) {
 
 // The ground, trees, a fence, and where they come from.
 const EDGE = 27
+// What the house stands in. floor and edge: the ground, and what is beyond it.
+// trees: how many of the near and the far ones, l: what lies about, sky: a weather
+// that only this has, more(at): what only this has. at(x, z, w): whether there is
+// room, off the house and the ways.
+// Patches of seven meters, some of them empty.
+const patches = (q, empty) => { const l = Array.from({ length: 64 }, () => q() >= empty); return (x, z) => l[(Math.floor((x + EDGE) / 7) & 7) * 8 + (Math.floor((z + EDGE) / 7) & 7)] }
+const LAND = {
+  wood: { floor: ['dirt', '#7c8068'], edge: '#666c56', trees: [9, 70], l: [['car', 2], ['pallets', 2], ['crates', 1], ['barrels', 2], ['boulder', 3], ['tyres', 1]] },
+  // They come through the corn, and one sees only that it moves.
+  corn: { floor: ['dirt', '#857a5c'], edge: '#75704e', trees: [2, 26], l: [['cart', 3], ['barrels', 1], ['pallets', 2], ['car', 1]], more(k, at) {
+    const { b } = k, { q } = b, inks = ['#b5b566', '#c6b765', '#a3ad60'], grows = patches(q, .24)
+    for (let x = -EDGE + 1; x < EDGE; x += 1.35) for (let z = -EDGE + 1; z < EDGE; z += .8) {
+      if (q() < .12 || !grows(x, z) || !at(x, z, 4.5)) continue
+      const u = x + between(q, -.14, .14), v = z + between(q, -.14, .14), h = between(q, 1.7, 2.35), c = pick(q, inks)
+      b.tube(u, 0, v, u + between(q, -.1, .1), h, v + between(q, -.1, .1), .035, 'cloth', c, { sides: 4, cap: false, r2: .015 })
+      for (const [t, w] of [[.28, .42], [.5, .46], [.74, .34]]) b.tube(u + between(q, -.05, .05), h * t + .42, v + between(q, -.05, .05), u, h * t - .05, v, w, 'cloth', c, { sides: 10, cap: false, r2: .02, jag: .8 })
+    }
+    // Somebody stands in it, with arms spread.
+    for (let i = 0, n = 0; i < 40 && n < 2; i++) {
+      const x = between(q, -EDGE + 4, EDGE - 4), z = between(q, -EDGE + 4, EDGE - 4)
+      if (!at(x, z, 6)) continue
+      n++; b.tube(x, 0, z, x, 2.5, z, .05, 'planks', '#6b5a48', { sides: 6, solid: true }); b.beam(x - .85, 1.85, z, x + .85, 1.85, z, .07, '#6b5a48', .07, 'planks')
+      b.look(x - .3, 1.15, z - .14, x + .3, 1.95, z + .14, 'cloth', '#5b4a42'); b.look(x - .75, 1.68, z - .1, x + .75, 1.94, z + .1, 'cloth', '#5b4a42'); b.tube(x, 2, z, x, 2.35, z, .17, 'cloth', '#a8946c', { sides: 8 }); b.tube(x, 2.33, z, x, 2.37, z, .34, 'cloth', '#3d342c', { sides: 10 }); b.tube(x, 2.37, z, x, 2.6, z, .17, 'cloth', '#3d342c', { sides: 8 })
+    }
+  } },
+  // The ones who lie here do not stay there.
+  graves: { floor: ['dirt', '#6f7566'], edge: '#5d6456', trees: [5, 50], bare: true, l: [['tomb', 4], ['boulder', 2], ['stones', 2]], more(k, at) {
+    const { b } = k, { q } = b, lie = patches(q, .3)
+    let n = 0
+    for (let x = -EDGE + 3; x < EDGE - 2; x += 3.1) for (let z = -EDGE + 3; z < EDGE - 2; z += 3.7) {
+      if (!lie(x, z) || q() < .15 || !at(x, z, 3) || !b.free(x - .6, z - .3, x + .6, z + 2.2)) continue
+      const c = pick(q, ['#8f8f86', '#7f817a', '#9a968a']), h = between(q, .75, 1.15), w = between(q, .3, .42), t = q()
+      if (t < .3) { b.box(x - .09, 0, z - .08, x + .09, h + .35, z + .08, 'concrete', c); b.look(x - .36, h - .1, z - .08, x + .36, h + .08, z + .08, 'concrete', c) } else { b.box(x - w, 0, z - .1, x + w, h, z + .1, 'concrete', c); if (t < .7) b.look(x - w * .7, h, z - .1, x + w * .7, h + .14, z + .1, 'concrete', c) }
+      b.look(x - .48, 0, z + .2, x + .48, .1, z + 2, 'dirt', '#5f5342')
+      b.take(x - .5, z - .2, x + .5, z + .2, 0, 1.2)
+      if (n < 9 && q() < .4) { n++; k.rises(x, 0, z + 1.2, { from: 2 + n, near: 5 }) }
+    }
+  } },
+  // Black water between dead trees.
+  marsh: { floor: ['dirt', '#5f6a58'], edge: '#4d5848', trees: [12, 46], bare: true, sky: 'bog', l: [['boulder', 3], ['barrels', 1], ['pallets', 2], ['culvert', 1]], more(k, at) {
+    const { b } = k, { q } = b
+    for (let i = 0, n = 0; i < 90 && n < 22; i++) {
+      const r = between(q, 1.4, 3.6), x = between(q, -EDGE + 2, EDGE - 2), z = between(q, -EDGE + 2, EDGE - 2)
+      if (!at(x, z, r + 1.5)) continue
+      n++; b.tube(x, -.01, z, x, .012 + n * .0008, z, r, 'dark', '#39453f', { sides: 18 })
+      for (let j = 0; j < 12; j++) { const a = q() * 6.28, d = r * between(q, .88, 1.08), u = x + Math.cos(a) * d, v = z + Math.sin(a) * d, h = between(q, .6, 1.5); if (at(u, v, 1)) b.tube(u, 0, v, u + between(q, -.18, .18), h, v + between(q, -.18, .18), .022, 'cloth', pick(q, ['#77805a', '#666f4e']), { sides: 3, cap: false, r2: .005 }) }
+    }
+  } },
+  // Where the cars of half the country ended up.
+  scrap: { floor: ['dirt', '#7b7467'], edge: '#686358', trees: [1, 30], l: [['cars', 5], ['car', 5], ['cubes', 4], ['tyres', 3], ['skip', 2], ['container', 1], ['barrels', 2]], per: 62, most: 18 },
+  snow: { floor: ['snow', '#dfe6ea'], edge: '#cfd8de', trees: [10, 70], white: true, sky: 'white', l: [['drift', 5], ['boulder', 2], ['car', 1], ['pallets', 1]], per: 90 }
+}
 function outside(k, x1, z1, x2, z2, more = []) {
-  const { b } = k, { r, q } = b
-  b.slab(-EDGE, -EDGE, EDGE, EDGE, 0, .4, 'dirt', '#7c8068', [[x1, z1, x2, z2], ...more])
-  for (const s of [-1, 1]) { b.look(s * EDGE, -.6, -300, s * 300, -.05, 300, 'dirt', '#666c56', { far: true }); b.look(-EDGE, -.6, s * EDGE, EDGE, -.05, s * 300, 'dirt', '#666c56', { far: true }); b.box(s * EDGE - .2, 0, -EDGE, s * EDGE + .2, 9, EDGE, null, '', { thin: true }); b.box(-EDGE, 0, s * EDGE - .2, EDGE, 9, s * EDGE + .2, null, '', { thin: true }) }
-  // Those one gets close to are thicker, and bare as far up as one can reach.
-  const inks = ['#3c4f42', '#465a4c', '#38493f'], bark = '#5a4c40', tree = (x, z, h, solid) => { if (solid) b.tube(x, 0, z, x, h * .5, z, .2 + h * .012, 'planks', bark, { sides: 7, solid, cap: false }); fir(b, x, z, h, solid ? 7 : Math.hypot(x, z) < EDGE * 1.3 ? 6 : 4, { inks, bark, low: solid ? .24 : .16 }) }
-  for (let i = 0; i < 70; i++) { const a = i / 70 * 4, s = a | 0, u = (a - s) * 2 - 1, d = EDGE + 1.5 + q() * 14, v = u * (EDGE + 12); tree(...[[v, d], [d, v], [v, -d], [-d, v]][s], 7 + q() * 6) }
-  for (let i = 0; i < 9; i++) { const x = between(q, -EDGE + 3, EDGE - 3), z = between(q, -EDGE + 3, EDGE - 3); if ([[x1, z1, x2, z2], ...more].some(h => x > h[0] - 4 && x < h[2] + 4 && z > h[1] - 4 && z < h[3] + 4) || !b.free(x - 1, z - 1, x + 1, z + 1)) continue; tree(x, z, 6 + q() * 4, true); b.take(x - .6, z - .6, x + .6, z + .6) }
-  // The path to the door is a little lighter, and there is what a house has.
-  for (const [a, c, d, e] of [[-EDGE + 1, -EDGE + 1, EDGE - 1, z1 - 2], [-EDGE + 1, z2 + 2, EDGE - 1, EDGE - 1]]) cover(b, a, c, d, e, { l: [['car', 2], ['pallets', 2], ['crates', 1], ['barrels', 2], ['boulder', 3], ['tyres', 1]], per: 130, gap: 2.2, most: 5 })
+  const { b } = k, { r, q } = b, name = pick(r, ['wood', 'corn', 'graves', 'marsh', 'scrap', 'snow']), o = LAND[name]
+  const at = (x, z, w) => Math.abs(x) < EDGE - .6 && Math.abs(z) < EDGE - .6 && ![[x1, z1, x2, z2], ...more].some(h => x > h[0] - w && x < h[2] + w && z > h[1] - w && z < h[3] + w)
+  if (o.sky) k.sky = o.sky
+  k.land = name
+  b.slab(-EDGE, -EDGE, EDGE, EDGE, 0, .4, ...o.floor, [[x1, z1, x2, z2], ...more])
+  for (const s of [-1, 1]) { b.look(s * EDGE, -.6, -300, s * 300, -.05, 300, o.floor[0], o.edge, { far: true }); b.look(-EDGE, -.6, s * EDGE, EDGE, -.05, s * 300, o.floor[0], o.edge, { far: true }); b.box(s * EDGE - .2, 0, -EDGE, s * EDGE + .2, 9, EDGE, null, null, { shot: false }); b.box(-EDGE, 0, s * EDGE - .2, EDGE, 9, s * EDGE + .2, null, null, { shot: false }) }
   const far = 11.5
   for (let i = 0; i < 14; i++) {
     const s = i % 4, u = ((i >> 2) + between(r, .2, .8)) / 4, x = s < 2 ? x1 + (x2 - x1) * u : s === 2 ? x1 - far : x2 + far, z = s < 2 ? s ? z2 + far : z1 - far : z1 + (z2 - z1) * u
     k.hole(Math.max(-EDGE + 1.5, Math.min(EDGE - 1.5, x)), 0, Math.max(-EDGE + 1.5, Math.min(EDGE - 1.5, z)), { near: 7 })
+  }
+  // Those one gets close to are thicker, and bare as far up as one can reach.
+  const inks = o.white ? ['#55715f', '#4c6a5c', '#5f7a66'] : ['#3c4f42', '#465a4c', '#38493f'], bark = '#5a4c40'
+  const tree = (x, z, h, solid) => {
+    if (o.bare) { bare(b, x, z, h * .8, solid); return }
+    if (solid) b.tube(x, 0, z, x, h * .5, z, .2 + h * .012, 'planks', bark, { sides: 7, solid, cap: false })
+    const n = solid ? 7 : Math.hypot(x, z) < EDGE * 1.5 ? 5 : 4, low = solid ? .3 : .12
+    fir(b, x, z, h, n, { inks, bark, low })
+    if (o.white) fir(b, x + .02, z + .02, h * 1.006 + .12, n, { inks: ['#eef3f7', '#e3ebf1'], bark, low })
+  }
+  for (let i = 0; i < o.trees[1]; i++) { const a = i / o.trees[1] * 4, s = a | 0, u = (a - s) * 2 - 1, d = EDGE + 1.5 + q() * 14, v = u * (EDGE + 12); tree(...[[v, d], [d, v], [v, -d], [-d, v]][s], 7 + q() * 6) }
+  for (let i = 0, n = 0; i < o.trees[0] * 4 && n < o.trees[0]; i++) { const x = between(q, -EDGE + 3, EDGE - 3), z = between(q, -EDGE + 3, EDGE - 3); if (!at(x, z, 4) || !b.free(x - 1, z - 1, x + 1, z + 1)) continue; n++; tree(x, z, 8 + q() * 5, true); b.take(x - .5, z - .5, x + .5, z + .5, 0, 3) }
+  for (const [a, c, d, e] of [[-EDGE + 1, -EDGE + 1, EDGE - 1, z1 - 2], [-EDGE + 1, z2 + 2, EDGE - 1, EDGE - 1]]) cover(b, a, c, d, e, { l: o.l, per: o.per || 130, gap: 2.2, most: o.most || 6, edge: false })
+  o.more?.(k, at)
+}
+
+// A tree that is dead, and only its boughs are left.
+function bare(b, x, z, h, solid) {
+  let k = Math.abs(x * 12.9898 + z * 78.233) % 1
+  const more = (p, q) => { k = (k * 97.31 + .137) % 1; return p + (q - p) * k }, c = ['#57504a', '#4b4641', '#615950'][k * 3 | 0], lx = more(-.08, .08) * h, lz = more(-.08, .08) * h
+  if (solid) b.tube(x, 0, z, x, h * .4, z, .24, 'planks', c, { sides: 7, solid, cap: false, r2: .2 }); else b.tube(x, 0, z, x + lx * .4, h * .4, z + lz * .4, .22, 'planks', c, { sides: 6, cap: false, r2: .17 })
+  const ox = solid ? 0 : lx * .4, oz = solid ? 0 : lz * .4
+  b.tube(x + ox, h * .39, z + oz, x + lx, h, z + lz, .18, 'planks', c, { sides: 5, cap: false, r2: .03 })
+  for (let i = 0; i < 6; i++) {
+    const t = .42 + i * .085, s = (t - .39) / .61, u = x + ox + (lx - ox) * s, v = z + oz + (lz - oz) * s, a = i * 2.4 + more(0, 1), l = h * more(.2, .34) * (1.2 - s * .7), e = [u + Math.cos(a) * l, h * t + l * .55, v + Math.sin(a) * l]
+    b.tube(u, h * t, v, ...e, .075, 'planks', c, { sides: 4, cap: false, r2: .03 })
+    const w = a + more(-.9, .9); b.tube(...e, e[0] + Math.cos(w) * l * .6, e[1] + l * more(.1, .6), e[2] + Math.sin(w) * l * .6, .03, 'planks', c, { sides: 4, cap: false, r2: .008 })
   }
 }
 
@@ -158,7 +234,7 @@ function house(r, q, o) {
         walls(k, -X, -Z, X, Z, y, y + (top ? h : H), W, cut)
       }
       if (f) k.region(-X - .6, -Z - .6, X + .6, Z + .6, y - .7, y + H - .7, { from: open }, [(p - X) / 2, y, .8]); else k.region(-X - .9, -Z - .9, X + .9, Z + .9, -.7, H - .7, {}, [(p - X) / 2, 0, .8])
-      rooms(k, parts, y, under ? ['store', 'power', 'pumps'] : [3, 4, 5].map(i => names[(f + i) % 5]), h, under ? .95 : 1)
+      rooms(k, parts, y, under ? ['store', 'power', 'pumps'] : [3, 4, 5].map(i => names[(f + i) % 8]), h, under ? .95 : 1)
     }
     const hi = levels.at(-1), y = hi * H + (hi > 0 ? 2.9 : H)
     if (hi <= 0) b.box(-X, H - .3, -Z, X, H, Z, 'planks', '#6b6255')
@@ -231,5 +307,5 @@ function church(r, q) {
 
 function done(k, more) {
   const { b } = k
-  return { b, ...k.parts, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, ends: 'Help is here', middle: { name: 'House', x: 6, z: 6 }, much: .66, warn: 'Get back inside!', ...more }
+  return { b, ...k.parts, sky: k.sky, land: k.land, plan: {}, sea: -30, drowned: -20, long: EDGE, wide: EDGE, ends: 'Help is here', middle: { name: 'House', x: 6, z: 6 }, much: .66, warn: 'Get back inside!', ...more }
 }
