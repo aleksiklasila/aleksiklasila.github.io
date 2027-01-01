@@ -112,6 +112,7 @@ export class Dead {
     // Not all in the same spot.
     if (this.tick % 6 === 0) this.crowd(g)
     walk(g.world, p, want, STEP, pace)
+    this.apart(g)
     if (this.rush > 0 && !this.hops) this.rams(g, q, d, level)
     if (this.sx || this.sz) { const x = p.vx, z = p.vz; p.vx += this.sx * STEP * 14; p.vz += this.sz * STEP * 14; if (Math.hypot(p.vx, p.vz) > Math.max(2.2, Math.hypot(x, z) * 1.25)) { p.vx = x; p.vz = z } }
     if (this.tick % 30 === 0) {
@@ -193,6 +194,18 @@ export class Dead {
       if (!q.zed || q === p || !q.alive || Math.abs(q.y - p.y) > 1) continue
       const dx = p.x - q.x, dz = p.z - q.z, d = Math.hypot(dx, dz), far = .42 * (p.size + q.size)
       if (d < far && d > .01) { const s = (1 - d / far) / d * Math.min(1.6, q.size / p.size); this.sx += dx * s; this.sz += dz * s }
+    }
+  }
+
+  // At arm's length from who lives: closer, one would look at it from within.
+  apart(g) {
+    const { p } = this, far = Math.min(.95, .68 + .12 * p.size)
+    for (const q of g.soldiers) {
+      if (q.zed || !q.alive || Math.abs(q.y - p.y) > 1.6) continue
+      const d = Math.hypot(p.x - q.x, p.z - q.z); if (d >= far) continue
+      // Away from it, or to one side where there is a wall.
+      const a = d > .02 ? Math.atan2(p.z - q.z, p.x - q.x) : p.id * 2.4, s = Math.min(far - d, STEP * 4.5)
+      for (const t of [0, .9, -.9, 1.6, -1.6]) { const x = p.x + Math.cos(a + t) * s, z = p.z + Math.sin(a + t) * s; if (g.world.free(x, p.y + .02, z)) { p.x = x; p.z = z; break } }
     }
   }
 

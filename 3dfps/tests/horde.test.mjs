@@ -320,3 +320,11 @@ test('a room that listens wakes up under whoever fires, once at a time', () => {
     return
   }
 })
+
+test('the dead keep at arm\'s length, so that nobody looks at them from within', () => {
+  const g = new Horde({ map: prepare('house', 0), mode: 'horde', goal: 20, level: 0 }), p = g.add({ name: 'A', kit: ['mako', 'stub'] })
+  for (let i = 0; i < 6; i++) summon(g, 'walker', [p.x + .1 * Math.cos(i), p.y, p.z + .1 * Math.sin(i)], { round: 3, hard: 1, many: 1 })
+  p.safe = 1e9; for (let i = 0; i < 120; i++) { p.hp = 100; g.step({ x: 0, z: 0, yaw: 0, pitch: 0 }) }
+  const near = g.soldiers.filter(z => z.zed && z.alive).map(z => Math.hypot(z.x - p.x, z.z - p.z))
+  assert.ok(near.length >= 6 && Math.min(...near) > .6, near.join(' '))
+})
