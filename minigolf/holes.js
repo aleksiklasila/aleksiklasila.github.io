@@ -37,31 +37,31 @@ export const TIERS = [
 const only = (...l) => Object.fromEntries(l.join(' ').split(' ').map(k => [k, 1]))
 export const PLACES = {
   garden: {
-    name: 'Garden', turns: { roundabout: 6, bend: 1, corner: .3, sweeper: .4, hairpin: .4, funnel: .6 }, about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
+    name: 'Garden', turns: { roundabout: 2.6, bend: 1, corner: .3, sweeper: .4, hairpin: .4, funnel: 0 }, about: 'Meadows, hedges, ponds and mills', likes: { mill: 2.4, sand: 1, post: 1.4, hump: 1.4, pit: 1.4, walk: 1.8, plaza: 1.6, stones: 1.4 },
     kinds: only('furrows redan biarritz lane dogleg ridge pond kidneys bank needle swerves gates crown meadow creek orchard snail', 'seesaw mill stones overpass parade split uturn hurdle')
   },
   canyon: {
-    name: 'Canyon', turns: { fall: 6, hairpin: 1.6, fold: 1.4, bend: .5, corner: .2, esses: .4, funnel: .3, plaza: .8 }, about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
+    name: 'Canyon', turns: { fall: 2.6, hairpin: 1.6, fold: 1.4, bend: .5, corner: .2, esses: .4, funnel: 0, plaza: .8 }, about: 'Cliffs, dunes, rope bridges and big jumps', likes: { sand: 3.2, slope: 2, block: 1.6, swing: 1.4, walk: 1.4, wind: 1.6, helix: 1.4, fold: 1.4 },
     kinds: only('rim alps snake terrace coaster valley summit plateau plinko ridge slant dunes saddle quarry swerves middle', 'cascade cart ropes switchback leap rail loop')
   },
   winter: {
-    name: 'Winter', turns: { chute: 2.4, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: .4, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
+    name: 'Winter', turns: { chute: 1.1, sweeper: 1.8, esses: 1.6, bend: .5, corner: .1, funnel: 0, plaza: .6 }, about: 'Ice rinks, ski runs and drifting floes', likes: { ice: 3.6, slope: 1.3, hump: 1.5, slide: 1.3, wind: 1.6, walk: 1.4, chute: 1.8 },
     kinds: only('snowbank alps biarritz moguls spine snake valley plinko bumpers coaster rink slalom bob halfpipe boxes', 'igloo jump floes cliff stairway helix')
   },
   volcano: {
-    name: 'Volcano', turns: { jag: 6, funnel: .8, bend: .15, esses: .1, corner: .4, hairpin: .3, sweeper: .3 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
+    name: 'Volcano', turns: { jag: 2.6, funnel: 0, bend: .15, esses: .1, corner: .4, hairpin: .6, sweeper: .3, plaza: .8 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
     kinds: only('slash camber horseshoe middle alley zigzag cheese crossing reef needle fortress lightning bowl banana pocket', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
   },
   harbor: {
-    name: 'Harbor', turns: { dock: 6, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .5, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
+    name: 'Harbor', turns: { dock: 2.6, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .45, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
     kinds: only('breakwater step camber lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle offwall gates', 'beacon deck raft pier barrels cannon pipes bridge')
   },
   fort: {
-    name: 'Castle', turns: { yard: 6, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .4, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
+    name: 'Castle', turns: { yard: 2.6, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: 0, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
     kinds: only('keep redan terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge offwall pocket boxes', 'moat rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
   },
   orbit: {
-    name: 'Space', turns: { comb: 6, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: .6 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: 2.4, springway: 2, wellway: 2.4 },
+    name: 'Space', turns: { comb: 2.6, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
     kinds: only('dish step horseshoe islands bumpers bowl crown moguls tightrope reef lightning shape bullseye saddle', 'orrery wells portals moons slingshot pinball springs')
   }
 }
@@ -629,7 +629,7 @@ const TURNS = {
     const p = b.line(.75), deg = b.r(110, 150), q = b.side(deg); b.zone(p, 'boost', .4, 0, .26, .24, { box: true })
     b.arc(b.r(1.4, 1.8), q * deg, { bank: .24, w: b.w + .1 })
   } },
-  // Down a pipe, and out to a side.
+  // Down a pipe, and out to a side. Only at the harbor, as one remembers it.
   funnel: { often: 1, once: true, make(b) {
     if (b.hole.pipes.length > 2) return TURNS.bend.make(b)
     const R = b.r(1.05, 1.25), p = b.disc(R), deg = b.r(40, 115), q = b.side(deg), way = p.a + q * b.m * deg * RAD, r = b.level.cup + .06
@@ -642,7 +642,7 @@ const TURNS = {
     b.hole.pipes.push({ x: p.x, y, z: p.z, r, path, long, out: way, v: 2.3, color: '#38a0ff' }); b.hole.deco.push({ kind: 'pipe', x: ox, z: oz, y: low, a: way, r: r + .02, color: '#38a0ff' })
   } },
   // A round place to go through, with something in its middle.
-  room: { often: 1.3, make(b) {
+  room: { often: .9, make(b) {
     const p = b.disc(b.r(1.2, 1.45)), deg = b.r(50, 100), q = b.side(deg), k = b.pick(['drop', 'kick', 'mound', 'dish', 'post', b.d ? 'spin' : 'dish'])
     if (k === 'drop') b.drop(p, 0, 0, .34 + b.d * .05)
     else if (k === 'kick') for (const o of [0, 1, 2]) b.post(p, Math.cos(o * TAU / 3) * .32, Math.sin(o * TAU / 3) * .32, .11, 1.5)

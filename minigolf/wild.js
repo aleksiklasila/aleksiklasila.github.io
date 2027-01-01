@@ -176,7 +176,7 @@ const bendy = {
 
 export const WAYS = {
   ...bendy,
-  plaza: { often: 2, make: b => plaza(b) },
+  plaza: { often: 1.5, make: b => plaza(b) },
   fold: { often: 1.3, from: 3, make(b) {
     // There and back again, close enough for a shortcut.
     const q = b.side(180), L = b.r(1.5, 2.1), p = b.line(L); if (b.maybe(.5)) b.dress(p, .3, L - .6, .8, ['mill', 'pit']); b.arc(b.w / 2 + b.r(.25, .55), q * 180, { bank: .14, to: b.at.y - (b.maybe(.5) ? b.r(.15, .3) : 0) }); b.line(L * b.r(.75, 1))
