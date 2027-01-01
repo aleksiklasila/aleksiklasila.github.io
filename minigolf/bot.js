@@ -1,6 +1,6 @@
 // A player who is a computer: it tries strokes out on a copy of the ball and
 // takes the one that would still be good if it went a little wrong. It also
-// finds out whether a hole can be played, and its par.
+// finds out how far it is to the cup.
 import { BALL, STEP, TAU, clamp, dice, speedOf, powerOf, LIMIT } from './shared.js'
 import { Ball, roll } from './physics.js'
 
@@ -11,7 +11,7 @@ export class Flow {
     // Platforms are where one gets on, and hops tell where they go.
     hole.at()
     // Finer where the ways through are narrow.
-    const gap = (hole.tier ?? hole.level) > 3 ? .15 : .24, nodes = this.nodes = [], cell = this.cell = new Map()
+    const gap = hole.tier > 3 ? .15 : .24, nodes = this.nodes = [], cell = this.cell = new Map()
     for (const p of hole.patches) {
       const put = (s, t) => {
         if (!p.inside(s, t, -.03)) return
@@ -100,48 +100,6 @@ export class Mind {
   }
   slip(o) { return { ...o, a: o.a + bell(this.rnd) * this.off.a, p: clamp(o.p * (1 + bell(this.rnd) * this.off.p), .02, 1) } }
   best(...how) { const g = this.think(...how); for (;;) { const r = g.next(); if (r.done) return r.value } }
-}
-
-// Someone who plays now and then, and someone who plays well.
-const SOME = { a: .036, p: .1 }, GOOD = { a: .015, p: .035 }
-// Plays a hole some times: how many strokes it took, and how often it was out.
-function games(hole, off, rounds, tries, limit, rnd, flow, must, ...check) {
-  const { tee } = hole, mind = new Mind(hole, rnd, off, flow), all = []
-  let outs = 0, first = null
-  for (let i = 0; i < rounds; i++) {
-    const b = new Ball(hole, tee.x, tee.y, tee.z)
-    let n = 0, t = 0
-    // Each plan for the tee is good for two rounds.
-    if (i % 2 === 0) first = mind.best(tee, rnd() * 9, Math.round(tries * 1.5), ...check)
-    while (b.state !== 'in' && n < limit) {
-      const from = { x: b.x, y: b.y, z: b.z }, s = mind.slip(n ? mind.best(from, t, tries, ...check) : first)
-      roll(b, s.a, speedOf(s.p), s.t); t = s.t + b.time; n++
-      if (b.state === 'out') { n++; outs++; b.put(from.x, from.y, from.z) }
-    }
-    all.push(b.state === 'in' ? n : limit + 2)
-    // Once is enough to know that it cannot be done.
-    if (must && b.state !== 'in') break
-  }
-  return { mean: all.reduce((a, b) => a + b) / all.length, worst: Math.max(...all), least: Math.min(...all), outs: outs / all.length, mind }
-}
-// Says how a hole is. hard: the strokes it takes someone, with all that misses
-// cost, and once more those that someone good would not have needed.
-// quick: about ten times as fast. It says less surely how hard a hole is, but as
-// surely that it can be done.
-export function judge(hole, quick = false, rnd = dice(hole.seed * 31 + 7)) {
-  const flow = new Flow(hole), { tee } = hole, way = flow.dist(tee.x, tee.y - BALL, tee.z), limit = LIMIT + 2 * (hole.long || 0) + ((hole.tier ?? hole.level) > 3 ? 6 : 0)
-  if (way >= 99) return { bad: 'no way to the cup' }
-  const good = quick ? games(hole, GOOD, 2, 28, limit, rnd, flow, true, 4, 3) : games(hole, GOOD, hole.long > 1 ? 3 : 4, 70, limit, rnd, flow, true)
-  if (good.worst > limit) return { bad: 'not done' }
-  const par = clamp(Math.round(good.mean + .2), 2, 9)
-  // Whether it can be done with one stroke, and how likely by chance.
-  let aces = 0
-  const N = quick ? 45 : hole.long > 1 ? 90 : hole.long ? 200 : 500, { ghost } = good.mind
-  for (let i = 0; i < N; i++) { const k = i % 3, a = k ? tee.a + bell(rnd) * (k === 1 ? .25 : .06) : rnd() * TAU; roll(ghost.put(tee.x, tee.y, tee.z), a, speedOf(.2 + rnd() * .8), rnd() * hole.period * 3); if (ghost.state === 'in') aces++ }
-  if (!quick && aces === 0 && good.least >= par && par < 5) return { bad: 'no way under par' }
-  if (aces / N > .3) return { bad: 'too easy' }
-  const some = quick ? games(hole, SOME, 4, 12, limit, rnd, flow, false, 3, 2) : games(hole, SOME, hole.long > 1 ? 6 : 8, 45, limit, rnd, flow, false)
-  return { way, par, good: good.mean, some: some.mean, outs: some.outs, aces: aces / N, hard: some.mean * 2 - good.mean, bad: '' }
 }
 
 // Whether it is enough to aim at the cup and hit it well: of some strokes straight at
