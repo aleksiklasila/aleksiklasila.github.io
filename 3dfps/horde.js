@@ -174,7 +174,8 @@ export class Horde extends Game {
     let best = null, top = Infinity
     const big = (ZEDS[kind]?.boss || kind === 'hulk' || kind === 'brood') && this.map.holes.some(h => h.for && has(h, n) && (h.v ??= nav.closest(...(h.to || [h.x, h.y, h.z]), 3)) >= 0 && nav.far[h.v] < 90)
     for (const h of this.map.holes) {
-      if (!has(h, n) || !!h.for !== big) continue
+      // Not before the wall has given way.
+      if (!has(h, n) || !!h.for !== big || h.late && n === h.from && this.stage.t < h.late + .6) continue
       const v = h.v ??= nav.closest(...(h.to || [h.x, h.y, h.z]), 3)
       if (v < 0 || !(nav.far[v] < 90)) continue
       const near = live.reduce((m, p) => Math.min(m, Math.hypot(p.x - h.x, (p.y - h.y) * 1.5, p.z - h.z)), 99)

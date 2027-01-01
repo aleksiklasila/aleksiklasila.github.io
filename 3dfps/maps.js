@@ -29,10 +29,10 @@ export const SITES = {
   lock: { name: 'Shutter Room', size: 'Small', make: shutter, plans: ROOMS, about: 'Two rooms, a wall between them, and shutters that rise for whoever comes near' },
   ice: { name: 'White Hollow', size: 'Large', make: hollow, plans: HOLLOWS, about: 'A tower in the snow, seen from everywhere. Huts and hills beside it, a tunnel below' },
   // For a survival, see horde.js: these have stages.
-  house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house. The cellar and the attic open up on the way, and outside you do not last' },
-  street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'Block after block, a new one every round. What is behind you is lost' },
-  tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Hall after hall under the ground, and a lift into something older' },
-  cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'Twenty rooms, each with something of its own. Behind the last one is the outer wall' },
+  house: { name: 'Last House', size: 'Small', horde: true, make: shelter, plans: HOUSES, about: 'Hold the house until help arrives. The cellar and the attic open up on the way' },
+  street: { name: 'Dead Blocks', size: 'Large', horde: true, make: street, plans: STREETS, about: 'One long road through the city to the helicopter, with all of them behind you' },
+  tunnel: { name: 'Underline', size: 'Large', horde: true, make: tunnel, plans: TUNNELS, about: 'Deep down in the dark, and the only way is up: caves, mines, drains, and then daylight' },
+  cube: { name: 'Test Cube', size: 'Medium', horde: true, make: cube, plans: CUBES, about: 'The same room again and again. Some of them kill. Find the outer wall' },
   ferry: { name: 'Going Under', size: 'Medium', horde: true, make: ferry, plans: SHIPS, about: 'From the bottom of the ship to its roof, with the water behind you' }
 }
 // The places that a mode is played at.
