@@ -923,6 +923,25 @@ export const MORE = {
     for (let i = 0; i < n; i++, q = -q) { const s = .55 + i * .95, t = i === n - 1 ? 0 : q * W * .2; for (let j = 0; j < 8; j++) { const a = lerp(-g, g, j / 8), z = lerp(-g, g, (j + 1) / 8); b.bar(p, s + Math.cos(a) * r, t + Math.sin(a) * r, s + Math.cos(z) * r, t + Math.sin(z) * r) } }
     b.cup(p, L - b.r(.42, .5), b.r(-.12, .12)); if (d > 1) b.open(p, b.pick([-1, 1]), L * .3, L * (.4 + d * .05))
   } },
+  fault: { name: 'The fault', make(b) {
+    // The ground has split at a slant, and the far half stands higher. Going up there at a slant bends the way of the ball,
+    // the more so the slower it is.
+    const { d } = b, W = b.r(1.9, 2.1), L = b.r(3.3, 3.6), q = b.maybe(.5) ? 1 : -1, h = .13 + d * .022, R = 7, g = b.r(38, 46) * RAD, m = b.r(1.35, 1.55); start(b); const p = b.line(L, { w: W, flat: true })
+    p.bumps.push({ s: m + Math.cos(g) * R, t: q * Math.sin(g) * R, rs: R, rt: R, h, p: 1 - .34 / R })
+    b.cup(p, L - b.r(.45, .6), q * W * b.r(.2, .28)); if (d) b.strew(p, d > 2 ? 2 : 1, .6, (s, t) => b.post(p, s, t, .08), .3); if (d > 1) b.open(p, -q * b.m, L * .62, L * (.72 + d * .05))
+  } },
+  helm: { name: 'The ship\'s wheel', make(b) {
+    // The hub is in the middle, and the handles stick in from the rim. The cup lies between two of them.
+    const { d } = b, R = b.r(1.6, 1.75), n = [7, 8, 8, 9][d], l = [.34, .4, .46, .5][d], f = Math.PI + Math.PI / n + b.r(-.12, .12), i = b.maybe(.7) ? Math.round(n / 2) - 1 : b.pick([2, n - 3]), at = i => f + i / n * TAU; start(b); const p = b.disc(R)
+    b.post(p, 0, 0, .3 + d * .015); for (let j = 0; j < n; j++) { const a = at(j), c = Math.cos(a), s = Math.sin(a); if (c < -.5 && Math.abs(s) * R < b.last.w / 2 + .1) continue; b.bar(p, c * (R - l), s * (R - l), c * R, s * R); b.post(p, c * (R - l), s * (R - l), .055) }
+    const a = at(i + .5); b.cup(p, Math.cos(a) * (R - .3), Math.sin(a) * (R - .3))
+  } },
+  towers: { name: 'The round towers', make(b) {
+    // Half a tower stands out of the wall, now on the left and now on the right. Off a round wall the ball goes another way each time.
+    const { d } = b, W = b.r(1.48, 1.6), h = W / 2, o = [.68, .6, .53, .47][d], r = W - o, k = Math.sqrt((r * 2 + o) ** 2 - W * W), q = b.maybe(.5) ? 1 : -1, c = [.35 + r, .35 + r + k], L = c[1] + r + b.r(.62, .72), m = .3, e = L - m; start(b)
+    const side = (o, s) => [[-m, o * h], ...Array.from({ length: 19 }, (_, i) => { const a = i / 18 * Math.PI; return [s - m - Math.cos(a) * r, o * (h - Math.sin(a) * r)] }), [e, o * h]]
+    const p = b.shape([...side(-1, c[0]), ...side(1, c[1]).reverse()].map(([s, t]) => [s, t * q])); b.cup(p, p.mid + e - .36, b.t(q * (h - b.r(.32, .45))))
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.

@@ -48,15 +48,15 @@ export const PLACES = {
   },
   volcano: {
     name: 'Volcano', turns: { jag: 1.5, cracks: 1.5, funnel: 0, bend: .15, esses: .1, corner: .4, hairpin: .6, sweeper: .3, plaza: .8 }, about: 'Lava, machines, and ground that sinks', likes: { boost: 3, spin: 1.6, kick: 2, pit: 2, swing: 1.6, pop: 1.8, belt: 1.6, sinkers: 1.8, shuttle: 1.5 },
-    kinds: only('flame cape shelf slash camber horseshoe middle alley zigzag cheese crossing reef needle fortress lightning bowl banana pocket', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
+    kinds: only('fault flame cape shelf slash camber horseshoe middle alley zigzag cheese crossing reef needle fortress lightning bowl banana pocket', 'flows crater sinkers pistons gears vents gauntlet belts carousel ring')
   },
   harbor: {
     name: 'Harbor', turns: { dock: 1.5, mast: 1.5, corner: 1.2, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: .45, fold: .5, plaza: .7 }, about: 'Rocking ships, cannons, ferries and piers', sea: true, likes: { slide: 1.8, swing: 2, lift: 1.4, wind: 1.6, block: 1.6, shuttle: 2.4, stones: 1.4, deckway: 2.4 },
-    kinds: only('anchor berth swell breakwater step camber lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle offwall gates', 'beacon deck raft pier barrels cannon pipes bridge')
+    kinds: only('helm anchor berth swell breakwater step camber lane islands tightrope spine alley pond crossing zigzag bank slant funnel bottle offwall gates', 'beacon deck raft pier barrels cannon pipes bridge')
   },
   fort: {
     name: 'Castle', turns: { yard: 1.5, bastion: 1.5, corner: 1.6, bend: .1, esses: .05, hairpin: .1, sweeper: .1, funnel: 0, fold: .7, plaza: .7 }, about: 'Halls, trapdoors, towers and a moat', likes: { gate: 1.8, block: 1.6, swing: 1.8, lift: 2, ram: 2, post: 1.4, elevator: 2.2, court: 2 },
-    kinds: only('stair cloister halls keep redan terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge offwall pocket boxes', 'moat rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
+    kinds: only('towers stair cloister halls keep redan terrace kidneys summit plateau fortress dogleg cheese maze mirrors wedge offwall pocket boxes', 'moat rooms gatehouse chess trapdoors doors lift tower draw pendulums tunnel')
   },
   orbit: {
     name: 'Space', turns: { comb: 1.5, pull: 1.5, plaza: 1.2, bend: .4, esses: .3, corner: .2, hairpin: .3, sweeper: .6, funnel: 0 }, about: 'Little gravity, black holes and portals', air: true, g: 4.6, likes: { spin: 1.6, boost: 2, kick: 1.8, ice: 1, portal: .9, springway: 2, wellway: 2.4 },
@@ -87,7 +87,7 @@ export const STYLES = {
   quick: { often: 1.4, w: 1.45, things: .6, open: .7, likes: { boost: 5, ice: 4, descent: 4, jump: 3, sweeper: 5, belt: 2, chute: 3, springway: 2, esses: 2 } }
 }
 
-const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts slingshot rooms maze mirrors'.split(' '))
+const GUARDED = new Set('horseshoe redan biarritz pinball rink loop deck crown summit crater bank offwall bumpers chess bullseye snail banana beacon saddle wedge pocket quarry parade middle alps dish keep breakwater slash snowbank furrows around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers slingshot rooms maze mirrors'.split(' '))
 const WALLED = new Set(['spiral', 'plough', 'dish', 'crescent', 'mitten', 'anchor', 'flame', 'butterfly', 'satellite'])
 
 class Builder {
@@ -1306,7 +1306,7 @@ export const KINDS = {
 
 // The plain ones: one floor and one thought, nothing that takes the ball along and
 // nothing to choose. They come as often as all the others together.
-export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts'.split(' '))
+export const PLAIN = new Set('lane dogleg bowl kidneys crown bumpers ridge bank needle moguls pond meadow shape valley summit plinko snake terrace slant plateau coaster dunes spine halfpipe alley zigzag cheese reef fortress maze lightning orchard snail mirrors creek islands tightrope crossing rink slalom bob funnel bullseye banana bottle wedge saddle quarry offwall swerves pocket gates boxes middle redan biarritz horseshoe step alps camber dish keep breakwater slash furrows rim snowbank around crescent cape shelf berth swell cloister halls leaf riverbed snowman mitten boot plough spiral anchor pass tracks flame stair butterfly satellite wave forts fault helm towers'.split(' '))
 // Each kind draws a number for a seed, and the lowest one gets it. So with a new kind
 // most seeds stay what they were, and need not be played again, see tools/seeds.mjs.
 const mix = v => { v = Math.imul(v ^ v >>> 16, 0x45d9f3b); v = Math.imul(v ^ v >>> 16, 0x45d9f3b); return (v ^ v >>> 16) >>> 0 }
@@ -1345,7 +1345,7 @@ export function bareRun(hole) {
     for (const o of things) { p.local(o.x, o.z, q); if (q.s > 0 && q.s < p.L && Math.abs(q.t) < p.w / 2 - (o.seg ? .06 : -.05) && Math.abs(q.t) < .3 + (o.half || 0)) at.push(q.s) }
     for (const v of p.voids) at.push(v.r ? v.s : (v.s0 + v.s1) / 2)
     for (const z of p.zones) if (z.type !== 'boost') at.push(z.s)
-    for (const o of p.bumps) at.push(o.s)
+    for (const o of p.bumps) if (o.s > 0 && o.s < p.L) at.push(o.s)
     // Ground that rises, falls or leans is something to read as well.
     for (let u = .1; u < p.L; u += .1) if (Math.abs(p.h(u + .1, 0) - p.h(u - .1, 0)) > .012 || Math.abs(p.h(u, .15) - p.h(u, -.15)) > .012) at.push(u)
     at.sort((a, b) => a - b); for (let i = 1; i < at.length; i++) most = Math.max(most, at[i] - at[i - 1])
