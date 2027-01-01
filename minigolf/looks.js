@@ -33,7 +33,7 @@ export const LOOKS = {
   },
   volcano: {
     rough: '#2c2529', stream: '#ff7a2a', sand: '#9b8a86', turf: '#6d6068', edge: '#c98a5a', side: '#3c3236', block: '#8a7f90', ground: '#5a4d52', far: '#3f353b', sky: ['#33222f', '#d5673a'], sun: ['#ffdcc0', 2.7, [-6, 9, -5]], sky2: ['#ffd2bd', '#6a5560', 1.9],
-    floor: 6, wall: 4, trim: 'spikes', beast: 'lava', water: '#ff6a1c', glow: true, grow: ['column', 'column', 'rock', 'dead', 'vent'], marks: ['cone', 'geyser', 'cone', 'columns'],
+    floor: 6, wall: 4, trim: 'spikes', beast: 'lava', water: '#ff6a1c', glow: true, rivers: '#ff7a2a', grow: ['column', 'column', 'rock', 'dead', 'vent'], marks: ['cone', 'geyser', 'cone', 'columns'],
     moods: [
       { falls: 'embers' },
       { sky: ['#4a5a66', '#c9b7a4'], sun: ['#fff0da', 2.6, [-5, 10, -4]], sky2: ['#e6e0da', '#6a5a58', 1.6], turf: '#56656f', edge: '#d8b04a', falls: 'ash' },
@@ -50,11 +50,11 @@ export const LOOKS = {
     ]
   },
   fort: {
-    rough: '#4c7f3a', turf: '#8d8a94', edge: '#cfc8b8', side: '#8c8476', block: '#8f2f38', ground: '#6f8f58', far: '#55744a', sky: ['#6d9bc8', '#e9e4d4'], sun: ['#ffeccb', 2.6, [7, 9, -5]], sky2: ['#e4ecf6', '#76705f', 1.45],
-    floor: 3, wall: 6, trim: 'crenel', beast: 'knight', water: '#2c6470', grow: ['tree', 'bush', 'rock', 'banner', 'cypress'], marks: ['castle', 'watchtower', 'castle', 'tent'],
+    rough: '#4c7f3a', turf: '#8d8a94', edge: '#cfc8b8', side: '#8c8476', block: '#8f2f38', ground: '#8f9162', far: '#6f6c4e', sky: ['#6d9bc8', '#e9e4d4'], sun: ['#ffeccb', 2.6, [7, 9, -5]], sky2: ['#e4ecf6', '#76705f', 1.45],
+    floor: 3, wall: 6, trim: 'crenel', beast: 'knight', water: '#2c6470', grow: ['cypress', 'cypress', 'ruin', 'pillar', 'rock', 'heather', 'heather', 'heather', 'banner', 'torch'], marks: ['castle', 'watchtower', 'castle', 'tent'],
     moods: [
       {},
-      { sky: ['#141b38', '#4a4f7c'], sun: ['#c4d2ff', 1.9, [6, 9, -4]], sky2: ['#b4c0ea', '#5c5a6c', 1.6], ground: '#48644c', far: '#33473c', turf: '#7a7a92', dark: true, falls: 'fireflies', stars: true },
+      { sky: ['#141b38', '#4a4f7c'], sun: ['#c4d2ff', 1.9, [6, 9, -4]], sky2: ['#b4c0ea', '#5c5a6c', 1.6], ground: '#565b52', far: '#3f4145', turf: '#7a7a92', dark: true, falls: 'fireflies', stars: true },
       { sky: ['#8c8f98', '#cfd0cc'], sun: ['#f0eee6', 1.6, [5, 11, -3]], sky2: ['#dcdfe4', '#6e6c62', 1.6], turf: '#9a4048', falls: 'rain' }
     ]
   },

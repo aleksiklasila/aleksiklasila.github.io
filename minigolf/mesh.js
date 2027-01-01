@@ -402,6 +402,10 @@ const GROW = {
   snowman: [['ball', .15, .12, '#fff'], ['ball', .11, .33, '#fff'], ['ball', .075, .49, '#fff'], ['cyl', .06, .06, .09, 0, .58, '#26292e']],
   column: [['hex', .16, .18, .9, 0, .3, '#2f272c'], ['hex', .13, .15, .55, .24, .15, '#3a3036']],
   dead: [['cyl', .015, .05, .8, 0, .4, '#2a2022'], ['cyl', .01, .02, .35, .1, .6, '#2a2022']],
+  ruin: [['box', .7, .42, .2, 0, .17, '#a79f8f'], ['box', .26, .36, .2, -.22, .5, '#b5ad9c'], ['box', .18, .12, .22, .42, .04, '#8f887a']],
+  pillar: [['box', .3, .12, .3, 0, .04, '#a79f8f'], ['cyl', .09, .1, .62, 0, .38, '#b9b1a0'], ['cyl', .09, .09, .2, .36, .05, '#a79f8f']],
+  heather: [['cyl', .01, .07, .2, -.09, .09, '#7f6a80'], ['cyl', .01, .08, .27, .01, .12, '#9a74a0'], ['cyl', .01, .06, .18, .1, .08, '#8a6590']],
+  torch: [['cyl', .018, .024, .62, 0, .31, '#4b3628'], ['cyl', .05, .03, .08, 0, .64, '#3a3a40'], ['ball', .05, .72, '#ff7a2a']],
   vent: [['cyl', .1, .26, .22, 0, .1, '#352a2e'], ['ball', .085, .2, '#ff7a2a']]
 }
 export function around(hole, mat, low, free, look) {
@@ -421,8 +425,20 @@ export function around(hole, mat, low, free, look) {
   const ground = heap.mesh(mat({}))
   ground.castShadow = false
   group.add(ground)
+  if (look.rivers) rivers(group, hole, look, rnd, free, height)
   plants(group, hole, mat, look, rnd, free, height, 700, .19)
   return group
+}
+// Lava that has come down and winds over the ground, never close to the hole.
+function rivers(group, hole, look, rnd, free, height) {
+  const { size } = hole, heap = new Heap(), rim = col(look.rivers).multiplyScalar(.45), hot = col(look.rivers), X = (size.x1 + size.x2) / 2, Z = (size.z1 + size.z2) / 2
+  for (let k = 0; k < 4; k++) {
+    const g = (k + rnd() * .7) / 4 * TAU; let x = X + Math.cos(g) * ((size.x2 - size.x1) / 2 + 10), z = Z + Math.sin(g) * ((size.z2 - size.z1) / 2 + 10), a = g + Math.PI + (rnd() - .5); const l = []
+    for (let i = 0; i < 60 && free(x, z) > 1.1; i++) { l.push([x, z, a]); a += Math.sin(i * .55 + k * 2) * .24 + (rnd() - .5) * .2; x += Math.cos(a) * .38; z += Math.sin(a) * .38 }
+    const at = (i, e, w, up) => { const [x, z, a] = l[i], v = w * Math.min(1, (l.length - 1 - i) / 5) * (1 + .3 * Math.sin(i * .9)), u = x - Math.sin(a) * e * v, q = z + Math.cos(a) * e * v; return [u, Math.max(height(u, q), height(x, z)) + up, q] }
+    for (let i = 1; i < l.length; i++) for (const [w, up, c] of [[.34, .03, rim], [.2, .045, hot]]) { const p = at(i - 1, -1, w, up), q = at(i, -1, w, up), r = at(i, 1, w, up), t = at(i - 1, 1, w, up); heap.up(p, q, r, c); heap.up(p, r, t, c) }
+  }
+  if (heap.p.length) { const m = heap.mesh(new MeshBasicMaterial({ vertexColors: true })); m.castShadow = m.receiveShadow = false; group.add(m) }
 }
 // Water or nothing as far as one can see, with islands or rocks in it.
 function wide(group, hole, mat, low, free, look, rnd) {
@@ -445,17 +461,18 @@ function plants(group, hole, mat, look, rnd, free, height, most, per) {
   const { size } = hole, all = {}, M = 11, X = size.x2 - size.x1 + M * 4, Z = size.z2 - size.z1 + M * 4
   for (let i = 0; i < Math.min(most, X * Z * per); i++) {
     const x = size.x1 - M + (size.x2 - size.x1 + M * 2) * rnd(), z = size.z1 - M + (size.z2 - size.z1 + M * 2) * rnd(), d = free(x, z), kind = look.grow[rnd() * look.grow.length | 0]
-    const big = { tree: 1.5, pine: 1.4, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8, palm: 1.1, cypress: 1, banner: .9, asteroid: 1.6 }[kind] || .55, ground = height(x, z)
+    const big = { tree: 1.5, pine: 1.4, ruin: 1.3, cactus: 1, column: 1.1, dead: .9, snowman: .9, mesa: 7, vent: .8, palm: 1.1, cypress: 1, banner: .9, asteroid: 1.6 }[kind] || .55, ground = height(x, z)
     if (ground === null) continue
     if (d < big || rnd() * 14 < d - 3) continue
-    const one = [x, ground - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU], wide = { tree: .36, pine: .28, cactus: .12, column: .2, snowman: .14, palm: .3, cypress: .16 }[kind]
+    const one = [x, ground - .02, z, lerp(.75, 1.35, rnd()) * (d > 4 ? 1.4 : 1), rnd() * TAU], wide = { tree: .36, pine: .28, cactus: .12, column: .2, snowman: .14, palm: .3, cypress: .16, ruin: .3 }[kind]
     ;(all[kind] ||= []).push(one)
     // For the picture: what may hide a ball.
     if (wide && d < 5) (group.tall ||= []).push({ x, z, r: wide * one[3], y0: one[1], y1: one[1] + 1.2 * one[3] })
   }
   const m4 = new Matrix4(), q = new Quaternion(), v = new Vector3(), w = new Vector3()
   for (const [kind, l] of Object.entries(all)) for (const [what, ...o] of GROW[kind]) {
-    const ball = what === 'ball' || what === 'stone', g = what === 'frond' ? fronds(o[0]) : what === 'flag' ? new BoxGeometry(o[0], o[0] * .7, .01).translate(o[0] / 2, 0, 0) : ball ? new SphereGeometry(o[0], what === 'stone' ? 5 : 10, what === 'stone' ? 4 : 7) : new CylinderGeometry(o[0], o[1], o[2], what === 'hex' ? 6 : 9), c = o.at(-1)
+    const ball = what === 'ball' || what === 'stone', g = what === 'box' ? new BoxGeometry(o[0], o[1], o[2]) : what === 'frond' ? fronds(o[0]) : what === 'flag' ? new BoxGeometry(o[0], o[0] * .7, .01).translate(o[0] / 2, 0, 0) : ball ? new SphereGeometry(o[0], what === 'stone' ? 5 : 10, what === 'stone' ? 4 : 7) : new CylinderGeometry(o[0], o[1], o[2], what === 'hex' ? 6 : 9), c = o.at(-1)
+    // A box and a cylinder say how far to the side and how high, the others only how high.
     g.translate(ball || o.length < 4 ? 0 : o[3], ball || o.length < 4 ? o[1] : o[4], 0)
     const mesh = new InstancedMesh(g, c === '#ff7a2a' ? new MeshBasicMaterial({ color: c }) : mat({ color: kind === 'rock' ? look.far : '#fff', flat: what === 'stone' }), l.length), tint = new Color()
     l.forEach(([x, y, z, s, r], i) => {
