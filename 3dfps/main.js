@@ -740,7 +740,7 @@ const aboutOf = site => `${SITES[site].size}. ${SITES[site].about}.${set.best[si
 // Which kinds of a place may come. One can leave out any of them, but not all.
 function kinds(draw) {
   const site = set.site, all = Object.entries(SITES[site].plans).map(([k, p]) => [`${site}/${k}`, p.name])
-  return el('div', { className: 'field wide' }, el('span', { textContent: 'Kinds of layouts' }), el('div', { className: 'pick', role: 'group', 'aria-label': 'Kinds of layouts' }, ...all.map(([k, name]) => {
+  return el('div', { className: 'field wide' }, el('span', { textContent: 'Kinds of layouts' }), el('div', { className: 'sorts', role: 'group', 'aria-label': 'Kinds of layouts' }, ...all.map(([k, name]) => {
     const b = el('button', { textContent: name })
     b.setAttribute('aria-pressed', !set.no.includes(k))
     b.addEventListener('click', () => {

@@ -151,6 +151,7 @@ h2{font-size:20px}
 .pick{display:flex;border-radius:8px;overflow:hidden;background:#ffffff0f}
 .pick button{flex:1;min-height:40px;padding:0 6px;border:0;border-radius:0;background:none;color:var(--dim);font-size:14px;white-space:nowrap}
 .pick button[aria-pressed=true]{background:#ffffff26;color:#fff;border-radius:8px}
+.sorts{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.sorts button{min-height:40px;padding:0 11px;font-size:14px;color:#fff}.sorts button[aria-pressed=true]{background:#2c8a4b;border-color:#4fbf74}.sorts button[aria-pressed=false]{background:#a33a34;border-color:#d0645c;text-decoration:line-through}
 .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;grid-column:1/-1}
 .guns button{display:grid;gap:2px;align-content:start;padding:10px 12px;text-align:left;font-weight:750}
 .modes button{padding:9px 10px;font-weight:700;line-height:1.2}
