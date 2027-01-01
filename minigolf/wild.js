@@ -879,6 +879,30 @@ export const MORE = {
     b.w = .92; start(b); const p = b.shape(round(far, 120)); b.bar(p, p.mid - .45, 0, p.mid + R * .52, 0); b.post(p, p.mid - .45, 0, .09)
     b.cup(p, p.mid + Math.cos(g) * R * .92, b.t(q * Math.sin(g) * R * .92)); if (d > 1) b.post(p, p.mid + Math.cos(g) * R * .5, b.t(q * Math.sin(g) * R * .62), .07)
   } },
+  satellite: { name: 'The satellite', make(b) {
+    // A body with a wing on each side, and the cup is out in one of them. A slanted wall in the body sends the ball there,
+    // or to the wrong one: then it has to come off the back.
+    const { d } = b, X = b.r(.95, 1.05), B = .62, h = [.42, .38, .35, .32][d], T = b.r(1.85, 2), q = b.maybe(.5) ? 1 : -1, kind = d > 1 || b.maybe(.35) ? -1 : 1, m = .18; b.w = Math.min(b.w, 1.1); start(b)
+    const half = [[-X, B], [m - .2, B], [m - .2, B + .22], [m - h - .2, B + .22], [m - h - .2, T], [m + h + .2, T], [m + h + .2, B + .22], [m + .2, B + .22], [m + .2, B], [X, B]], o = h + .02
+    for (const l of half) if (l[1] === B && l[0] > -X && l[0] < X) l[0] = l[0] < m ? m - o : m + o
+    for (const l of half) if (l[1] === B + .22) l[0] = l[0] < m - h ? l[0] : l[0] > m + h ? l[0] : l[0] < m ? m - o : m + o
+    const p = b.shape([...half, ...half.slice().reverse().map(([s, t]) => [s, -t])]), k = .3
+    b.bar(p, p.mid + m - k, b.t(-q * kind * k), p.mid + m + k, b.t(q * kind * k)); b.cup(p, p.mid + m + b.r(-.1, .1), b.t(q * (T - b.r(.32, .45))))
+    if (d) b.post(p, p.mid + m, b.t(q * (B + .5)), .06 + d * .01)
+  } },
+  wave: { name: 'The wave', make(b) {
+    // One side curls up like a wave of stone, and a wall closes the floor beside it. So up on the wave, past the wall, and
+    // it brings the ball back down to the cup. Too gentle and it turns back before, too hard and it comes down far behind.
+    const { d } = b, W = b.r(1.9, 2.05), L = b.r(3.5, 3.8), q = b.maybe(.5) ? 1 : -1, H = .38 + d * .03, s = b.r(1.35, 1.5), e = W * [-.02, .05, .1, .14][d]; start(b); const p = b.line(L, { w: W, flat: true })
+    p.bumps.push({ s: L / 2, t: q * W / 2, rs: L * .46, rt: W * .74, h: H, p: .08 }); b.bar(p, s, -q * W / 2, s, q * e); b.cup(p, s + b.r(.95, 1.25), -q * W * b.r(.28, .34)); if (d > 1) b.open(p, -q * b.m, L - .75, L - .2)
+  } },
+  forts: { name: 'The snow forts', make(b) {
+    // Bent walls with their hollow side to the ball, as one builds them for a snowball fight. What rolls into one is sent back,
+    // so around their ends, or off the back of one into the next.
+    const { d } = b, W = b.r(1.9, 2.05), n = 2 + (d > 0), L = n * .95 + 1.35, r = [.4, .46, .5, .54][d], g = 1.05; let q = b.maybe(.5) ? 1 : -1; start(b); const p = b.line(L, { w: W, flat: true })
+    for (let i = 0; i < n; i++, q = -q) { const s = .55 + i * .95, t = i === n - 1 ? 0 : q * W * .2; for (let j = 0; j < 8; j++) { const a = lerp(-g, g, j / 8), z = lerp(-g, g, (j + 1) / 8); b.bar(p, s + Math.cos(a) * r, t + Math.sin(a) * r, s + Math.cos(z) * r, t + Math.sin(z) * r) } }
+    b.cup(p, L - b.r(.42, .5), b.r(-.12, .12)); if (d > 1) b.open(p, b.pick([-1, 1]), L * .3, L * (.4 + d * .05))
+  } },
   slingshot: { name: 'The slingshot', make(b) {
     const { d } = b, R = b.r(1.75, 1.95); start(b, b.r(1.2, 1.6)); const p = b.disc(R), r = [.75, .85, .95, 1][d], g = b.r(-.4, .4), k = R - .42
     // Straight on it falls in. Past it, it is thrown around to the other side.
