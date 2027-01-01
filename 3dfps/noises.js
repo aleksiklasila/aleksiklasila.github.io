@@ -253,9 +253,9 @@ const REST = {
   // The last bullets of a magazine give themselves away.
   low: one(.1, 3, b => { ring(b, 3300, .022, .6, { set: [1, 1.8, 2.9] }); noise(b, 'band', 4200, 3000, .008, .6) }, .14),
   // For whoever hits: short and high, so that it stands out from one's own gun.
-  hit: one(.09, 3, b => { noise(b, 'band', 2900, 2200, .009, 1, { q: 1.2 }); ring(b, 1750, .016, .45, { set: [1, 1.5, 2.4] }); thump(b, 420, 260, .006, .014, .4) }, .34),
+  hit: one(.09, 3, b => { noise(b, 'band', 2900, 2200, .009, 1, { q: 1.2 }); ring(b, 1750, .022, .55, { set: [1, 1.5, 2.4] }); thump(b, 420, 260, .006, .014, .4) }, .5),
   headhit: one(.3, 2, b => { noise(b, 'band', 3300, 1800, .012, 1); ring(b, 2350, .075, .7, { set: [1, 1.51, 2.24, 3.05] }); thump(b, 500, 210, .01, .03, .6) }, .46),
-  kill: one(.35, 2, b => { thump(b, 330, 95, .016, .075, 1); noise(b, 'band', 2300, 1200, .016, .7); ring(b, 1180, .09, .35, { at: .035, set: [1, 1.5, 2] }); clack(b, .07, 1900, .3, .5) }, .5),
+  kill: one(.35, 2, b => { thump(b, 330, 95, .016, .075, 1); noise(b, 'band', 2500, 1500, .02, 1); ring(b, 1180, .09, .35, { at: .035, set: [1, 1.5, 2] }); clack(b, .07, 1900, .3, .5) }, .5),
   multi: one(.7, 1, b => { thump(b, 330, 90, .016, .085, 1); noise(b, 'band', 2300, 1200, .016, .6); note(b, 587, .06, .16, .32); note(b, 880, .14, .26, .36) }, .5),
   hurt: one(.3, 3, b => { thump(b, 170, 70, .015, .06, 1); noise(b, 'low', 1300, 420, .035, .9); noise(b, 'band', 2100, 1300, .012, .5); voice(b, { at: .02, from: 150, to: 105, l: .14, v: .22, mouth: LOW, breath: .6 }) }, .55),
   die: one(.9, 3, b => { voice(b, { from: 185, to: 80, l: .5, v: .7, mouth: WIDE, end: LOW, breath: .7, rough: .5, a: .02 }); noise(b, 'low', 900, 240, .08, .5, { at: .36 }); thump(b, 110, 48, .02, .1, .8, { at: .37 }); clack(b, .5, 1500, .12, .8) }, .55),

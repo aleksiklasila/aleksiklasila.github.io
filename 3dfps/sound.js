@@ -7,20 +7,20 @@ export const sound = { on: true, level: .8 }
 // Where those who listen are. With a split screen the nearest one counts.
 let ears = [{ x: 0, y: 0, z: 0, yaw: 0 }]
 
-// ---- what is made already. Making one takes some milliseconds, so it is done
-// a little at a time before anybody needs it.
+// ---- what is made already. All of them together take seconds, on a phone many,
+// so a helper does it aside, see sounder.js. Without one it is done here, a little
+// at a time.
 const made = new Map(), turn = {}
-function get(kind, n) {
-  const key = kind + n
-  let b = made.get(key)
-  if (!b) {
-    const l = render(kind, n)
-    b = ctx.createBuffer(l.length, l[0].length, RATE)
-    l.forEach((d, i) => b.getChannelData(i).set(d))
-    made.set(key, b)
-  }
+let helper = null
+function keep(kind, n, l) {
+  const b = ctx.createBuffer(l.length, l[0].length, RATE)
+  l.forEach((d, i) => b.getChannelData(i).set(d))
+  made.set(kind + n, b)
   return b
 }
+// While the helper is at it, another one of the same kind will do, or none: a
+// picture that stops would be worse than a sound that is missing.
+const get = (kind, n) => made.get(kind + n) || made.get(kind + 0) || (helper ? null : keep(kind, n, render(kind, n)))
 // Never the same one twice in a row.
 function some(kind) {
   const n = many(kind)
@@ -28,10 +28,20 @@ function some(kind) {
   return get(kind, turn[kind])
 }
 function prepare() {
-  const l = []
-  for (let n = 0; n < 5; n++) for (const k of NAMES) if (n < many(k)) l.push([k, n])
-  const next = () => { const t = performance.now(); while (l.length && performance.now() - t < 4) get(...l.shift()); if (l.length) setTimeout(next, 30) }
-  setTimeout(next, 60)
+  // One of each first, and of those what a match starts with.
+  const l = [], soon = k => GUNS[k] || /^(tap|go|swap|hit|headhit|kill|hurt|step|hit-|open|closed|far)/.test(k) ? 0 : 1
+  for (let n = 0; n < 5; n++) for (const k of [...NAMES].sort((a, b) => soon(a) - soon(b))) if (n < many(k)) l.push([k, n])
+  const here = () => {
+    helper = null
+    const left = l.filter(([k, n]) => !made.has(k + n)), next = () => { const o = left.shift(); if (!o) return; if (!made.has(o[0] + o[1])) keep(...o, render(...o)); setTimeout(next, 30) }
+    setTimeout(next, 60)
+  }
+  try {
+    helper = new Worker(new URL('./sounder.js', import.meta.url), { type: 'module' })
+    helper.onmessage = ({ data: { kind, n, d, done } }) => { if (done) { helper?.terminate(); helper = null } else keep(kind, n, d) }
+    helper.onerror = here
+    helper.postMessage(l)
+  } catch { here() }
 }
 
 export function unlock() {
@@ -136,6 +146,7 @@ export function struck(x, y, z, d) {
 // ---- playing
 // How far things carry: at this many metres they are half as loud.
 const REACH = { boom: 24, near: 9, thud: 16, roar: 14, gate: 13, burst: 12 }
+const TOLD = new Set(['hit', 'headhit', 'kill', 'multi'])
 const last = {}, going = new Set(), tails = {}
 let busy = 0
 
@@ -149,7 +160,7 @@ function spot(at, reach) {
   return { d, back, v: 1 / (1 + (d / reach) ** 1.35), pan: side * (ears.length > 1 ? .3 : .85), wall: !!solid && d > 1.5 && d < 90 && !solid.sees(ear.x, ear.y, ear.z, at.x, at.y + (at.up ?? .4), at.z) }
 }
 function start(buffer, v, { to = out, late = 0, rate = 1, pan = 0, cut = 0, who } = {}) {
-  if (busy > 56 && v < .25 || v < .004) return
+  if (!buffer || busy > 56 && v < .25 || v < .004) return
   const s = ctx.createBufferSource(), g = ctx.createGain(), t = ctx.currentTime + late
   s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = v
   let end = s
@@ -195,7 +206,8 @@ export function play(kind, v = 1, at, who, up = 1) {
   const rate = up * (.975 + Math.random() * .05)
   if (!at) {
     last[key] = ctx.currentTime
-    start(some(kind), v * (gun?.loud ?? 1), { rate })
+    // A hit comes with the crack of one's own gun, so it waits until that is over.
+    start(some(kind), v * (gun?.loud ?? 1), { rate, late: TOLD.has(kind) ? .045 : 0 })
     if (gun) { tail(gun.big, v * gun.loud * .42, 'me', { to: world, rate: 1 }); duck(.45, .12) }
     if (gun && !QUIET.has(kind)) casing(kind)
     return
