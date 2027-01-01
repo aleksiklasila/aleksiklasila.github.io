@@ -47,7 +47,7 @@ const REACH = 1.45, HIT = .38, AGAIN = 1
 export function summon(g, kind, [x, y, z], { round = 1, hard = 1, many = 1, ...more } = {}) {
   const k = ZEDS[kind], p = g.add({ name: k.name, bot: true, zed: kind, size: k.size, look: g.dice() * 8 | 0, team: 2, ...more })
   g.place(p, x, y, z, g.dice() * 6.28)
-  Object.assign(p, { life: 1, safe: 0, hp: Math.round((k.hp + k.up * round) * hard * (k.boss ? .55 + .45 * many : 1)), pace: (k.pace[0] + g.dice() * (k.pace[1] - k.pace[0])) * (kind === 'walker' ? (1 + round * .012) * (g.map.pace?.swift || 1) : 1), claws: k.claw * (.75 + .25 * hard) })
+  Object.assign(p, { life: 1, safe: 0, hp: Math.round((k.hp + k.up * round) * hard * (k.boss ? .55 + .45 * many : 1)), pace: (k.pace[0] + g.dice() * (k.pace[1] - k.pace[0])) * (kind === 'walker' ? (1 + round * .012) * (g.pace?.swift || 1) : 1), claws: k.claw * (.75 + .25 * hard) })
   p.most = p.hp
   p.high = highOf(p)
   p.brain = new Dead(p, g.map.nav)

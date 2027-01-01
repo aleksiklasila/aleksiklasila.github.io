@@ -1,6 +1,7 @@
 // The places to fight at. A map is its place and a seed, and nothing else: with
 // the same two every phone builds the same one. Seeds that are good to play are
 // found while somebody plays, see find.js.
+import { script } from './script.js'
 import { dice } from './shared.js'
 import { World } from './physics.js'
 import { Nav } from './nav.js'
@@ -58,6 +59,7 @@ export function build(site, seed, kind = planOf(site, seed)) {
   const m = SITES[site].make(dice(Math.imul(seed, 2654435761)), dice(seed ^ 0x5bd1e995), kind), { b, ...more } = m
   // A survival opens bit by bit: there a shortcut would lead past its gates.
   if (!SITES[site].horde) more.extras = extras(b, dice(seed ^ 0x2545f491), site, more)
+  else more.script = script(site, seed, more)
   return { site, seed, kind, find: SITES[site].plans[kind]?.find, name: SITES[site].name, solids: b.solids, looks: b.looks, ladders: b.ladders, lamps: b.lamps, signs: b.signs, ...b.bare && { bare: b.bare }, ...b.doors.length && { doors: b.doors }, spots: b.spots, nests: b.nests, taken: b.taken, ...more }
 }
 

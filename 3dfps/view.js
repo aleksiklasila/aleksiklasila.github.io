@@ -1,4 +1,5 @@
 // What one sees. Takes a Field and draws it, and changes nothing in it.
+import { twist } from './script.js'
 import { Scene, PerspectiveCamera, WebGLRenderer, BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, MeshBasicMaterial, ShaderMaterial, DirectionalLight, HemisphereLight, Group, Color, Vector3, Fog, PlaneGeometry, SphereGeometry, BoxGeometry, Sprite, SpriteMaterial, BackSide, PCFShadowMap, WebGLRenderTarget, RepeatWrapping, AdditiveBlending, CylinderGeometry } from './lib/three.js'
 import { WEAPONS } from './weapons.js'
 import { World } from './physics.js'
@@ -309,6 +310,7 @@ export class View {
     Object.assign(cam, { left: b[0], bottom: b[1], right: b[2], top: b[3], near: 10, far: 260 })
     cam.updateProjectionMatrix()
     this.renderer.shadowMap.needsUpdate = true
+    this.lit_ = true
     this.paint()
     this.drops.visible = !!m.fall
     this.drops.material.uniforms.snow.value = m.fall === 'snow' ? 1 : 0
@@ -735,7 +737,7 @@ export class View {
     for (const l of this.map.leaks || []) if (f?.stage && f.stage.n >= l[5] && f.stage.n <= l[6] && f.stage.water < l[1] && this.cams.some(c => Math.hypot(c.camera.position.x - l[0], c.camera.position.z - l[2]) < 22 && Math.abs(c.camera.position.y - l[1]) < 4)) this.fx.leak(l, dt, l[7])
     // What burns, near to where one is. The fifth: gone from that round on.
     for (const [x, y, z, big, n] of this.map.fires || []) if (!(f?.stage?.n > n) && this.cams.some(c => Math.hypot(c.camera.position.x - x, c.camera.position.z - z) < 48)) this.fx.burn(x, y, z, big, dt)
-    this.changes(f)
+    this.changes(f); this.turns(f, dt)
     if (this.moves > 0) { this.moves -= dt; for (const c of this.cams) c.shake = Math.max(c.shake, .018 * Math.min(1, this.moves)) }
     if (this.digs.length) this.digs = this.digs.filter(d => { d.t += dt; fxOf(this.fx, d, dt, this.map, f?.stage?.water ?? -99); return d.t < d.d + .1 })
     if (f) { this.crew(f, k, dt); this.things(f, dt) }
@@ -761,10 +763,21 @@ export class View {
   }
 
   // Something happened in the field.
+  // In some rounds the lights go out, or the fog comes in: see script.js.
+  turns(f, dt) {
+    const o = f?.stage && f.map === this.map ? twist(this.map, f.stage.n) : null, to = (a, b) => a + Math.max(-dt * .5, Math.min(dt * .5, b - a)), dim = to(this.dim || 0, o?.dim || 0), mist = to(this.mist || 0, o?.mist || 0)
+    if (dim === this.dim && mist === this.mist && !this.lit_) return
+    this.dim = dim; this.mist = mist; this.lit_ = false
+    // They flicker before they are gone.
+    const m = this.mood, e = dim > 0 && dim < 1 && Math.sin(this.time * 41) * Math.sin(this.time * 17) > .1 ? dim * .4 : dim
+    this.air.lamps.value = m.lamps * (1 - e * .94); this.dome_.intensity = m.fill * (1 - e * .55); this.sun.intensity = m.power * (1 - e * .4)
+    if (this.bright) this.bright.color.set('#fff3d2').multiplyScalar(1 - e * .86)
+    Object.assign(this.scene.fog, { near: m.far[0] + (Math.min(3, m.far[0]) - m.far[0]) * mist, far: m.far[1] + (Math.min(24, m.far[1]) - m.far[1]) * mist })
+  }
   // The light goes where one looks, a little late, and now and then it fails for a moment.
   hold(c) {
-    const { torchAt, torchTo, torchInk } = this.ink.torch, much = this.mood.torch
-    if (!much) return
+    const { torchAt, torchTo, torchInk } = this.ink.torch, much = Math.max(this.mood.torch || 0, this.dim * 1.15 || 0)
+    if (!much) { torchInk.value.setRGB(0, 0, 0); return }
     const t = this.time, v = this.v.set(0, 0, -1).applyQuaternion(c.camera.quaternion), to = c.torch ??= v.clone()
     to.lerp(v, Math.min(1, .28 + (to.distanceTo(v) > .5 ? 1 : 0))).normalize()
     const off = Math.sin(t * .37) * Math.sin(t * .21 + 1) > .9 ? (Math.sin(t * 47) > 0 ? .25 : .9) : 1

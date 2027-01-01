@@ -17,7 +17,7 @@ export function called(g, e, { all, play, own }) {
     if (e.boss) play('roar', .8)
     // Where that is on the way out, if there is one: see mark in the maps.
     const at = g.map.mark?.(e.n)
-    all(s => s.hud.call(at ? `Round ${e.n} · ${at}` : `Round ${e.n}`))
+    all(s => s.hud.call(at || e.odd ? `Round ${e.n} · ${e.odd || at}` : `Round ${e.n}`))
   } else if (e.e === 'stage') {
     play('over', .5)
     if (g.map.shifts) { play('lift', 1.4); play('thud', 1.6) }

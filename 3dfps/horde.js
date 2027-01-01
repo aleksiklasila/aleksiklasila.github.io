@@ -1,6 +1,7 @@
 // Survival: a few people against the dead, round after round, on a map that
 // opens and closes with the rounds. The host runs this one; a guest has the
 // same rules of the stage in its Mirror.
+import { twist, who } from './script.js'
 import { roll } from './giants.js'
 import { Game } from './sim.js'
 import { settle } from './maps.js'
@@ -35,6 +36,7 @@ export class Horde extends Game {
     this.queue = []
     this.late = 0
     this.hard = hardOf(this.goal)
+    this.pace = this.map.pace || {}
     this.heals = 70
     this.crowd = o.crowd || 32
     this.packs = []
@@ -120,6 +122,8 @@ export class Horde extends Game {
     if (this.litter) { this.litter.forEach(([z, x, y, zz], i) => { const p = summon(this, z, [x, y + .1, zz], { round: this.round, hard: this.hard[0], many: this.many }); p.vx = Math.cos(i * 1.7) * 3; p.vz = Math.sin(i * 1.7) * 3 }); this.litter = null }
     if (this.leaves) { this.leaves = false; for (const p of this.soldiers.filter(p => p.zed && !p.alive && p.gone > 1.2)) this.remove(p) }
     roll(this)
+    // Nobody waits for the last few that find no way.
+    if (stage.t > 120 && !this.queue.length && (this.fetch = (this.fetch || 0) + STEP) > 9) { this.fetch = 0; for (const p of this.soldiers) if (p.zed && p.alive && !(this.map.nav.far[this.map.nav.closest(p.x, p.y, p.z, 3)] < 12)) { p.waits = 3; this.again(p) } }
     if (this.rests > 0) { if ((this.rests -= STEP) <= 0) this.begin() } else { this.pour(); if (!this.left) this.clear() }
   }
   // Those who play: whether they are where they may be.
@@ -136,6 +140,10 @@ export class Horde extends Game {
   begin() {
     const n = this.round, many = this.people.filter(p => !p.away).length || 1, [, much] = this.hard, boss = n % 5 === 0
     let k = Math.round((7 + n * WAVE) * (.6 + .4 * many) * much * (this.map.much || 1) * (boss ? .65 : 1))
+    // Some rounds are of their own kind: see script.js.
+    const odd = boss ? null : twist(this.map, n), only = odd && who(this.map, odd, n), own = this.map.pace || {}, more = odd?.pace || {}
+    if (odd) k = Math.round(k * odd.much)
+    this.pace = { ...own, ...more, gap: (own.gap ?? 1) * (more.gap ?? 1), most: (own.most ?? 1) * (more.most ?? 1), swift: (own.swift ?? 1) * (more.swift ?? 1) }
     // The last round is always that of the red one.
     const foe = n >= this.goal ? 'boss' : this.map.foes[n / 5 - 1], order = this.map.foes, known = order.slice(0, Math.floor((n - 1) / 5)).filter(z => z !== 'boss'), { cast } = this.map
     this.queue = []
@@ -143,7 +151,8 @@ export class Horde extends Game {
     k = Math.max(3, k - (this.early || 0)); this.early = 0
     while (k--) {
       let kind = 'walker', v = this.dice()
-      for (const z of [...n > 1 ? cast.pests.slice(0, n > 3 ? 2 : 1) : [], ...known]) if ((v -= (cast.mix?.[z] ?? MIX[z]) * .62) < 0) { kind = z; break }
+      if (only) kind = only[v * only.length | 0]
+      else for (const z of [...n > 1 ? cast.pests.slice(0, n > 3 ? 2 : 1) : [], ...known]) if ((v -= (cast.mix?.[z] ?? MIX[z]) * .62) < 0) { kind = z; break }
       this.queue.push(kind)
     }
     if (boss) {
@@ -151,16 +160,16 @@ export class Horde extends Game {
       this.queue.splice(1, 0, ...Array(l).fill(z))
     }
     this.many = many; this.came = 0
-    this.say({ e: 'round', n, left: this.queue.length, boss: boss ? foe : '' })
+    this.say({ e: 'round', odd: odd?.name, n, left: this.queue.length, boss: boss ? foe : '' })
   }
   calls() { return this.soldiers.filter(p => p.zed && p.alive).length < 9 }
   // They do not come all at once.
   pour() {
     if (this.called > 0) { this.queue.unshift(...Array(this.called).fill(this.map.cast.boss === 'boss' ? 'walker' : this.map.cast.pests.at(-1))); this.called = 0 }
     if (!this.queue.length || (this.late -= STEP) > 0) return
-    if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (3 + this.many * 3 + this.round * CROWD) * (this.map.pace?.most || 1))) return
+    if (this.soldiers.filter(p => p.zed).length >= Math.min(this.crowd, (3 + this.many * 3 + this.round * CROWD) * (this.pace.most || 1))) return
     const at = this.hole(this.queue[0])
-    const { gap = 1, burst = 0, lull = 0 } = this.map.pace || {}
+    const { gap = 1, burst = 0, lull = 0 } = this.pace
     this.late = Math.max(.2, 1.35 - this.round * HASTE) / (.4 + .45 * this.many) * (.6 + this.dice() * .8) * gap
     // In some places they come in waves, with silence in between.
     if (at && burst && !(++this.came % (burst + this.many * 2 + (this.round >> 2)))) this.late = lull
