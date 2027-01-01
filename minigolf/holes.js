@@ -767,10 +767,20 @@ const THINGS = {
 const LOOP = .4
 export const KINDS = {
   ...MORE,
-  lane: { name: 'Straight on', make(b) {
-    b.tee(b.line(1.2))
-    const p = b.line(b.r(2.4, 3.2 + b.d * .3)); b.dress(p, .3, p.L - .2, b.level.things + .4)
-    b.green()
+  lane: { name: 'The sidestep', make(b) {
+    // A lane that goes on beside itself: straight ahead there is a wall, slanted at times.
+    const { d } = b, w = Math.max(.72, b.w * .85), h = w / 2, q = b.maybe(.5) ? 1 : -1, o = w * b.r(.72, .9), L = b.r(1.3, 1.55), n = 2 + (d > 1 && b.maybe(.6)), X = n * L / 2, c = b.maybe(.65) ? w * .42 : 0
+    b.w = w; b.tee(b.line(1.2))
+    // Both sides of it. At each step the one runs into the wall, the other opens before it.
+    const low = [[-X, -h]], high = [[-X, h]]; let t = 0
+    for (let i = 1; i < n; i++) {
+      const to = t ? 0 : q * o, up = to > t, s = i * L - X, [near, out, e] = up ? [low, high, -1] : [high, low, 1]
+      near.push([s + w * .35 - c, t + e * h], [s + w * .35, t + e * (h - c)], [s + w * .35, to + e * h]); out.push([s - w * .55, t - e * h], [s - w * .55, to - e * h]); t = to
+    }
+    low.push([X, t - h]); high.push([X, t + h])
+    const p = b.shape([...low, ...high.reverse()].filter(([s, t], i, l) => !i || Math.hypot(s - l[i - 1][0], t - l[i - 1][1]) > 1e-6))
+    b.cup(p, p.mid + X - b.r(.4, .6), b.t(t + b.r(-.12, .12) * w))
+    if (b.maybe(.25 + d * .2)) b.strew(p, 1, .5, (s, t) => b.post(p, s, t, .07), .2)
   } },
   dogleg: { name: 'The corner', make(b) {
     const a = b.line(b.r(2.4, 3.2)); b.tee(a); b.dress(a, 1.1, a.L - .2, b.level.things * .5)
