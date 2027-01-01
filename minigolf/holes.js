@@ -1296,9 +1296,9 @@ export const KINDS = {
     b.green({ R: b.r(.95, 1.1) })
   } },
   gauntlet: { name: 'The machine', make(b) {
-    b.tee(b.line(1.3))
-    const n = b.d < 1 ? 1 : b.d < 3 ? 2 : 3, p = b.line(n * 1.35 + .3), l = ['slide', 'spin', 'swing', 'slide', 'spin', 'pop', 'pop', 'walk', 'lift', 'ram']
-    for (let i = 0; i < n; i++) { const k = b.pick(l); l.splice(l.indexOf(k), 1); b.thing(p, .75 + i * 1.35, k) }
+    // Two machines, never the same, with a corner between them, so that each wants a stroke of its own.
+    const l = ['slide', 'spin', 'swing', 'pop', 'walk', 'lift', 'ram'], deg = b.r(50, 95); b.tee(b.line(1.3))
+    for (let i = 0; i < (b.d < 1 ? 1 : 2); i++) { const k = b.pick(l), p = b.line(b.r(1.5, 1.7)); l.splice(l.indexOf(k), 1); b.thing(p, .8, k); if (!i) b.arc(b.r(.95, 1.15), b.side(deg) * deg) }
     b.green()
   } }
 }

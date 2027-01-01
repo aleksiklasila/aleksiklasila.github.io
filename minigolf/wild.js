@@ -528,11 +528,16 @@ export const MORE = {
     for (let i = 0; i < n; i++) { const r = lerp(.55, R - .5, n < 2 ? 0 : i / (n - 1)); for (let j = 0; j < 1 + (i > 0 && d > 0) + (i > 1); j++) b.mover(p, 0, 0, { kind: 'walk', y: .1, r: .08 + i * .012, len: 0, far: r, flat: 1, w: v * (1.15 - i * .3) * (.8 + d * .12), f: i * 2 + j * TAU / (1 + (i > 0 && d > 0) + (i > 1)) }, 1) }
     b.cup(p, Math.cos(g) * (R - .27), Math.sin(g) * (R - .27)); if (d > 1) p.opens.o.push([(g > 0 ? -1 : 1) * b.r(1.1, 1.6), .3])
   } },
-  flows: { name: 'The lava flows', make(b) {
-    // They cross the lane, and take along what does not go over them fast enough.
-    const { d } = b, n = 2 + (d > 1), W = b.w + .5, L = n * 1.1 + .7; start(b); const p = b.line(L, { w: W, flat: true }); let q = b.pick([-1, 1])
-    for (let i = 0; i < n; i++, q = -q) { const s = .85 + i * 1.1; b.zone(p, 'belt', s, 0, .27, W / 2, { box: true, a: q * Math.PI / 2, v: .8 + d * .3, water: true }); if (d) p.opens[q > 0 ? 'l' : 'r'].push([s - .27, s + .27]) }
-    b.green()
+  flows: { name: 'The lava stream', make(b) {
+    // It comes down the middle of a winding way, and takes the ball back with it. So one rolls
+    // along the still banks, or across it hard enough to get to the other one.
+    const { d } = b, W = b.r(1.75, 1.9), k = [.17, .2, .23, .26][d], v = .7 + d * .2; let q = b.maybe(.5) ? 1 : -1; b.w = W; start(b, 1.2)
+    for (let i = 0; i < 2; i++, q = -q) {
+      const p = b.arc(b.r(1.45, 1.65), q * b.r(62, 80), { w: W }), n = Math.round(p.L / .5), a = i ? 0 : .35, e = i ? .25 : 0, l = (p.L - a - e) / n
+      for (let j = 0; j < n; j++) b.zone(p, 'belt', a + (j + .5) * l, 0, l / 2 + .004, W * k, { box: true, a: Math.PI, v, water: true })
+      if (d > 1) b.open(p, q, p.L * .25, p.L * .75)
+    }
+    b.green({ R: 1.2 })
   } },
   quarry: { name: 'The quarry', make(b) {
     // Down in steps, and the cup may be on any of them.
