@@ -318,7 +318,8 @@ export class View {
     this.lit_ = true
     this.paint()
     this.drops.visible = !!m.fall
-    this.drops.material.uniforms.snow.value = m.fall === 'snow' ? 1 : 0
+    const drop = this.drops.material.uniforms, white = m.fall === 'snow'
+    drop.snow.value = white ? 1 : 0; drop.go.value.set(...m.wind || (white ? [.9, -1.7, .5] : [1.4, -17, .8])); drop.ink.value.set(m.flecks || '#ffffff')
   }
 
   softMap() {
@@ -405,15 +406,15 @@ export class View {
     for (let i = 0; i < n; i++) { const o = [Math.random(), Math.random(), Math.random()]; for (let k = 0; k < 4; k++) p.set(o, (i * 4 + k) * 3); c.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8); idx.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3) }
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('corner', new BufferAttribute(c, 2)); g.setIndex(idx)
     const { t, over, box, has, haze } = this.air
-    const m = this.drops = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t, over, box, has, haze, snow: { value: 0 } },
-      vertexShader: `attribute vec2 corner; uniform float t, snow, has; uniform highp sampler2D over; uniform vec3 box; varying float a; varying vec2 at;
-        void main() { vec3 size = snow > .5 ? vec3(26., 16., 26.) : vec3(24., 18., 24.), go = snow > .5 ? vec3(.9, -1.7, .5) : vec3(1.4, -17., .8), s = position * size; float f = .8 + fract(position.x * 91.) * .4;
+    const m = this.drops = new Mesh(g, new ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t, over, box, has, haze, snow: { value: 0 }, go: { value: new Vector3() }, ink: { value: new Color() } },
+      vertexShader: `attribute vec2 corner; uniform float t, snow, has; uniform highp sampler2D over; uniform vec3 box, go; varying float a; varying vec2 at;
+        void main() { vec3 size = snow > .5 ? vec3(26., 16., 26.) : vec3(24., 18., 24.), s = position * size; float f = .8 + fract(position.x * 91.) * .4;
           vec3 p = s + go * t * f; if (snow > .5) p.xz += sin(t * 1.3 + position.y * 40.) * .35; p = cameraPosition + mod(p - cameraPosition, size) - size * .5;
           vec2 u = p.xz / box.xy; float roof = has > .5 && max(abs(u.x), abs(u.y)) < 1. ? 59. - textureLod(over, vec2(u.x, -u.y) * .5 + .5, 0.).r * 100. : -99.;
           vec3 v = p - cameraPosition; float d = length(v); vec3 x = normalize(cross(v, vec3(0., 1., 0.)));
           if (snow > .5) { vec3 y = normalize(cross(x, v)); p += (x * corner.x + y * (corner.y * 2. - 1.)) * .022; } else p += x * corner.x * .006 - go * corner.y * .035;
           a = (p.y < roof + .1 ? 0. : 1.) * smoothstep(12., 7., d) * smoothstep(.4, 1.6, d); at = vec2(corner.x, corner.y * 2. - 1.); gl_Position = a > 0. ? projectionMatrix * viewMatrix * vec4(p, 1.) : vec4(2., 2., 2., 1.); }`,
-      fragmentShader: 'uniform float snow; uniform vec3 haze; varying float a; varying vec2 at; void main() { float k = snow > .5 ? smoothstep(1., .3, length(at)) * .9 : .34 * (1. - abs(at.x)); gl_FragColor = vec4(mix(haze, vec3(1.), .5), a * k); }' }))
+      fragmentShader: 'uniform float snow; uniform vec3 haze, ink; varying float a; varying vec2 at; void main() { float k = snow > .5 ? smoothstep(1., .3, length(at)) * .9 : .34 * (1. - abs(at.x)); gl_FragColor = vec4(mix(haze, ink, .5), a * k); }' }))
     m.frustumCulled = false
     m.renderOrder = 6
     this.scene.add(m)
