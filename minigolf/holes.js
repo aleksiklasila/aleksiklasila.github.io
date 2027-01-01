@@ -906,16 +906,15 @@ export const KINDS = {
     b.green({ R: 1.3 })
   } },
   terrace: { name: 'The terraces', make(b) {
-    const n = 2 + (b.d > 0), h = b.r(.2, .28)
+    // Each lies below the last, and one gets down to it on one side only, by turns left and right.
+    const n = 2 + (b.d > 0), h = b.r(.2, .28), gap = [.6, .54, .48, .43][b.d]; let side = b.maybe(.5) ? 1 : -1
     b.shift(n * h)
-    b.tee(b.line(b.r(1.8, 2.3)))
-    for (let i = 0; i < n; i++) {
-      const y = b.at.y - h, q = b.last
-      q.opens[1].push([-9, 9])
-      // The next one lies below, a little to the side.
-      const off = b.r(-.5, .5) * b.w * .7, { x, z, a } = b.at
+    b.tee(b.line(b.r(1.6, 2)))
+    for (let i = 0; i < n; i++, side = -side) {
+      const y = b.at.y - h, q = b.last, w = b.w * b.r(1.1, 1.25), off = side * b.w * b.r(.05, .2), { x, z, a } = b.at, e = Math.min(q.w / 2, w / 2 + Math.abs(off) - .03)
+      q.opens[1].push(side > 0 ? [e - q.w * gap, e] : [-e, q.w * gap - e])
       b.at = { x: x - Math.sin(a) * off, z: z + Math.cos(a) * off, a, y }; b.last = null
-      const p = b.line(b.r(1.6, 2.3), { w: b.w * b.r(1, 1.35) + Math.abs(off) }); b.dress(p, .75, p.L - .15, b.level.things * .45, ['mill', 'hump'])
+      const p = b.line(b.r(1.3, 1.8), { w }); b.dress(p, .75, p.L - .15, b.level.things * .35, ['mill', 'hump'])
     }
     b.green()
   } },

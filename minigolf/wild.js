@@ -550,7 +550,7 @@ export const MORE = {
     // Down in steps, and the cup may be on any of them.
     const { d } = b, R = b.r(1.7, 1.9), n = d === 1 ? 3 : 2, h = .1 + d * .02; b.shift(n * h); b.at.y = n * h; start(b); const p = b.disc(R)
     for (let i = 0; i < n; i++) { const r = R - .35 - i * (R - .7) / n; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -h, p: 1 - .17 / r }) }
-    const a = b.r(-1.2, 1.2), k = d < 2 ? 0 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.lay(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
+    const low = R - .35 - (n - 1) * (R - .7) / n, a = b.r(.5, 1.5) * (b.maybe(.5) ? 1 : -1), k = d < 2 ? low - .42 : R - .435 - (R - .7) / 4; b.cup(p, Math.cos(a) * k, Math.sin(a) * k); if (d) b.lay(p, 1 + d, .6, (s, t) => b.post(p, s, t, .09), .35)
   } },
   // Plain ones: one floor, one thought.
   gates: { name: 'The two gates', make(b) {
@@ -705,9 +705,9 @@ export const MORE = {
     if (d > 1) p.opens[1].push(q > 0 ? [.1, W / 2 - .12] : [-W / 2 + .12, -.1])
   } },
   alps: { name: 'The alps', make(b) {
-    // A hill one cannot see over, and a hollow behind it that gathers what comes down.
-    const { d } = b, W = b.w + .3, H = b.r(.34, .4) + d * .04, y = .25; b.shift(y); b.at.y = y; start(b, b.r(1.4, 1.8)); b.line(2.15, { w: W, keys: [[0, y], [.1, y], [.8, y + H], [.95, y + H], [1.6, y], [2.15, y]] })
-    const R = W / 2 + b.r(.4, .5), p = b.disc(R), g = b.r(0, TAU), k = [.08, .14, .2, .24][d], r = Math.sqrt(R * R - W * W / 4) - .02; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -.23, p: .4 }); b.cup(p, Math.cos(g) * k, Math.sin(g) * k)
+    // A hill one cannot see over, higher on one side, so that it turns the ball. And a hollow behind it, off to a side.
+    const { d } = b, W = b.w + .3, H = b.r(.34, .4) + d * .04, y = .25; b.shift(y); b.at.y = y; const q = b.maybe(.5) ? 1 : -1; start(b, b.r(1.4, 1.8)); const l = b.line(2.15, { w: W, keys: [[0, y], [.1, y], [.8, y + H], [.95, y + H], [1.6, y], [2.15, y]] }); l.bumps.push({ s: .95, t: q * W / 2, rs: .9, rt: W * .9, h: .13 + d * .02 })
+    const R = W / 2 + b.r(.4, .5), p = b.disc(R), g = q * b.r(.9, 1.7), k = b.r(.2, .28), r = Math.sqrt(R * R - W * W / 4) - .02; p.bumps.push({ s: 0, t: 0, rs: r, rt: r, h: -.23, p: .4 }); b.cup(p, Math.cos(g) * k, Math.sin(g) * k)
     if (d > 1) p.opens.o.push([b.r(-.4, .4), .5 + d * .12])
   } },
   camber: { name: 'The wrong lean', make(b) {
