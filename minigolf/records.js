@@ -24,7 +24,9 @@ export class Records {
   // they are shuffled by halves: the half that came last has to wait for the other
   // one, so that nothing comes back soon.
   met(h, all) {
-    const seen = new Set(this.seen).add(idOf(h)), ids = new Set(all.map(idOf))
+    const seen = new Set(this.seen), ids = new Set(all.map(idOf))
+    // One that came again goes to the end, or it would soon come once more.
+    seen.delete(idOf(h)); seen.add(idOf(h))
     if ([...ids].every(id => seen.has(id))) {
       const order = [...seen].filter(id => ids.has(id))
       this.late = [...this.late.filter(id => !ids.has(id)), ...order.slice(Math.ceil(order.length / 2))]

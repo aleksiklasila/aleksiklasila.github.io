@@ -1,12 +1,12 @@
 // A course is a place, a difficulty, how many holes, how long they are, and which
 // holes. Its code brings the same one back, for a rematch or for a friend.
 import { dice } from './shared.js'
-import { SPOTS, LEVELS, LONGS, build, kindOf } from './holes.js'
+import { SPOTS, PLACES, PLAIN, LEVELS, LONGS, build, kindOf } from './holes.js'
 import { GOOD } from './good.js'
 import { idOf } from './records.js'
 
 export const LENGTHS = [3, 9, 18]
-const LETTERS = 'GCWVT'
+const LETTERS = 'GCWVHFOT'
 export const TOUR = 'tour'
 // In place of one length: some of each.
 export const MIXED = LONGS.length
@@ -37,11 +37,14 @@ function deal(c, deck, rnd) {
   if (long === MIXED) { if (count < MIXED) longs.forEach((_, i) => longs[i] = Math.floor((i + rnd()) * MIXED / count)); for (let i = count - 1; i > 0; i--) { const j = rnd() * (i + 1) | 0; [longs[i], longs[j]] = [longs[j], longs[i]] } }
   for (let i = 0; i < count; i++) {
     const kinds = new Set(out.map(h => h.kind)), left = holes(placeAt(c, i), level, longs[i]).filter(h => !out.includes(h) && !(h.kind === 'carousel' && kinds.has(h.kind)))
-    // Of what is new, rather another idea than one that this round already has.
+    // Of what is new, rather another idea than one that this round already has. If all
+    // were there, a plain one may come again, but a showpiece only if nothing else is left.
     const l = pickOf(left, deck), other = l.filter(h => !kinds.has(h.kind))
     // The carousel is mostly luck, so it is not in a hurry.
-    const calm = other.filter(h => h.kind !== 'carousel'), from = calm.length && rnd() < .85 ? calm : other.length ? other : l
-    out.push(from[rnd() * from.length | 0])
+    const calm = other.filter(h => h.kind !== 'carousel'), again = l.filter(h => PLAIN.has(h.kind)), from = calm.length && rnd() < .85 ? calm : other.length ? other : again.length ? again : l
+    // As often a plain one as one with a trick.
+    const plain = rnd() < .5, half = from.filter(h => PLAIN.has(h.kind) === plain), some = half.length ? half : from
+    out.push(some[rnd() * some.length | 0])
   }
   return out
 }
@@ -66,7 +69,7 @@ export function codeOf(c) {
   return LETTERS[spots.indexOf(c.place)] + (c.level + 1) + LENGTHS.indexOf(c.count) + c.long + list.reduce((v, [n, i]) => c.long === MIXED ? v * 256n + BigInt(i * 4 + n) : v * 64n + BigInt(i), 1n).toString(36).toUpperCase()
 }
 export function courseOf(code) {
-  const m = /^([GCWVT])([1-5])([0-2])([0-4])([0-9A-Z]{4,30})$/.exec(String(code || '').replace(/\s/g, '').toUpperCase())
+  const m = /^([GCWVHFOT])([1-3])([0-2])([0-4])([0-9A-Z]{4,30})$/.exec(String(code || '').replace(/\s/g, '').toUpperCase())
   if (!m) return null
   const c = { place: spots[LETTERS.indexOf(m[1])], level: m[2] - 1, count: LENGTHS[m[3]], long: +m[4] }, mixed = c.long === MIXED, one = mixed ? 256n : 64n, list = []
   let v = [...m[5]].reduce((a, d) => a * 36n + BigInt(parseInt(d, 36)), 0n)
@@ -74,13 +77,14 @@ export function courseOf(code) {
   return v === 1n && list.every(([n, i], k) => holes(placeAt(c, k), c.level, n)[i]) ? { ...c, list } : null
 }
 // Some hole of one kind, to try it. not: the seed it had before. Not every kind
-// is there at each difficulty, as a labyrinth is never easy: then the nearest.
+// is there at each difficulty, as a labyrinth is never easy: then the nearest. Nor
+// is it in each place: then another place.
 export function one(place, level, long, kind, not, deck = NEW) {
-  const p = place === TOUR ? SPOTS[Math.random() * SPOTS.length | 0] : place, n = long === MIXED ? Math.random() * MIXED | 0 : long
+  const has = SPOTS.filter(p => PLACES[p].kinds[kind]), p = has.includes(place) ? place : has[Math.random() * has.length | 0], n = long === MIXED ? Math.random() * MIXED | 0 : long
   for (const v of [...LEVELS.keys()].sort((a, b) => Math.abs(a - level) - Math.abs(b - level))) {
     const l = holes(p, v, n).filter(h => h.kind === kind), some = l.filter(h => h.seed !== not), all = pickOf(some.length ? some : l, deck)
     if (all.length) return all[Math.random() * all.length | 0]
   }
   return null
 }
-export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level })
+export const make = h => Object.assign(build(h.place, h.tier, h.seed, h.long), { par: h.par, level: h.level, tier: h.tier })
