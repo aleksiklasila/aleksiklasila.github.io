@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { open } from '../modes.js'
 import { sites, SET, CLEAR, FUSE } from '../rounds.js'
 import { homes } from '../flags.js'
-import { SITES, prepare, settle, seeds } from '../maps.js'
+import { SITES, prepare, settle } from '../maps.js'
+import { seeds } from './good.mjs'
 import { Brain, botKit } from '../bot.js'
 import { Mirror, welcome, state, told, heard } from '../sync.js'
 import { ARMS, WEAPONS, PRIMARY, SIDE, given } from '../weapons.js'
@@ -149,7 +150,7 @@ test('a flag counts at the own one, and only when that is at home', () => {
 })
 
 test('the places for bombs and flags are fair and can be walked to on every map', () => {
-  for (const site of Object.keys(SITES).filter(k => !SITES[k].horde)) for (const seed of seeds(site).slice(0, 5)) {
+  for (const site of Object.keys(SITES).filter(k => !SITES[k].horde)) for (const seed of seeds(site, 5)) {
     const map = prepare(site, seed)
     settle(map)
     const mid = t => [0, 2].map(i => map.starts[t].reduce((a, p) => a + p[i], 0) / map.starts[t].length), far = (p, t) => Math.hypot(p.x - mid(t)[0], p.z - mid(t)[1])
@@ -196,7 +197,7 @@ test('three places: one is cleared, then taken, nobody moves it while both are t
 })
 
 test('three places are apart from each other and as far for both on foot, on all maps', () => {
-  for (const site of Object.keys(SITES).filter(s => !SITES[s].horde)) for (const seed of seeds(site).slice(0, 6)) {
+  for (const site of Object.keys(SITES).filter(s => !SITES[s].horde)) for (const seed of seeds(site, 6)) {
     const m = prepare(site, seed); settle(m)
     const g = open({ map: m, mode: 'point' }), walk = [1, 2].map(t => m.nav.howFar(m.starts[t])), d = (p, t) => walk[t - 1]([p.x, p.y, p.z]), [a, b, c] = g.points
     for (const [p, q] of [[a, b], [b, c], [a, c]]) assert.ok(Math.hypot(p.x - q.x, p.z - q.z) > 7, `${site} ${seed}`)

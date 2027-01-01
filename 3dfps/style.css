@@ -151,6 +151,7 @@ h2{font-size:20px}
 .pick{display:flex;border-radius:8px;overflow:hidden;background:#ffffff0f}
 .pick button{flex:1;min-height:40px;padding:0 6px;border:0;border-radius:0;background:none;color:var(--dim);font-size:14px;white-space:nowrap}
 .pick button[aria-pressed=true]{background:#ffffff26;color:#fff;border-radius:8px}
+.sorts{display:flex;flex-wrap:wrap;gap:6px;min-width:0}.sorts button{min-height:40px;padding:0 11px;font-size:14px;color:#fff}.sorts button[aria-pressed=true]{background:#2c8a4b;border-color:#4fbf74}.sorts button[aria-pressed=false]{background:#a33a34;border-color:#d0645c;text-decoration:line-through}
 .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px;grid-column:1/-1}
 .guns button{display:grid;gap:2px;align-content:start;padding:10px 12px;text-align:left;font-weight:750}
 .modes button{padding:9px 10px;font-weight:700;line-height:1.2}
@@ -186,7 +187,6 @@ footer a{color:var(--dim)}footer button{min-height:38px;font-size:14px}
 @media(max-width:520px) and (orientation:portrait){.radar{top:calc(52px + var(--t))}.feed{top:calc(48px + var(--t));right:calc(10px + var(--r))}.field{grid-template-columns:62px 1fr;gap:4px 8px}.pick button{padding:0 3px;font-size:13px}}
 @media(max-height:430px){.card{padding:12px 16px}header{margin-bottom:6px}#tabs{margin-bottom:10px}footer{margin-top:8px}}
 @media(prefers-reduced-motion:reduce){.call.on,.mark.on{animation-timing-function:steps(1)}}
-.code{display:flex;gap:8px}.code input{width:96px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.code button{flex:1}
 .life.more :is(svg,b){color:#ffc861}.life.more span i{background:#ffc861}
 .score .holds{outline:2.5px solid #ffd54a;outline-offset:1px}
 .need{position:absolute;left:50%;top:38%;translate:-50% 0;width:max-content;max-width:min(420px,86%);padding:9px 14px;border-radius:8px;background:#10191de0;text-align:center;font-weight:650;font-size:15px;text-shadow:none}

@@ -1,6 +1,6 @@
 // Where bots can walk: found by trying it. Points a meter apart on everything
 // one can stand on, and links between them by walking, jumping, falling, climbing.
-import { LEDGE, TALL } from './physics.js'
+import { LEDGE, TALL, WIDE } from './physics.js'
 
 const GAP = 1, HOP = 1.42, DROP = 4.7
 // VAULT: through a window, which only the dead do. LIFT: stand there and wait.
@@ -32,13 +32,15 @@ export class Nav {
       for (const y of feet) if (y < 9 && world.free(x, y, z, TALL, .34) && broad(world, x, y, z)) { this.at[j * this.w + i].push(xs.length); xs.push(x); ys.push(y); zs.push(z) }
     }
     this.x = Float32Array.from(xs); this.y = Float32Array.from(ys); this.z = Float32Array.from(zs)
-    const n = this.n = xs.length, links = Array.from({ length: n }, () => [])
+    // Where all is plain floor, around a point or from one to the next, nobody has to try each step.
+    const S = WIDE + .01, R = GAP + S
+    const n = this.n = xs.length, links = Array.from({ length: n }, () => []), plain = Uint8Array.from(xs, (x, a) => world.plain(x - R, zs[a] - R, x + R, zs[a] + R, ys[a]))
     for (let j = 0; j < this.d; j++) for (let i = 0; i < this.w; i++) for (const a of this.at[j * this.w + i]) for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
       if (!di && !dj || i + di < 0 || j + dj < 0 || i + di >= this.w || j + dj >= this.d) continue
       const near = this.at[(j + dj) * this.w + i + di]
       if (!near.length) continue
       const len = Math.hypot(di, dj), y = this.y[a]
-      const end = this.walks(this.x[a], y, this.z[a], this.x[a] + di, this.z[a] + dj)
+      const x = this.x[a], z = this.z[a], end = plain[a] || world.plain(x + Math.min(di, 0) - S, z + Math.min(dj, 0) - S, x + Math.max(di, 0) + S, z + Math.max(dj, 0) + S, y) ? y : this.walks(x, y, z, x + di, z + dj)
       for (const b of near) {
         const dy = this.y[b] - y
         // Falling is straight down: not past an edge and in under a roof.
@@ -73,6 +75,14 @@ export class Nav {
     this.first[n] = k
     this.g = new Float32Array(n); this.from = new Int32Array(n); this.by = new Int32Array(n); this.stamp = new Uint32Array(n); this.done = new Uint32Array(n); this.run = 0
     this.heap = []
+    const { first, to } = this
+    // The other way around, for flow() and join().
+    const count = new Int32Array(n + 1)
+    for (let k = 0; k < all; k++) count[to[k] + 1]++
+    for (let v = 0; v < n; v++) count[v + 1] += count[v]
+    this.back = count.slice(); this.backLink = new Int32Array(all); this.backFrom = new Int32Array(all)
+    const put = count.slice()
+    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) { const i = put[to[k]]++; this.backLink[i] = k; this.backFrom[i] = a }
     if (map.gates) this.gates(map.gates, all)
     this.join()
   }
@@ -107,13 +117,6 @@ export class Nav {
         if (this.lock[k]) this.lock2[k] = g.id + 1; else this.lock[k] = g.id + 1
       }
     }
-    // The other way around, for flow().
-    const count = new Int32Array(n + 1)
-    for (let k = 0; k < all; k++) count[to[k] + 1]++
-    for (let v = 0; v < n; v++) count[v + 1] += count[v]
-    this.back = count.slice(); this.backLink = new Int32Array(all); this.backFrom = new Int32Array(all)
-    const put = count.slice()
-    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) { const i = put[to[k]]++; this.backLink[i] = k; this.backFrom[i] = a }
     this.far = new Float32Array(n).fill(Infinity); this.next = new Int32Array(n).fill(-1)
   }
   closed(k) { return this.lock && (this.shut[this.lock[k]] || this.shut[this.lock2[k]]) }
@@ -147,15 +150,22 @@ export class Nav {
 
   // Which points can be reached from the first one, and get back.
   join(home = this.home) {
-    const { n, first, to } = this, back = Array.from({ length: n }, () => []), both = {}
-    for (let a = 0; a < n; a++) for (let k = first[a]; k < first[a + 1]; k++) if (this.goes(k)) { back[to[k]].push(a); if (this.kind[k] === LIFT) (both[to[k]] ??= []).push(a) }
-    const go = (start, next) => {
-      const seen = new Uint8Array(n), todo = [start]
-      seen[start] = 1
-      while (todo.length) for (const b of next(todo.pop())) if (!seen[b]) { seen[b] = 1; todo.push(b) }
+    const { n, first, to, kind, back, backLink, backFrom } = this, todo = new Int32Array(n), s = home ? this.closest(...home, 4) : 0
+    // On: where one gets to, and not on: from where one gets here. A lift counts for both.
+    const go = on => {
+      const seen = new Uint8Array(n)
+      if (s < 0) return seen
+      let m = 1
+      seen[s] = 1; todo[0] = s
+      const see = v => { if (!seen[v]) { seen[v] = 1; todo[m++] = v } }
+      while (m) {
+        const v = todo[--m]
+        for (let k = first[v]; k < first[v + 1]; k++) if ((on || kind[k] === LIFT) && !seen[to[k]] && this.goes(k)) see(to[k])
+        for (let q = back[v]; q < back[v + 1]; q++) { const k = backLink[q]; if ((!on || kind[k] === LIFT) && !seen[backFrom[q]] && this.goes(k)) see(backFrom[q]) }
+      }
       return seen
     }
-    const h = home, s = h ? this.closest(...h, 4) : 0, on = v => { const l = []; for (let k = first[v]; k < first[v + 1]; k++) if (this.goes(k)) l.push(to[k]); return both[v] ? [...l, ...both[v]] : l }, a = go(s, on), b = go(s, v => { const l = back[v].slice(); for (let k = first[v]; k < first[v + 1]; k++) if (this.kind[k] === LIFT && this.goes(k)) l.push(to[k]); return l })
+    const a = go(true), b = go(false)
     this.main = a.map((v, i) => v & b[i])
   }
 

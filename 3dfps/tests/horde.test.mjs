@@ -8,7 +8,8 @@ import { ZEDS, ballsOf, giant, summon } from '../zeds.js'
 import { GRACE, Stage, shut, water } from '../stage.js'
 import { Mirror, welcome, state, told } from '../sync.js'
 import { WEAPONS } from '../weapons.js'
-import { prepare, seeds, sitesFor, planOf } from '../maps.js'
+import { prepare, sitesFor } from '../maps.js'
+import { seeds } from './good.mjs'
 import { STEP } from '../shared.js'
 
 const STILL = { x: 0, z: 0, yaw: 0, pitch: 0 }
@@ -221,7 +222,7 @@ test('packs give what they say', () => {
 })
 
 test('the gun of a layout lies where its part opens, and is taken instead of the one in the hands', () => {
-  for (const [site, kind] of [['house', 'manor'], ['house', 'cottage'], ['tunnel', 'sewer'], ['ferry', 'freighter'], ['house', 'church']]) for (const s of seeds(site).filter(s => planOf(site, s) === kind).slice(0, 3)) {
+  for (const [site, kind] of [['house', 'manor'], ['house', 'cottage'], ['tunnel', 'sewer'], ['ferry', 'freighter'], ['house', 'church']]) for (const s of seeds(site, 3, kind)) {
     const map = prepare(site, s), g = new Horde({ map, mode: 'horde', goal: 20, level: 1 }), p = g.add({ name: 'P', kit: ['mako', 'stub'], team: 1 }), q = g.add({ name: 'Q', kit: ['wasp', 'stub'], team: 1 })
     p.back = q.back = 0; run(g, .1)
     for (let n = 2; n <= 20; n++) { g.round = n; g.stage.go(n); g.lock(); g.racks(); if (g.laid) break; assert.ok(!map.find || n < 15, 'laid at all') }
@@ -259,7 +260,7 @@ test('a guest has the same round, the same gates and the same dead', () => {
 
 // Bots play a few rounds everywhere: nothing breaks, and nobody gets stuck.
 for (const site of sitesFor('horde')) test(`${site}: bots get through the first rounds`, () => {
-  for (const seed of seeds(site).slice(1, 3)) {
+  for (const seed of seeds(site, 3).slice(1)) {
     const g = new Horde({ map: prepare(site, seed), mode: 'horde', goal: 3, level: 0 })
     for (let i = 0; i < 3; i++) { const p = g.add({ name: 'B' + i, bot: true, kit: kits[i] }); p.brain = new Buddy(p, g.map.nav, 3); p.back = 0 }
     while (!g.over && g.time < 260) { g.step(STILL); for (const e of g.events) for (const k in e) assert.ok(!Number.isNaN(e[k]), JSON.stringify(e)); g.events.length = 0 }
