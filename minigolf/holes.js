@@ -202,6 +202,10 @@ class Builder {
   // and each other. f(s, t). Gives how many there was room for.
   strew(p, n, gap, f, edge = .3) {
     const { cup, tee } = this.hole, l = [...(p.doors || []).map(d => [d.s, d.t, d.w / 2 + .25]), ...(p.busy || [])], q = {}
+    // And from what stands there already.
+    for (const o of this.hole.posts) { p.local(o.x, o.z, q); l.push([q.s, q.t, o.r + .16]) }
+    for (const { c } of this.hole.boxes) { p.local((c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2, q); l.push([q.s, q.t, Math.hypot(c[0][0] - c[2][0], c[0][1] - c[2][1]) / 2 + .12]) }
+    for (const m of this.hole.movers) if (m.kind !== 'walk') { p.local(m.x, m.z, q); l.push([q.s, q.t, m.kind === 'spin' ? m.len + .1 : .28]) }
     for (const o of [cup, tee]) if (o) { p.local(o.x, o.z, q); l.push([q.s, q.t, o === cup ? .34 : .5]) }
     let had = 0
     for (let i = 0; i < n * 14 && had < n; i++) {
@@ -322,6 +326,7 @@ class Builder {
   // straight on, for a change. It ends at the height 0, where all ideas start.
   // own: whether the idea needs its first lane as long as it is.
   before(n, own) {
+    this.longer = n > 0
     // A short one that starts elsewhere than on its own first lane.
     if (!n) { if (!own && this.maybe(.5)) { this.pad(); this.brief = true; this.shift(-this.at.y) } return }
     this.plain = this.maybe(.1)
@@ -385,7 +390,14 @@ class Builder {
     for (const k of no) delete all[k]
     // A narrow bend has no room for all of it.
     if (p.kind === 'arc') for (const k of ['mill', 'pit', 'boost', 'swing', 'ice', 'belt', 'wind', ...(p.R > 1.65 ? [] : ['gate', 'block', 'hump', 'slope', 'lift', 'ram'])]) delete all[k]
-    for (let i = 0; i < n; i++) { const k = this.weigh(all); delete all[k]; this.thing(p, lerp(s0, s1, (i + .5) / n), k); const moving = ['mill', 'slide', 'spin', 'swing', 'pop', 'walk', 'lift', 'ram']; if (moving.includes(k) && !this.x) for (const j of moving) delete all[j] }
+    // One thing, and again in another way, not one of each: a short hole keeps to its
+    // one or two all along, a longer one has others on each lane.
+    const moving = ['mill', 'slide', 'spin', 'swing', 'pop', 'walk', 'lift', 'ram'], idea = this.longer ? [] : this.idea ||= [], most = n > 2 || n > 1 && this.maybe(.15 + d * .12) ? 2 : 1
+    for (let i = 0; i < Math.min(n, 3); i++) {
+      let k = idea[i % most]
+      if (!all[k]) { const rest = { ...all }; for (const o of idea) { delete rest[o]; if (moving.includes(o) && !this.x) for (const j of moving) delete rest[j] } k = this.weigh(Object.keys(rest).length ? rest : all); if (idea.length < most) idea.push(k) }
+      this.thing(p, lerp(s0, s1, (i + .5) / Math.min(n, 3)), k)
+    }
   }
   // Takes the wall away along a side.
   open(p, side, a, b) { p.opens[side * this.m > 0 ? 'l' : 'r'].push([a, b]) }
@@ -437,23 +449,25 @@ class Builder {
     if (!o.apart && !o.plain && o.s === undefined && o.t === undefined && this.last && this.last.kind !== 'disc' && this.maybe(.55)) {
       const { d } = this, y = this.at.y, h = this.maybe(.3) ? this.r(.05, .08 + d * .015) * (this.maybe(.7) ? 1 : -1) : 0, w = this.last.w, p = this.shape(outline(this, Math.max(o.R ?? this.r(1.1, 1.3), w / 2 + .3)), [], { high: o.high, keys: h ? [[0, y], [.7, y], [1.2, y + h], [9, y + h]] : undefined })
       this.far(p, .36, this.r(.35, 1)); this.cupAt(p)
-      if (this.maybe(d * .12)) this.strew(p, 1, .4, (s, t) => this.post(p, s, t, .065))
-      if (this.maybe(.15 + d * .05) && PLACES[this.place].likes.sand) this.strew(p, 1, .7, (s, t) => this.zone(p, 'sand', s, t, .26, .2))
-      if (this.maybe(d * .1)) this.strew(p, 1, .5, (s, t) => this.drop(p, s, t, .1 + d * .01))
+      // One thing at most, as the outline is one already.
+      const v = this.rnd()
+      if (v < d * .09) this.strew(p, 1, .4, (s, t) => this.post(p, s, t, .065))
+      else if (v < d * .09 + .13 && PLACES[this.place].likes.sand) this.strew(p, 1, .7, (s, t) => this.zone(p, 'sand', s, t, .26, .2))
+      else if (v > 1 - d * .07) this.strew(p, 1, .5, (s, t) => this.drop(p, s, t, .1 + d * .01))
       return p
     }
     const { d } = this, R = Math.max(o.R ?? this.r(1.05, 1.3), (o.enter ?? this.last?.w ?? 0) / 2 + .24), p = this.disc(R, o), g = this.r(-1, 1) * .9, far = this.r(.05, R - .5)
     const s = o.s ?? Math.cos(g) * far, t = o.t !== undefined ? this.t(o.t) : Math.sin(g) * far
     if (!o.plain) {
-      // The ground falls away from one side, but not at the cup itself.
-      if (this.maybe(d * .22)) { const a = this.r(0, TAU), k = R * .55; p.bumps.push({ s: Math.cos(a) * k, t: Math.sin(a) * k, rs: R - k, rt: R - k, h: this.r(.04, .06 + d * .022) * (this.maybe(.7) ? 1 : -1) }) }
+      // One of these, and never all. The ground falls away from one side, but not at the cup itself.
+      const how = this.rnd(), what = this.pick(d > 1 ? [0, 0, 1, 1, 2, 3] : [0, 1, 2, 3, 4, 4])
+      if (!what && this.maybe(.3 + d * .2)) { const a = this.r(0, TAU), k = R * .55; p.bumps.push({ s: Math.cos(a) * k, t: Math.sin(a) * k, rs: R - k, rt: R - k, h: this.r(.04, .06 + d * .022) * (this.maybe(.7) ? 1 : -1) }) }
       const by = f => { const a = this.r(0, TAU), k = this.r(.42, .6); const u = s + Math.cos(a) * k, v = t + Math.sin(a) * k; if (Math.hypot(u, v) < R - .2) f(u, v) }
       // No wall behind the cup, or something just before it.
-      const how = this.rnd()
-      if (how < d * .14) p.opens.o.push([this.r(-.3, .3), .35 + d * .09])
-      else if (how < d * .24) { const k = .3, l = [0, .12, .15, .18][d]; this.bar(p, s - k, t - l, s - k, t + l) }
-      if (this.maybe(d * .12)) by((u, v) => this.post(p, u, v, .065))
-      if (this.maybe(.15 + d * .05) && PLACES[this.place].likes.sand) by((u, v) => this.zone(p, 'sand', u, v, .26, .2))
+      if (what !== 1); else if (how < d * .2) p.opens.o.push([this.r(-.3, .3), .35 + d * .09])
+      else if (how < d * .34) { const k = .3, l = [0, .12, .15, .18][d]; this.bar(p, s - k, t - l, s - k, t + l) }
+      if (what === 2 && d) by((u, v) => this.post(p, u, v, .065))
+      if (what === 3 && PLACES[this.place].likes.sand) by((u, v) => this.zone(p, 'sand', u, v, .26, .2))
     }
     this.cup(p, s, t)
     return p
@@ -475,7 +489,7 @@ class Builder {
     this.off(X - w)
     this.corner(-1, how)
     const P = D + c - w / 2, side = this.line(P)
-    this.dress(side, .35, P - .35, this.level.things * .75 * (o.side ?? 1), ['boost', 'mill'])
+    this.dress(side, .35, P - .35, Math.max(1, this.level.things * .75 * (o.side ?? 1)), ['boost', 'mill'])
     this.corner(-1, how)
     this.line(X - w / 2 - c)
     this.last.opens[1].push([-w / 2, w / 2])
@@ -486,7 +500,8 @@ class Builder {
   done() {
     const { hole } = this
     if (this.x) this.defend()
-    links(this)
+    // A short one has its idea, and seldom needs a shortcut on top of it.
+    if (this.longer || this.maybe(.3)) links(this)
     this.edgy()
     for (const p of hole.patches) {
       const up = p.high ?? WALL, o = p.opens
@@ -565,11 +580,13 @@ function links(b) {
     for (let i = 0; i <= 8 && free; i++) for (const o of [-.35, 0, .35]) { const x = u.x + dx * i / 8 - dz / long * o, z = u.z + dz * i / 8 + dx / long * o, y = lerp(u.y, v.y, i / 8); for (const p of all) { if (p === u.p || p === v.p) continue; p.local(x, z, l); if (p.inside(l.s, l.t, .1) && Math.abs(p.h(l.s, l.t) - y) < .6) free = false } }
     if (!free || !b.maybe(.85)) continue
     for (const e of [u, v]) e.p.opens[e.q > 0 ? 'l' : 'r'].push([e.s - w / 2, e.s + w / 2])
-    const fall = u.y - v.y, how = fall > .13 && long < .8 ? 'leap' : b.pick(d < 1 || long < .6 ? ['plank', 'plank', 'shut'] : ['plank', 'shut', 'slide', 'slide'])
+    const fall = u.y - v.y, how = fall > .13 && long < .8 ? 'leap' : b.pick(d < 1 || long < .6 ? ['plank', 'shut'] : ['shut', 'slide', 'slide'])
     if (how === 'leap') hole.hops.push({ a: [u.x, u.y, u.z], b: [v.x, v.y, v.z] })
     else {
       const p = b.add({ kind: 'line', x: u.x - dx / long * .03, z: u.z - dz / long * .03, a, L: long + .06, w, keys: [[0, u.y], [.05, u.y], [long + .01, v.y], [long + .06, v.y]], bare: true, thin: true })
       p.link = [all.indexOf(u.p), all.indexOf(v.p)]; p.opens[0].push([-9, 9]); p.opens[1].push([-9, 9])
+      // A plank alone would be a straight way past everything: a post stands on it.
+      if (how === 'plank' || how === 'shut' && Math.abs(fall) >= .02) b.post(p, p.L / 2, b.r(-.04, .04), .05)
       if (how === 'shut' && Math.abs(fall) < .02) p.timed = { w: .9 + d * .14, f: b.r(0, TAU) }
       if (how === 'slide') { const k = w * (.5 + d * .1); p.move = { x: -Math.sin(a) * k, z: Math.cos(a) * k, w: .9 + d * .15, f: b.r(0, TAU) }; p.box(); b.zone(p, 'belt', p.L / 2, 0, p.L / 2, w / 2, { box: true, a: 0, v: 1 }) }
     }
@@ -697,7 +714,7 @@ const THINGS = {
   divider: { often: 1.2, make(b) {
     const W = b.w + .45, L = b.r(2.2, 2.9), p = b.run(L, { w: W }), q = b.maybe(.5) ? 1 : -1, n = 8, at = i => [.45 + (L - .9) * i / n, q * W * .1 + Math.sin(i / n * TAU) * W * .07], narrow = q * (W / 2 + W * .1) / 2
     for (let i = 0; i < n; i++) b.bar(p, ...at(i), ...at(i + 1))
-    b.zone(p, 'boost', L * .45, narrow, .24, .15, { box: true }); b.zone(p, b.place === 'winter' ? 'ice' : 'rough', L * .5, -q * W * .2, .5, W * .17)
+    if (b.maybe(.5)) b.zone(p, 'boost', L * .45, narrow, .24, .15, { box: true }); else b.zone(p, b.place === 'winter' ? 'ice' : 'rough', L * .5, -q * W * .2, .5, W * .17)
   } },
   // A wedge that points at the ball: past it on a side, or off to one.
   vee: { often: .9, like: 'block', make(b) {
@@ -786,7 +803,8 @@ export const KINDS = {
     u.opens[0].push([-1, 1]); u.opens[1].push([-1, 1]); u.opens.l.push([0, m], [e, L]); u.opens.r.push([0, m], [e, L])
     b.hole.deco.push({ kind: 'mouth', p, s: m, t, w: o, q: -1 }, { kind: 'mouth', p, s: e, t, w: o, q: 1 })
     b.line(.3)
-    b.green({ t: t * b.m + b.r(-.05, .05), s: b.r(0, .45) })
+    // Not in line with the tunnel: who takes it still has to putt.
+    b.green({ t: (t > 0 ? -1 : 1) * b.m * b.r(.42, .6), s: b.r(0, .35) })
   } },
   leap: { name: 'The leap', make(b) {
     const run = 1.35, gap = b.r(.8, 1.05 + b.d * .13), H = b.r(.24, .32), D = run + gap
@@ -807,8 +825,8 @@ export const KINDS = {
   alley: { name: 'The alley', make(b) {
     const D = b.r(2, 2.7), w = [.8, .68, .6, .52][b.d]
     b.fork(D, () => {
-      const p = b.line(D, { w }), n = 1 + (b.d > 1); p.opens[1].push([-9, 9])
-      for (let i = 0; i < n; i++) { const s = D * (i + 1) / (n + 1); if (b.maybe(.5)) b.mover(p, s, 0, { kind: 'slide', y: .08, r: .07, len: w * .24, far: w * .62, w: 1.9 }); else b.mover(p, s, 0, { kind: 'swing', y: 1.05, r: .13, len: .9, far: .72, w: 2.1 }) }
+      const p = b.line(D, { w }), n = 1 + (b.d > 1), bar = b.maybe(.5); p.opens[1].push([-9, 9])
+      for (let i = 0; i < n; i++) { const s = D * (i + 1) / (n + 1); if (bar) b.mover(p, s, 0, { kind: 'slide', y: .08, r: .07, len: w * .24, far: w * .62, w: 1.9 }); else b.mover(p, s, 0, { kind: 'swing', y: 1.05, r: .13, len: .9, far: .72, w: 2.1 }) }
       b.last = { meets: true, kind: 'line', w, opens: { 1: [] } }
     }, { enter: w })
   } },
@@ -830,10 +848,10 @@ export const KINDS = {
     b.green({ t: -.25 })
   } },
   uturn: { name: 'There and back', make(b) {
-    const gd = b.r(.5, .75), Ra = b.w / 2 + gd / 2, L = b.r(3, 3.8 + b.d * .3), a = b.line(L); b.tee(a, .5); b.dress(a, 1.5, L - .2, b.level.things * .5, ['pit', 'mill'])
+    const gd = b.r(.5, .75), Ra = b.w / 2 + gd / 2, L = b.r(3, 3.8 + b.d * .3), a = b.line(L); b.tee(a, .5); b.dress(a, 1.5, L - .2, Math.max(1, b.level.things * .5), ['pit', 'mill'])
     if (b.maybe(.6)) b.zone(a, 'boost', L - .45, 0, .28, .26, { box: true })
     b.arc(Ra, 180, { bank: .2 })
-    const p = b.line(L + .35); b.dress(p, .4, L - 1.6, b.level.things * .6, ['mill', 'boost'])
+    const p = b.line(L + .35); b.dress(p, .4, L - 1.6, Math.max(1, b.level.things * .6), ['mill', 'boost'])
     b.green({ R: b.r(1.05, 1.2) })
     const w = b.level.gate * .95, s = .5 + b.r(.1, .25)
     b.branch(a, s, 1, w)
@@ -843,7 +861,7 @@ export const KINDS = {
   } },
   overpass: { name: 'The overpass', make(b) {
     const Ra = b.r(1.4, 1.6), A = Ra + b.w / 2 + b.r(1, 1.5), H = b.r(.62, .72)
-    b.tee(b.line(A))
+    const low = b.line(A); b.tee(low); b.thing(low, 1.35, b.pick(['post', 'gate', 'hump']))
     b.arc(Ra, 270, { to: H, bank: .1 })
     const p = b.line(Ra + b.w / 2 + .5, { thin: true, bare: b.d > 1 })
     if (b.d > 0) b.thing(p, p.L - .5, b.pick(b.d > 1 ? ['post', 'spin', 'gate'] : ['post', 'gate']))
@@ -914,10 +932,9 @@ export const KINDS = {
     b.block(p, .6 + l / 2, c, l, .14, .2)
     // The quick side ends at the cup, and has a hole in it.
     const mid = (h + c * q) / 2 + .04
-    b.zone(p, b.place === 'winter' ? 'ice' : 'boost', .85, q * mid, .25, .24, { box: true })
     const pw = [.18, .26, .32, .36][d]; b.pit(p, 1.5, 1.5 + l * .4, q * (h - .06), q * (h - .06 - pw))
-    b.zone(p, 'rough', .7 + l * .35, -q * (h - c * q) / 2, .55, .4)
-    if (d) b.block(p, .6 + l * .8, -q * (h - .22), .13, .44)
+    // The other one only takes longer.
+    if (b.maybe(.5)) b.zone(p, 'rough', .7 + l * .35, -q * (h - c * q) / 2, .55, .4); else for (const [u, v] of [[.3, .22], [.75, h * .5]]) b.block(p, .6 + l * u, -q * (h - v), .13, .4)
     b.green({ t: .32, s: b.r(0, .4) })
   } },
   spine: { name: 'The spine', make(b) {
@@ -940,19 +957,19 @@ export const KINDS = {
     if (d > 1) for (const q of [-1, 1]) b.zone(p, PLACES[b.place].likes.sand ? 'sand' : 'rough', -.1, q * (R - .25), .5, .22)
   } },
   loop: { name: 'The loop', make(b) {
+    // Two lanes with a long board between them: the loop fills one of them, and a guide
+    // leads into its mouth. The other one is slower. Nothing stands in the loop itself.
     const { d } = b, W = b.w + .45, h = W / 2, q = b.t(1)
-    b.tee(b.line(b.r(1.9, 2.5)))
-    const p = b.line(2.7, { w: W }), s0 = 1.15, width = [.15, .13, .115, .1][d], t0 = q * .12, shift = q * (width * 2.45 + .03), o = width * 2
-    // A wall across, with the way into the loop and a small door at the side.
-    const gate = b.level.gate * .85, door = -q * (h - gate / 2 - .04), cuts = [[t0 - o / 2, t0 + o / 2], [door - gate / 2, door + gate / 2]].sort((x, y) => x[0] - y[0])
-    let from = -h
-    for (const [u, v] of [...cuts, [h, h]]) { if (u - from > .03) b.block(p, s0 - .12, (from + u) / 2, .1, u - from, .24); from = v }
+    b.tee(b.line(b.r(1.7, 2.2)))
+    const p = b.line(2.9, { w: W }), s0 = 1.35, width = [.15, .13, .115, .1][d], o = width * 2, shift = q * (width * 2.45 + .03), t0 = q * (h - .04 - width) - shift, side = t0 - q * (width + .05), front = s0 - LOOP - .07
+    b.bar(p, front - .2, side, s0 + LOOP + .2, side)
+    b.bar(p, front - .28, q * (h - .01), front, t0 + q * (width + .03)); b.bar(p, front, t0 + q * (width + .03), s0 - .04, t0 + q * (width + .03))
     const pts = [], ups = [], n = 72, f = p.way(0), y = p.h(s0, t0)
     for (let i = 0; i <= n; i++) { const g = i / n * TAU, [x, z] = p.world(s0 + Math.sin(g) * LOOP, t0 + shift * i / n); pts.push([x, y + BALL + LOOP * (1 - Math.cos(g)), z]); ups.push([-Math.sin(g) * Math.cos(f), Math.cos(g), -Math.sin(g) * Math.sin(f)]) }
     b.hole.tracks.push(track(pts, ups, { loop: LOOP, w: width }))
-    if (d) b.zone(p, b.place === 'winter' ? 'ice' : 'sand', s0 + .8, door, .4, .26)
-    if (d > 1) b.post(p, s0 + .55, door + q * .1, .07)
-    b.green({ t: b.m * (t0 + shift), s: b.r(.1, .4) })
+    const r = Math.abs(side + q * h), l = Math.min(r * .55, r - b.level.gate - .04)
+    b.bar(p, .95, -q * h, .95, -q * (h - l)); b.bar(p, 1.75, side, 1.75, side - q * l)
+    b.green({ plain: true, t: b.m * Math.max(-.6, Math.min(.6, t0 + shift)), s: b.r(.1, .4) })
   } },
   rail: { name: 'The rail', make(b) {
     const { d } = b, run = .7, width = [.15, .13, .115, .1][d], D = b.r(2.5, 3.1), w = [.6, .56, .52, .5][d], H = [.24, .34, .46, .58][d]
@@ -995,14 +1012,11 @@ export const KINDS = {
   pinball: { name: 'The pinball', make(b) {
     const { d } = b, R = b.r(1.7, 1.95)
     b.tee(b.line(b.r(1.4, 1.9)))
-    const p = b.disc(R, { high: .26 }), q = b.t(1), g = b.r(-.4, .4), s = Math.cos(g) * R * .6, t = Math.sin(g) * R * .6 * b.m
-    b.cup(p, s, t)
-    // Kickers in a ring, but none over the cup.
-    for (let i = 0; i < 4 + d; i++) { const a = b.r(0, TAU), k = b.r(.2, R - .4), u = Math.cos(a) * k, v = Math.sin(a) * k; if (Math.hypot(u - s, v - t) > .42 && u > -R * .65 && !b.hole.posts.some(o => { const l = p.local(o.x, o.z, {}); return Math.hypot(l.s - u, l.t - v) < .42 })) b.post(p, u, v, b.r(.08, .13), b.r(1.2, 1.9)) }
-    // A board in front of the cup, and one at each side.
-    b.bar(p, s - .38, t - .26, s - .38 + b.r(-.08, .08), t + .26)
-    for (const e of [-1, 1]) b.bar(p, -R * .35, e * R * .5, .1, e * R * .68)
-    if (d > 1) b.mover(p, -.1, q * .1, { kind: 'spin', y: .08, r: .045, arms: 2, len: .4, w: 1.6 })
+    // Kickers in a triangle with its point to the ball, and the cup behind them: through
+    // the rows, or around by the wall. Nothing else, so that one sees what will happen.
+    const p = b.disc(R, { high: .26 }), rows = 2 + (d > 1), g = b.r(.56, .64) - d * .02, r = .11
+    for (let i = 0; i < rows; i++) for (let j = 0; j <= i; j++) b.post(p, -R * .42 + i * g * .87, (j - i / 2) * g, r, 1.35 + d * .15)
+    b.cup(p, R * .66, 0)
   } },
   tower: { name: 'The tower', make(b) {
     const { d } = b, w = Math.min(b.w, 1.15), Ra = w / 2 + b.r(.6, .7), H = 1.55, turnBy = 140, parts = 4
@@ -1283,6 +1297,38 @@ export function build(place, level, seed, long = 0, kind = kindOf(place, level, 
 }
 
 // What cannot be: pieces that run into each other, or a cup that is not free.
+// The longest straight lane one only has to roll along: flat, still,
+// and nothing on it, or nothing near the middle. Every way counts, not only the shortest one.
+export function bareRun(hole) {
+  const q = {}, things = [...hole.posts, ...hole.movers, ...hole.boxes.map(({ c }) => ({ x: (c[0][0] + c[2][0]) / 2, z: (c[0][1] + c[2][1]) / 2, half: Math.hypot(c[0][0] - c[2][0], c[0][1] - c[2][1]) / 2 })), ...hole.segs.filter(o => o.ax !== undefined).map(o => ({ x: (o.ax + o.bx) / 2, z: (o.az + o.bz) / 2, half: Math.hypot(o.ax - o.bx, o.az - o.bz) / 2, seg: true })), ...hole.pipes.map(o => ({ x: o.ax, z: o.az })), ...hole.tracks.flatMap(k => k.pts.filter((_, i) => i % 6 === 0).map(([x, , z]) => ({ x, z })))]
+  let most = 0
+  for (const p of hole.patches) {
+    // A tunnel is a slot one has to hit, and that is enough.
+    if (p.kind !== 'line' || p.L < 1 || p.move || p.timed || p.under) continue
+    const at = [0, p.L]
+    for (const o of things) { p.local(o.x, o.z, q); if (q.s > 0 && q.s < p.L && Math.abs(q.t) < p.w / 2 - (o.seg ? .06 : -.05) && Math.abs(q.t) < .3 + (o.half || 0)) at.push(q.s) }
+    for (const v of p.voids) at.push(v.r ? v.s : (v.s0 + v.s1) / 2)
+    for (const z of p.zones) if (z.type !== 'boost') at.push(z.s)
+    for (const o of p.bumps) at.push(o.s)
+    // Ground that rises, falls or leans is something to read as well.
+    for (let u = .1; u < p.L; u += .1) if (Math.abs(p.h(u + .1, 0) - p.h(u - .1, 0)) > .012 || Math.abs(p.h(u, .15) - p.h(u, -.15)) > .012) at.push(u)
+    at.sort((a, b) => a - b); for (let i = 1; i < at.length; i++) most = Math.max(most, at[i] - at[i - 1])
+  }
+  return most
+}
+// Whether things lie on top of each other, or so close that it looks like a mistake.
+// What turns around a post is meant to. Gives the two kinds of them.
+export function crowded(hole) {
+  const l = hole.posts.map(o => ['post', o.x, o.z, o.r, o.y0])
+  for (const { c, y } of hole.boxes) l.push(['box', (c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2, Math.min(Math.hypot(c[0][0] - c[1][0], c[0][1] - c[1][1]), Math.hypot(c[1][0] - c[2][0], c[1][1] - c[2][1])) / 2, y])
+  for (const m of hole.movers) if (m.kind !== 'walk' && m.kind !== 'table') l.push([m.kind, m.x, m.z, m.kind === 'spin' ? m.len * .8 : m.r, m.y])
+  for (const p of hole.patches) {
+    for (const v of p.voids) if (v.r) l.push(['hole', ...p.world(v.s, v.t), v.r, p.h(v.s, v.t)])
+    for (const z of p.zones) if (!z.pulse && (!z.box || z.type === 'boost')) l.push([z.type, ...p.world(z.s, z.t), Math.min(z.rs, z.rt) * .8, p.h(z.s, z.t)])
+  }
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) { const [a, x, z, r, y] = l[i], [b, u, v, q, w] = l[j], d = Math.hypot(x - u, z - v); if (d > .03 && d < r + q + .01 && Math.abs(y - w) < .5) return `${a} on ${b}` }
+  return ''
+}
 export function clash(hole) {
   const l = { s: 0, t: 0 }, free = .04
   for (const p of hole.patches) {

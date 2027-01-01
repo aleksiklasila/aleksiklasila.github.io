@@ -1,7 +1,7 @@
 // The holes: the same for the same seed, and good to play.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { SPOTS, PLACES, LEVELS, LONGS, KINDS, build, clash } from '../holes.js'
+import { SPOTS, PLACES, LEVELS, LONGS, KINDS, build, clash, crowded, bareRun } from '../holes.js'
 import { judge, careless, Flow } from '../bot.js'
 import { pool, holes, plan, make, codeOf, courseOf, fresh, swap, one, LENGTHS, TOUR, MIXED } from '../courses.js'
 import { Records, idOf, medal } from '../records.js'
@@ -16,7 +16,7 @@ test('there are plenty everywhere, and nothing in them collides', () => {
   const kinds = new Set()
   for (const p of SPOTS) for (const l of LEVELS.keys()) for (const long of LONGS.keys()) {
     const all = pool(p, l, long), n = new Set()
-    for (const { tier, seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, tier, seed, long); n.add(h.kind); kinds.add(h.kind); assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`) }
+    for (const { tier, seed, par } of all) { assert.ok(par >= 2 && par <= 9); const h = build(p, tier, seed, long); n.add(h.kind); kinds.add(h.kind); assert.equal(clash(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`); assert.equal(crowded(h), '', `${p} ${l} ${long} ${seed} ${h.kind}`); assert.ok(bareRun(h) <= 2.5 || ['pier', 'pipes'].includes(h.kind), `bare lane: ${p} ${l} ${long} ${seed} ${h.kind}`) }
     assert.ok(all.length >= 9 && n.size >= 6, `${p} ${l} ${long}: ${all.length} ${n.size}`)
   }
   assert.equal(kinds.size, Object.keys(KINDS).length)

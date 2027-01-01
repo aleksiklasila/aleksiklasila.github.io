@@ -265,8 +265,12 @@ export const MORE = {
     const wall = (s0, t0, s1, t1, w) => { if (!w) return b.bar(p, s0, t0, s1, t1, .2); const l = Math.hypot(s1 - s0, t1 - t0), k = b.r(.3, .7), m = [clamp(k - w / l / 2, .06, 1), 0]; m[1] = Math.min(.94, m[0] + w / l); const at = u => [lerp(s0, s1, u), lerp(t0, t1, u)]; b.bar(p, s0, t0, ...at(m[0]), .2); b.bar(p, ...at(m[1]), s1, t1, .2) }
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const s = i * c, t = j * c - W / 2; if (i + 1 < nx) wall(s + c, t, s + c, t + c, doors.get(`${i},${j},x`)); if (j + 1 < nz) wall(s, t + c, s + c, t + c, doors.get(`${i},${j},z`)) }
     b.cup(p, (goal[0] + b.r(.35, .65)) * c, (goal[1] + b.r(.35, .65)) * c - W / 2)
-    // Each room has something, or nothing.
-    for (const [k, n] of way) { if (!n || k === last) continue; const s = (Math.floor(k / nz) + .5) * c, t = (k % nz + .5) * c - W / 2, h = b.rnd(); if (h < .16) b.post(p, s, t, .1); else if (h < .3) b.zone(p, soft(b), s, t, .3, .3); else if (h < .3 + d * .12) b.drop(p, s, t, .15); else if (h < .42 + d * .13) b.mover(p, s, t, { kind: 'walk', y: .1, r: .09, len: 0, far: c * .27, flat: 1, w: 1.2 }); else if (h < .6 + d * .08) p.bumps.push({ s, t, rs: c * .45, rt: c * .45, h: b.r(.06, .13) }) }
+    // The walls are the idea. A few rooms have something, and the same in all of them.
+    const what = b.pick(d ? ['post', 'hump', 'drop', 'walk', 'none'] : ['post', 'hump', 'none']), full = [...way].filter(([k, n]) => n && k !== last).map(([k]) => k)
+    if (what !== 'none') for (let i = 0; i < 1 + (d > 0) + (d > 2) && full.length; i++) {
+      const k = full.splice(Math.floor(b.rnd() * full.length), 1)[0], s = (Math.floor(k / nz) + .5) * c, t = (k % nz + .5) * c - W / 2
+      if (what === 'post') b.post(p, s, t, .1); else if (what === 'drop') b.drop(p, s, t, .15); else if (what === 'walk') b.mover(p, s, t, { kind: 'walk', y: .1, r: .09, len: 0, far: c * .27, flat: 1, w: 1.2 }); else p.bumps.push({ s, t, rs: c * .45, rt: c * .45, h: b.r(.06, .13) })
+    }
   } },
   springs: { name: 'The trampolines', make(b) { start(b, b.r(1.5, 2)); springs(b, 1 + (b.d > 0) + (b.d > 2)); if (b.d > 1) { b.arc(b.r(1, 1.3), b.side(70) * b.r(50, 80)) } b.green() } },
   cascade: { name: 'The cascade', make(b) {
@@ -308,7 +312,9 @@ export const MORE = {
   rink: { name: 'The ice rink', make(b) {
     const { d } = b; start(b, b.r(1.3, 1.8)); const X = b.r(1.75, 2.1), Z = b.r(1.15, 1.4), p = b.shape(round(a => { const c = Math.abs(Math.cos(a)) / X, s = Math.abs(Math.sin(a)) / Z; return (c ** 4 + s ** 4) ** -.25 }, 40))
     const s = p.mid + b.r(.4, X - .6), t = b.r(-.4, .4) * Z; b.cup(p, s, t); b.hole.deco.push({ kind: 'target', p: b.hole.patches.indexOf(p), s, t })
-    b.strew(p, 2 + d, .75, (u, v) => b.maybe(.5) ? b.post(p, u, v, .12, 1.1) : b.post(p, u, v, .1)); if (d > 1) b.strew(p, d - 1, .9, (u, v) => b.mover(p, u, v, { kind: 'walk', y: .1, r: .1, len: 0, far: .32, flat: 1, w: 1.2 }), .5)
+    // Stones on guard before the target, as in curling: in an arc, all alike.
+    const n = 2 + (d > 0) + (d > 2), m = b.r(-.25, .25); for (let i = 0; i < n; i++) { const g = Math.PI + m + (i - (n - 1) / 2) * .62, u = s + Math.cos(g) * .85, v = t + Math.sin(g) * .85; if (p.inside(u, v, -.2)) b.post(p, u, v, .12, 1.1) }
+    if (d > 2) b.strew(p, 1, .9, (u, v) => b.mover(p, u, v, { kind: 'walk', y: .1, r: .1, len: 0, far: .32, flat: 1, w: 1.2 }), .5)
     b.zone(p, 'slick', p.L / 2, 0, p.L, p.w, { box: true, whole: true })
   } },
   slalom: { name: 'The slalom', make(b) {
@@ -374,7 +380,9 @@ export const MORE = {
     b.cup(p, p.mid + X * b.r(.55, .7), 0); b.hole.deco.push({ kind: 'hull', p: b.hole.patches.indexOf(p) })
     b.post(p, p.mid - X * .15, 0, .09); b.hole.deco.push({ kind: 'rig', p: b.hole.patches.indexOf(p), s: p.mid - X * .15, t: 0 })
     b.strew(p, 1 + d, .75, (s, t) => { if (b.maybe(.55)) b.block(p, s, t, b.r(.2, .32), b.r(.2, .32), .2, 'crate'); else if (d && b.maybe(.5)) b.drop(p, s, t, .15); else b.post(p, s, t, .09) }, .3)
-    if (d > 1) b.mover(p, p.mid + X * .22, 0, { kind: 'swing', y: 1.05, r: .13, len: .9, far: .8, w: 2 })
+    // A weight on a rope right before the cup. The bow is narrow there, so there is no
+    // way around it, only a right moment. On the easy ones it is slow.
+    const cup = p.local(b.hole.cup.x, b.hole.cup.z, {}); b.mover(p, cup.s - .36, 0, { kind: 'swing', y: 1.05, r: .15, len: .88, far: .62, w: 1.25 + d * .22, f: b.r(0, TAU) }, 1)
     if (d > 1) for (const e of [-1, 1]) if (d > 2 || e > 0) b.hatch(p, { s: p.mid - X * .05, t: e * W * .985 }, .9 + d * .1)
   } },
   raft: { name: 'The ferry', make(b) { start(b, b.r(1.6, 2.1)); shuttle(b); if (b.d) { if (b.maybe(.6)) b.arc(b.r(1, 1.3), b.side(70) * b.r(40, 80)); shuttle(b) } b.green() } },
@@ -432,9 +440,10 @@ export const MORE = {
   } },
   creek: { name: 'The creek', make(b) {
     const { d } = b, n = 2 + (d > 1), L = n * .95 + 1.3, W = b.r(1.95, 2.2), q = b.maybe(.5) ? 1 : -1, r = b.r(.3, .36); start(b, b.r(1.2, 1.5)); const p = b.line(L, { w: W, flat: true }), e = W / 2 - r * 2
-    // Through the gaps on the bank, or in the water past all the walls, if one likes.
-    b.zone(p, 'belt', L / 2, q * (W / 2 - r), L / 2, r, { box: true, a: 0, v: .8 + d * .1, water: true }); if (d > 2) p.opens[1].push(q > 0 ? [e, W / 2] : [-W / 2, -e])
-    const o = [.55, .44, .36, .3][d]; for (let i = 0; i < n; i++) { const s = .7 + i * .95, k = b.r(-W / 2 + .1, e - o - .1); b.bar(p, s, -q * W / 2, s, q * k); b.bar(p, s, q * (k + o), s, q * (e - .03)); if (d > 1 && i) b.post(p, s - .45, q * b.r(-W / 2 + .3, e - .2), .07) }
+    // Through the gaps on the bank, or up the water past all the walls. But it runs towards
+    // the ball, so a weak stroke comes back.
+    b.zone(p, 'belt', L / 2, q * (W / 2 - r), L / 2, r, { box: true, a: Math.PI, v: .7 + d * .1, water: true }); if (d > 2) p.opens[1].push(q > 0 ? [e, W / 2] : [-W / 2, -e])
+    const o = [.55, .44, .36, .3][d]; for (let i = 0; i < n; i++) { const s = .7 + i * .95, k = b.r(-W / 2 + .1, e - o - .1); b.bar(p, s, -q * W / 2, s, q * k); b.bar(p, s, q * (k + o), s, q * (e - .03)) }
     b.cup(p, L - b.r(.35, .5), -q * b.r(.05, .55)); b.last = null
   } },
   trapdoors: { name: 'The trapdoors', make(b) {

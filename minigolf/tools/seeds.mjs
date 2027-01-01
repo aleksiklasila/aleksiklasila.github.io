@@ -14,7 +14,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { SPOTS, PLACES, PLAIN, KINDS, LEVELS, TIERS, LONGS, build, clash, kindOf } from '../holes.js'
+import { SPOTS, PLACES, PLAIN, KINDS, LEVELS, TIERS, LONGS, build, clash, crowded, bareRun, kindOf } from '../holes.js'
 import { judge, straight, careless, aceable, Flow } from '../bot.js'
 
 // Holes of each kind, for each way to make them. More rough ones, as even of
@@ -84,7 +84,11 @@ if (isMainThread) {
     // One that needs no aiming is no idea. One easy one may be like that.
     const flow = new Flow(hole), way = flow.dist(hole.tee.x, hole.tee.y - .03, hole.tee.z)
     if (way >= 99) { tries[k]++; no['no way'] = (no['no way'] || 0) + 1; continue }
-    if ((careless(hole, flow) < AIM[tier] + MORE_AIM[long] || !long && straight(hole) >= .3) && (tier > 1 || clear++)) { no.straight = (no.straight || 0) + 1; continue }
+    // Things on top of each other look like a mistake, and a long lane with nothing on
+    // it is a way past all the others. On the three bridges the lane is not the way.
+    if (crowded(hole)) { no.crowded = (no.crowded || 0) + 1; continue }
+    if (bareRun(hole) > 2.5 && !['pier', 'pipes'].includes(hole.kind)) { no.bare = (no.bare || 0) + 1; continue }
+    if ((careless(hole, flow, AIM[tier] + MORE_AIM[long]) < AIM[tier] + MORE_AIM[long] || !long && straight(hole) >= .3) && (tier > 1 || clear++)) { no.straight = (no.straight || 0) + 1; continue }
     // A hole in one should be possible on a short one. But a good idea that has none may stay.
     if (!long && tier < 4 && (dull[k] || 0) < 2 && !aceable(hole, flow)) { dull[k] = (dull[k] || 0) + 1; no['no ace'] = (no['no ace'] || 0) + 1; continue }
     if (list) {
