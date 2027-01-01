@@ -300,25 +300,30 @@ let Player = {
     shown() {
         const hand = Inventory.getSelectedItem(), second = Inventory.secondHand, lit = i => i?.id === 'torch' && i.lit && i.durability > 0;
         return {
-            x: this.x, y: this.y, facing: this.facing, state: this.state, animFrame: this.animFrame, swing: Math.round(this.swing * 8) / 8,
+            x: Math.round(this.x * 10) / 10, y: Math.round(this.y * 10) / 10, facing: this.facing, state: this.state, animFrame: this.animFrame, swing: Math.round(this.swing * 8) / 8,
             hand: hand ? hand.id + (hand.lit ? '*' : '') : '', second: second ? second.id + (second.lit ? '*' : '') : '',
-            light: !!(lit(hand) || lit(second)), under: this.under, dead: this.isDead, look: Seats.cur.i, ride: this.ride?.id || '', flash: this.flash > 0.3
+            light: !!(lit(hand) || lit(second)), under: this.under, dead: this.isDead, look: Seats.cur.look ?? Seats.cur.i, ride: this.ride?.id || '', flash: this.flash > 0.3,
+            name: Seats.nameOf(Seats.cur), busy: ChestUI.isOpen && ChestUI.currentChest?.id || '', away: Network.online && Game.away
         };
     },
 
     // ---- drawing, for anyone who plays
 
-    draw(ctx, p, name = '') {
-        const { x: sx, y: sy } = Game.worldToScreen(p.x, p.y);
+    tag(ctx, p, x, y) {
+        const name = p.name + (p.away ? ' (away)' : '');
+        ctx.font = `bold ${Math.round(12 * Seats.big(Seats.cur))}px monospace`; ctx.textAlign = 'center';
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.strokeText(name, x, y);
+        ctx.fillStyle = Seats.COLORS[p.look] || '#fff'; ctx.fillText(name, x, y);
+        ctx.textAlign = 'left';
+    },
+
+    draw(ctx, p) {
+        const { x: sx, y: sy } = Game.worldToScreen(Smooth.x(p), Smooth.y(p));
         const view = Seats.cur;
         if (sx < -100 || sx > view.width + 100 || p.dead || p.ride) return;
         ctx.save();
         ctx.translate(sx, sy);
-        if (name) {
-            ctx.fillStyle = Seats.COLORS[p.look] || '#fff'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
-            ctx.fillText(name, 0, -66);
-            ctx.textAlign = 'left';
-        }
         ctx.scale(p.facing || 1, 1);
         const walks = p.state === 'walking', lies = p.state === 'sleeping' || p.state === 'dying', climbs = p.state === 'climbing';
         const bobY = walks ? Math.abs(Math.sin(p.animFrame * Math.PI / 3)) * 2.5 : 0;
@@ -345,7 +350,7 @@ let Player = {
     },
 
     body(ctx, p, x, y, w, h, frame) {
-        const look = p.look ? '_' + p.look : '';
+        const look = Seats.sprite(p);
         Assets.draw(ctx, (p.state === 'walking' || p.state === 'climbing' ? 'player_walk' : 'player_idle') + look, x, y, w, h, frame);
         if (p.flash) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6; Assets.draw(ctx, (p.state === 'walking' ? 'player_walk' : 'player_idle') + look, x, y, w, h, frame); ctx.restore(); }
     },

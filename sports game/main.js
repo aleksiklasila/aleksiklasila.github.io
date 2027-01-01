@@ -5,15 +5,21 @@ import { Input, KEYS, nameOf, signsOf, there, pads, far } from './input.js'
 import { play, unlock, cheer, murmur, sound } from './sound.js'
 import { Setup, phone } from '../3dfps/wire.js'
 import { Menu } from '../3dfps/pads.js'
+import { qr, qrPath } from '../3dfps/qr.js'
+import { Party, Remote, pack, dice, MOST } from './online.js'
+import { tidy, valid } from './net.js'
+import { thumbsFor } from './thumbs.js'
 
 const $ = id => document.getElementById(id), KEPT = 'sports_game_v1'
 const el = (tag, o = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(o)) if (k.includes('-') || k === 'role') e.setAttribute(k, v); else e[k] = v; e.append(...kids.filter(k => k != null && k !== false)); return e }
 const btn = (text, f, o = {}) => { const b = el('button', { type: 'button', textContent: text, ...o }); b.addEventListener('click', () => { play('tap'); f() }); return b }
 
-const COLORS = ['#2f7fe0', '#e2473d', '#3fa55a', '#f0a020']
+// The last four only in a room.
+const COLORS = ['#2f7fe0', '#e2473d', '#3fa55a', '#f0a020', '#8a4fd0', '#18a5a5', '#e0559a', '#7a5a3c']
 const LOOKS = [
   { shirt: '#2f7fe0', short: '#1d3557', skin: '#f0c49c', hair: '#5a3a1e' }, { shirt: '#e2473d', short: '#3a2230', skin: '#a8703f', hair: '#1d1712' },
-  { shirt: '#3fa55a', short: '#1f3d2b', skin: '#f3d0ae', hair: '#d9a441' }, { shirt: '#f0a020', short: '#4a3420', skin: '#6d4528', hair: '#14100d' }]
+  { shirt: '#3fa55a', short: '#1f3d2b', skin: '#f3d0ae', hair: '#d9a441' }, { shirt: '#f0a020', short: '#4a3420', skin: '#6d4528', hair: '#14100d' },
+  { shirt: '#8a4fd0', short: '#35214f', skin: '#eec1a0', hair: '#2a1a12' }, { shirt: '#18a5a5', short: '#123f4a', skin: '#8f5b36', hair: '#15110e' }, { shirt: '#e0559a', short: '#4d1f38', skin: '#f5d2b8', hair: '#a8552a' }, { shirt: '#7a5a3c', short: '#2c241c', skin: '#c58d5f', hair: '#241810' }]
 const RIVAL = [{ shirt: '#8a93a3', short: '#3a4250', skin: '#efc6a2', hair: '#b9b4a8' }, { shirt: '#9b6fc0', short: '#3b2950', skin: '#7a4c2c', hair: '#17110d' }, { shirt: '#4a9a9a', short: '#1f4444', skin: '#d39a6a', hair: '#2b1b12' }]
 
 // ---- what is kept
@@ -152,46 +158,61 @@ function shut() {
   $(to).querySelector('[data-k=bSettings]')?.focus({ preventScroll: true }); menu.settle()
 }
 
-function home() {
-  deal()
-  const n = set.count, solo = n < 2, lack = !single() && devs.some(d => !d)
-  const people = Array.from({ length: n }, (_, i) => {
+// The players at this device, with their names and controls.
+function crew() {
+  const n = set.count, solo = n < 2, one = party || door ? solo : single()
+  return Array.from({ length: n }, (_, i) => {
     const name = el('input', { value: set.names[i], maxLength: 12, 'aria-label': `Name of player ${i + 1}` }); name.dataset.k = 'name' + i
-    name.addEventListener('input', () => { set.names[i] = name.value.trim() || `Player ${i + 1}`; save() })
-    const b = single() ? el('span', { className: 'dim', textContent: i ? '' : solo ? 'Any keys or controller' : 'Pass the controls on' }) : btn(devs[i] ? nameOf(devs[i]) : 'Press a button on a controller', () => { other(i); home() }, { className: devs[i] ? '' : 'none', title: 'Change the controls' })
+    name.addEventListener('input', () => { set.names[i] = name.value.trim() || `Player ${i + 1}`; save(); callSoon() })
+    const b = one ? el('span', { className: 'dim', textContent: i ? '' : solo ? 'Any keys or controller' : 'Pass the controls on' }) : btn(devs[i] ? nameOf(devs[i]) : 'Press a button on a controller', () => { other(i); home() }, { className: devs[i] ? '' : 'none', title: 'Change the controls' })
     if (b.dataset) b.dataset.k = 'dev' + i
-    return el('div', { className: 'who' }, el('i', { style: `background:${COLORS[i]}` }), name, b)
+    return el('div', { className: 'who' }, el('i', { style: `background:${COLORS[(party?.state && party.mine[i]?.c) ?? i]}` }), name, b)
   })
+}
+function sportsField() {
   const sports = EVENTS.map(e => {
     const rec = records[e.id], m = rec ? medal(e, rec.r) : -1, b = el('button', { type: 'button', 'aria-pressed': String(set.events.includes(e.id)) }, e.name, m >= 0 ? dot(m) : '', el('small', { textContent: rec ? show(e, rec.r) : `Gold ${show(e, target(e, 0))}` }))
     b.dataset.k = e.id
     b.addEventListener('click', () => { play('tap'); set.events = set.events.includes(e.id) ? set.events.filter(k => k !== e.id) : EVENTS.map(o => o.id).filter(k => k === e.id || set.events.includes(k)); save(); home() })
     return b
   })
-  const pick = f => () => { set.events = f(); save(); home() }, go = btn('Play', start, { className: 'main', disabled: !set.events.length || lack })
+  const pick = f => () => { set.events = f(); save(); home() }
+  return [el('div', { className: 'field' }, el('b', { textContent: `Sports, ${set.events.length} chosen` }), el('div', { className: 'sports' }, ...sports)),
+    el('div', { className: 'row' }, btn('All', pick(() => EVENTS.map(e => e.id))), btn('None', pick(() => [])), btn('Five by chance', pick(() => { const l = EVENTS.map(e => [Math.random(), e.id]).sort().slice(0, 5).map(a => a[1]); return EVENTS.map(e => e.id).filter(k => l.includes(k)) })))]
+}
+const howMany = () => group('Players' + (party || door ? ' at this device' : ''), [[1, '1'], [2, '2'], [3, '3'], [4, '4']], () => set.count, v => { set.count = v; chosen = false; party?.call(names()) })
+const rivalsField = () => group('Computer rivals', [['off', 'None'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], () => set.rivals, v => { set.rivals = v })
+const lacks = () => !(party || door ? set.count < 2 : single()) && devs.slice(0, set.count).some(d => !d)
+const tools = () => el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); home() }), btn('Settings', options), btn('Full screen', wide))
+function home() {
+  deal()
+  if (party || door) { lobby(); return }
+  const n = set.count, lack = lacks(), go = btn('Play', start, { className: 'main', disabled: !set.events.length || lack })
   go.dataset.k = 'go'
   fill('menu',
-    el('header', {}, el('h1', { textContent: 'Sports Game' }), el('div', { className: 'row' }, btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); home() }), btn('Settings', options), btn('Full screen', wide))),
+    el('header', {}, el('h1', { textContent: 'Sports Game' }), tools()),
+    notice && el('p', { className: 'need', role: 'status', textContent: notice }),
     el('div', { className: 'cols' },
       el('div', {},
-        group('Players', [[1, '1'], [2, '2'], [3, '3'], [4, '4']], () => set.count, v => { set.count = v; chosen = false }),
+        howMany(),
         n > 1 && group('How', [['split', 'Split screen'], ['turns', 'In turn']], () => set.mode, v => { set.mode = v }),
-        el('div', { className: 'field' }, ...people),
-        group('Computer rivals', [['off', 'None'], ['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], () => set.rivals, v => { set.rivals = v })),
-      el('div', {},
-        el('div', { className: 'field' }, el('b', { textContent: `Sports, ${set.events.length} chosen` }), el('div', { className: 'sports' }, ...sports)),
-        el('div', { className: 'row' }, btn('All', pick(() => EVENTS.map(e => e.id))), btn('None', pick(() => [])), btn('Five by chance', pick(() => { const l = EVENTS.map(e => [Math.random(), e.id]).sort().slice(0, 5).map(a => a[1]); return EVENTS.map(e => e.id).filter(k => l.includes(k)) }))))),
+        el('div', { className: 'field' }, ...crew()),
+        el('div', { className: 'field' }, el('b', { textContent: 'Online, each on an own screen' }), el('div', { className: 'row' }, btn('Open a room', () => enter('')), btn('Join a room', () => { door = 'join'; notice = ''; home() }))),
+        rivalsField()),
+      el('div', {}, ...sportsField())),
     el('footer', {}, el('a', { href: '../', textContent: 'Front page' }), !phone && btn('Controller setup', () => { wire.skipped = false; wire.show() }), lack ? el('span', { className: 'need', textContent: 'A player has no controls yet' }) : !set.events.length && el('span', { className: 'need', textContent: 'Choose a sport' }), go))
 }
 
 // ---- the games: one sport after another
 
-let menu = null, had = -1, games = null, session = null, paused = false, demo = null, stage = null
+let menu = null, had = -1, party = null, door = '', code = '', notice = '', games = null, session = null, paused = false, demo = null, stage = null
 const people = () => Array.from({ length: set.count }, (_, i) => ({ i, name: set.names[i], color: COLORS[i], look: LOOKS[i], human: true }))
 async function start() {
   unlock()
   if (phone || far) wide(null, true)
   deal()
+  if (party) { party.begin(set.events, set.rivals); return }
+  notice = ''
   const me = games = { people: people(), rivals: set.rivals === 'off' ? [] : RIVALS.map((r, i) => ({ ...r, color: RIVAL[i].shirt, look: RIVAL[i], i: i + 4 })), list: set.events.map(eventOf), got: [], turns: single() && set.count > 1, single: single() }
   stage = null
   guard(); $('card').firstElementChild.classList.remove('side')
@@ -249,15 +270,16 @@ function reached(s, q) {
   const e = s.e, r = s.isRace ? q.act.result : q.act.best
   q.note = ''
   const at = s.lanes.find(l => l.r === q.act)?.at, place = at && r != null && s.lanes.length > 1 ? ['1st', '2nd', '3rd'][at - 1] || at + 'th' : ''
-  q.note = place
+  q.note = place; q.said = ''
   if (r == null) return
-  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name, rules: e.rules || 1 }; save(); q.note = [place, first ? 'first record set' : 'new record!'].filter(Boolean).join(', '); s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
-  else { const m = medal(e, r); if (m >= 0) q.note = [place, `${MEDALS[m][0].toLowerCase()} medal`].filter(Boolean).join(', ') }
+  if (better(e, r, records[e.id]?.r)) { const first = !records[e.id]; records[e.id] = { r, name: q.name, rules: e.rules || 1 }; save(); q.said = first ? 'first record set' : 'new record!'; s.g.news.push(q.p); play('record'); q.cam.burst('paper', cx(q), 0) }
+  else { const m = medal(e, r); if (m >= 0) q.said = `${MEDALS[m][0].toLowerCase()} medal` }
+  q.note = [place, q.said].filter(Boolean).join(', ')
   q.note = q.note && q.note[0].toUpperCase() + q.note.slice(1)
 }
 // Who leads apart from this one, and with what.
 function toBeat(s, q) {
-  if (s.isRace) return ''
+  if (s.isRace || s.net) return ''
   let top = null
   for (const [p, r] of [...s.got, ...s.panes.map(o => [o.p, o.act.best])]) if (p !== q.p && better(s.e, r, top?.r)) top = { p, r }
   return !top ? '' : better(s.e, q.act.best, top.r) ? 'In the lead' : `${top.p.name} ${show(s.e, top.r)}`
@@ -267,24 +289,30 @@ const cx = q => { const a = q.act.now || q.act; return a.thing?.x ?? a.x }
 
 function step(s, dt) {
   let first = true
-  s.lag = Math.min(s.lag + dt, .1)
+  if (s.net) {
+    // The others do not wait: what was missed behind another tab is made up for.
+    const t = performance.now(); if (t <= s.clock) return
+    s.lag += Math.min(600, (t - s.clock) / 1000); s.clock = t
+  } else s.lag = Math.min(s.lag + dt, .1)
+  const quick = s.lag > .4
   while (s.lag >= STEP && session === s) {
     s.lag -= STEP
     const r = s.race
     for (const q of s.panes) { const o = hand(q); q.inp = first ? o.take() : { feet: '', hit: false, held: o.held, let: false } }
     first = false
     r.t += STEP
-    if (s.isRace && r.phase === 'marks' && r.t > 1.5) { r.phase = 'set'; r.t = 0; play('set') }
-    else if (s.isRace && r.phase === 'set') { for (const q of s.panes) q.act.wait(q.inp); if (r.t > r.set) { r.phase = 'go'; r.t = 0; play('gun'); s.joy = 1 } }
+    if (s.isRace && r.phase === 'marks' && r.t > 1.5) { r.phase = 'set'; r.t = 0; if (!quick) play('set') }
+    else if (s.isRace && r.phase === 'set') { for (const q of s.panes) q.act.wait(q.inp); if (r.t > r.set) { r.phase = 'go'; r.t = 0; if (!quick) play('gun'); s.joy = 1 } }
     else if (!s.isRace || r.phase === 'go') {
       for (const q of s.panes) { q.act.step(STEP, q.inp); q.tape?.put(q.act) }
       for (const l of s.lanes) if (!s.panes.some(q => q.act === l.r)) l.r.step(STEP)
       for (const l of s.lanes) if (l.r.done && !l.at) { l.at = ++s.came; l.first = l.at === 1 }
     }
-    for (const q of s.panes) hear(s, q)
+    for (const q of s.panes) { if (quick) (q.act.now || q.act).says.length = 0; hear(s, q) }
     const all = s.panes.every(q => q.act.done)
     if (all) { s.end = (s.end || 0) + STEP; if (s.end > (s.isRace ? 3 : 2) || s.end > .9 && s.panes.some(q => q.inp.hit)) s.finish() }
   }
+  if (s.net && session === s) share(s)
 }
 // The people clap along with a run-up, faster and faster.
 function clap(s, dt) {
@@ -312,21 +340,25 @@ const hand = q => session.g.single ? input.any : input.hand(devs[q.i] === 'touch
 
 function paint(s) {
   view.joy = s.joy
+  if (s.net) ranks(s)
+  const busy = s.net && s.lanes.some(l => !l.r.done) || s.net && !s.isRace && s.others.some(o => !o.done)
   for (const q of s.panes) {
-    view.begin(q.part)
-    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', hand: hand(q), learn: view.opt.words, beat: toBeat(s, q) }
+    const k = s.g.single ? usual() : devs[q.i], who = { ...q, signs: signsOf(k), touch: k === 'touch', low: k === 'touch' && s.low || 0, hand: hand(q), learn: view.opt.words, beat: toBeat(s, q) }
+    view.begin(q.part, who.low)
     if (s.isRace) view.race(s.e, s.lanes.map(l => ({ ...l, me: l.r === q.act })), q.act, q.cam, s.race, who); else view.field(q.act, q.cam, who)
-    if (q.act.done && s.panes.some(o => !o.act.done)) who.note = q.note ? `${q.note}, waiting for the others` : 'Waiting for the others'
+    if (q.act.done && (s.panes.some(o => !o.act.done) || busy)) who.note = q.note ? `${q.note}, waiting for the others` : 'Waiting for the others'
     view.hud(s.e, who, s.race)
+    if (s.net && q === s.panes[0] && (!s.isRace || q.act.done)) view.board(boardOf(s), ['ski', 'tramp', 'hammer'].includes(s.e.id))
     view.end()
   }
+  labels(s)
 }
 
 // ---- results
 
 function table(l, columns) {
   return el('table', {}, el('thead', {}, el('tr', {}, ...['', '', ...columns.map(c => c[0])].map(t => el('th', { textContent: t })))),
-    el('tbody', {}, ...l.map(o => el('tr', { className: o.p.human ? 'me' : '' }, el('td', { textContent: o.place }), el('td', {}, el('i', { style: `background:${o.p.color}` }), o.p.name), ...columns.map(c => { const v = c[1](o); return el('td', {}, ...[v].flat()) })))))
+    el('tbody', {}, ...l.map(o => el('tr', { className: o.p.mine ?? o.p.human ? 'me' : '' }, el('td', { textContent: o.place }), el('td', {}, el('i', { style: `background:${o.p.color}` }), o.p.name), ...columns.map(c => { const v = c[1](o); return el('td', {}, ...[v].flat()) })))))
 }
 // Those with the same result share the place.
 const places = (l, same) => { l.forEach((o, i) => { o.place = i && same(o, l[i - 1]) ? l[i - 1].place : i + 1 }); return l }
@@ -338,9 +370,9 @@ function results(g, e, n) {
     fill('card',
       el('header', {}, el('h2', { textContent: e.name }), l.some(o => o.new) && el('span', { className: 'record', textContent: 'New record!' })),
       table(l, [['Result', o => [m(o) >= 0 ? dot(m(o)) : '', ` ${show(e, o.r)}`]], ['Points', o => points(e, o.r)], ...(g.list.length > 1 ? [['Total', o => total(g, o.p, n + 1)]] : [])]),
-      el('footer', {}, btn('Once more', () => go(true)), later(btn(last && g.list.length > 1 ? 'Final standings' : last ? 'Done' : 'Next sport', () => go(false), { className: 'main' }))))
+      g.net ? netFoot(last ? g.list.length > 1 ? 'Final standings' : 'Back to the room' : 'Next sport', () => party.next(), btn('Once more', () => party.sport(n))) : el('footer', {}, btn('Once more', () => go(true)), later(btn(last && g.list.length > 1 ? 'Final standings' : last ? 'Done' : 'Next sport', () => go(false), { className: 'main' }))))
     open('card')
-    play(l[0].p.human ? 'home' : 'good')
+    play(l[0]?.p.mine ?? l[0]?.p.human ? 'home' : 'good')
   })
 }
 function end(g) {
@@ -349,18 +381,22 @@ function end(g) {
     const l = places([...g.people, ...g.rivals].map(p => ({ p, n: total(g, p) })).sort((a, b) => b.n - a.n), (a, b) => a.n === b.n)
     const wins = o => g.got.filter((all, i) => !all.some(k => better(g.list[i], k.r, all.find(q => q.p === o.p)?.r)) && all.find(q => q.p === o.p)?.r != null).length
     stage = { l: l.slice(0, 3).map(o => o.p), cam: new Cam(), next: 0 }
-    fill('card', el('h2', { textContent: `${l[0].p.name} wins the games!` }), table(l, [['Wins', wins], ['Points', o => o.n]]), el('footer', {}, btn('Menu', leave), later(btn('Play again', start, { className: 'main' }))))
+    fill('card', el('h2', { textContent: `${l[0].p.name} wins the games!` }), table(l, [['Wins', wins], ['Points', o => o.n]]), g.net ? netFoot('Back to the room', () => party.back()) : el('footer', {}, btn('Menu', leave), later(btn('Play again', start, { className: 'main' }))))
     open('card')
     $('card').firstElementChild.classList.add('side')
     play('fanfare')
   })
 }
-function leave() { session = games = stage = null; paused = false; $('card').firstElementChild.classList.remove('side'); home(); open('menu'); awake() }
+function leaveGames() { session = games = stage = null; paused = false; $('card').firstElementChild.classList.remove('side'); awake() }
+function leave() { const p = party; party = null; keep(''); door = ''; p?.close(); banner(); leaveGames(); home(); open('menu') }
 
 // ---- pause
 
 function pause(on) {
-  if (!session || on === paused) return
+  if (!session) return
+  // In a room the others go on, so the game does as well.
+  if (session.net) { if (on) hold('Menu'); else open(null); return }
+  if (on === paused) return
   paused = on
   if (!on) { open(null); then = performance.now(); awake(); return }
   hold('Pause')
@@ -370,8 +406,10 @@ function hold(why) {
   held = why
   const s = session
   fill('pause', el('h2', { textContent: why }), btn('Go on', () => pause(false), { className: 'main' }),
-    btn('Start this sport again', () => { paused = false; redo(s) }),
-    btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); hold(why) }), btn('Settings', options), !phone && btn('Controller setup', () => { wire.skipped = false; wire.show() }), btn('Full screen', wide), btn('End the games', leave))
+    !s.net && btn('Start this sport again', () => { paused = false; redo(s) }),
+    s.net && el('small', { textContent: 'The others go on playing meanwhile.' }),
+    s.net && party.host && btn('End this sport now', () => { open(null); party.finish() }),
+    btn(set.sound ? 'Sound on' : 'Sound off', () => { quiet(); hold(why) }), btn('Settings', options), !phone && btn('Controller setup', () => { wire.skipped = false; wire.show() }), btn('Full screen', wide), s.net && party.host && btn('Back to the room', () => party.back()), btn(s.net ? party.host ? 'Close the room' : 'Leave the room' : 'End the games', leave))
   open('pause'); awake()
 }
 // The same people once more, from the first attempt or the start.
@@ -381,6 +419,177 @@ function redo(s) {
   Object.assign(s, { lag: 0, end: 0, came: 0, joy: 0 }); Object.assign(s.race, { phase: 'marks', t: 0 })
   open(null); then = performance.now(); play('marks'); awake()
 }
+
+// ---- in a room: online.js knows who is in it and what goes on, here it is shown
+
+const names = () => set.names.slice(0, set.count).map((n, i) => n || `Player ${i + 1}`)
+let calls = 0
+const callSoon = () => { clearTimeout(calls); calls = setTimeout(() => party?.call(names()), 400) }
+// Phones load a page again when they like, and then one tap leads back.
+function keep(c) { try { if (c) sessionStorage.sportsroom = c; else delete sessionStorage.sportsroom } catch { } }
+function enter(to) {
+  unlock(); notice = ''; door = ''
+  const me = party = new Party(to, names(), {
+    change: was => { if (party !== me) return; if (!me.host && me.state) keep(me.code); follow(was) },
+    moves: l => { if (session?.net) for (const a of l) session.lanes.find(o => o.p.k === a[0])?.r.hear?.(a) },
+    ended: text => { if (party !== me) return; leave(); notice = text; home() }
+  })
+  home()
+}
+const link = () => party?.up && party.code ? `${location.origin}${location.pathname}#${party.code}` : ''
+function picture(text) {
+  const rows = qr(text); if (!rows) return
+  const { size, d } = qrPath(rows), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path')
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'The invite as a QR code'); path.setAttribute('d', d); svg.append(path)
+  return svg
+}
+const chips = mark => el('ul', { className: 'chips' }, ...party.state.people.filter(p => p.here).map(p => el('li', { className: p.here > 1 ? 'away' : '' }, el('i', { style: `background:${COLORS[p.c]}` }), p.name, el('small', { textContent: p.here > 1 ? 'connecting' : mark?.(p) ?? (p.dev === party.state.you ? 'you' : p.dev ? '' : 'host') }))))
+function roster() {
+  const here = party.state?.people.filter(p => p.here).length || 0
+  return el('div', { className: 'field', id: 'roster', role: 'status' }, el('b', { textContent: party.state ? `In the room, ${here} of ${MOST}` : 'The room' }), party.state && chips(),
+    party.says && el('p', { className: 'dim', textContent: party.says }), party.state && party.mine.length < set.count && el('p', { className: 'need', textContent: 'The room is full: not all of you have a place.' }))
+}
+// Whoever types a name keeps the keyboard.
+function refresh() {
+  if (document.activeElement?.matches('#menu input') && $('roster')) $('roster').replaceWith(roster()); else home()
+}
+function lobby() {
+  const out = btn(party ? party.host ? 'Close the room' : 'Leave the room' : 'Back', leave)
+  if (!party) {
+    const field = el('input', { className: 'code', value: code, maxLength: 9, placeholder: 'ABCDE', autocomplete: 'off', spellcheck: false, 'aria-label': 'Code of the room' }), go = btn('Join', () => { if (phone) wide(null, true); enter(code) }, { className: 'main', disabled: !valid(code) || lacks() })
+    field.setAttribute('autocapitalize', 'characters'); field.dataset.k = 'code'
+    field.addEventListener('input', () => { code = tidy(field.value); if (field.value !== code) field.value = code; go.disabled = !valid(code) || lacks() })
+    field.addEventListener('keydown', e => { if (e.key === 'Enter' && !go.disabled) go.click() })
+    fill('menu', el('header', {}, el('h1', { textContent: 'Join a room' })),
+      el('div', { className: 'cols' }, el('div', {}, el('div', { className: 'field' }, el('b', { textContent: 'The code that the host sees' }), field)), el('div', {}, howMany(), el('div', { className: 'field' }, ...crew()))),
+      el('footer', {}, out, lacks() && el('span', { className: 'need', textContent: 'A player has no controls yet' }), go))
+    return
+  }
+  const s = party.state, l = link(), lack = lacks()
+  if (party.host) party.choose(set.events, set.rivals)
+  const share = l && navigator.share && btn('Share', () => navigator.share({ title: 'Sports Game', url: l }).catch(() => { }))
+  const copy = btn('Copy link', async () => { try { await navigator.clipboard.writeText(l); copy.textContent = 'Copied' } catch { copy.textContent = 'Could not copy' } setTimeout(() => { copy.textContent = 'Copy link' }, 1500) }, { disabled: !l })
+  copy.dataset.k = 'copy'
+  const go = party.host && btn('Start', start, { className: 'main', disabled: !l || !set.events.length || lack }); if (go) go.dataset.k = 'go'
+  fill('menu',
+    el('header', {}, el('h1', { textContent: 'Play online' }), tools()),
+    el('div', { className: 'cols' },
+      el('div', {},
+        el('div', { className: 'invite' }, l && party.host && picture(l), el('div', {}, el('b', { textContent: 'Code of the room' }), el('strong', { textContent: party.code && party.up ? party.code : '·····' }), el('div', { className: 'row' }, copy, share))),
+        roster(), howMany(), el('div', { className: 'field' }, ...crew())),
+      party.host ? el('div', {}, rivalsField(), ...sportsField())
+        : el('div', {}, s?.list.length > 0 && el('div', { className: 'field' }, el('b', { textContent: `The host has chosen ${s.list.length} sport${s.list.length > 1 ? 's' : ''}` }), el('ul', { className: 'chips' }, ...s.list.map(k => el('li', { textContent: eventOf(k).name })))))),
+    el('footer', {}, out, lack ? el('span', { className: 'need', textContent: 'A player has no controls yet' }) : party.host ? !set.events.length && el('span', { className: 'need', textContent: 'Choose a sport' }) : el('span', { className: 'dim', textContent: s ? 'The host starts the games' : '' }), go))
+}
+// Said over the game when the connection is in trouble.
+function banner() { const t = party?.says && games ? party.says : ''; $('says').textContent = t; $('says').hidden = !t }
+
+// The state as the pages that are also there without a room want it.
+function netGames() {
+  const s = party.state, mine = party.mine, was = games?.net && games.run === s.run ? games.news : []
+  const people = s.people.map(p => ({ k: p.k, i: mine.indexOf(p), dev: p.dev, mine: p.dev === s.you, name: p.name + (p.here ? '' : ' (left)'), color: COLORS[p.c], look: LOOKS[p.c], human: true }))
+  const seen = new Set([...s.rivals.map(r => r[0]), ...s.got.flat().filter(a => a[0] < 0).map(a => -1 - a[0])])
+  const rivals = RIVALS.map((r, i) => ({ ...r, k: -1 - i, color: RIVAL[i].shirt, look: RIVAL[i], i: i + 4, mine: false })).filter((_, i) => seen.has(i)), all = [...people, ...rivals]
+  const g = { net: true, run: s.run, people, rivals, list: s.list.map(eventOf), turns: false, single: mine.length < 2, news: was }
+  g.got = s.got.map((l, i) => l.map(([k, r]) => ({ p: all.find(p => p.k === k), r, new: i === s.n && was.some(p => p.k === k) })))
+  return g
+}
+function netFoot(text, go, more) {
+  if (party.host) return el('footer', {}, text !== 'Back to the room' && btn('Back to the room', () => party.back()), more, later(btn(text, go, { className: 'main' })))
+  return el('footer', {}, btn('Leave', leave), el('span', { className: 'dim', textContent: 'The host goes on' }))
+}
+function follow(was) {
+  const s = party.state; banner()
+  if (!s) { if (shown === 'menu') home(); return }
+  if (party.mark === was && !party.fresh) { same(s); return }
+  const first = party.fresh && !party.host, e = eventOf(s.list[s.n])
+  const g = s.phase === 'lobby' ? null : netGames()
+  leaveGames(); games = g; banner()
+  if (s.phase === 'lobby') { home(); open('menu') }
+  else if (s.phase === 'intro') { netIntro(s); open('card') }
+  else if (s.phase === 'play') {
+    const mine = party.mine.filter(p => s.take.includes(p.k)), on = mine.filter(p => !s.now.some(a => a[0] === p.k && a[2]))
+    if (!first && on.length) { netRun(s, on.map(p => p.k)); return }
+    // Who loaded the page again in the middle of it can not go on with it.
+    if (on.length) party.reach(on.map(p => [p.k, null, true]))
+    waits(s); open('card')
+  }
+  else if (s.phase === 'results') { if (g.got[s.n]?.length) results(g, e, s.n); else { waits(s); open('card') } }
+  else end(g)
+}
+function same(s) {
+  if (s.phase === 'lobby') { if (shown === 'menu') refresh() }
+  else if (s.phase === 'intro') { games = netGames(); netIntro(s) }
+  else if (s.phase === 'play') { if (session?.net) absorb(session, s); else waits(s) }
+}
+function netIntro(s) {
+  const e = eventOf(s.list[s.n]), g = games, mine = g.people.filter(p => p.i >= 0), rec = records[e.id], ready = s.ready, guests = new Set(s.people.filter(p => p.here && p.dev).map(p => p.dev)), sat = mine.length && mine.every(p => s.now.some(a => a[0] === p.k && a[2])), am = ready.includes(s.you)
+  const go = party.host ? btn(guests.size > ready.length ? `Start, ${ready.length} of ${guests.size} ready` : 'Start', () => { if (phone) wide(null, true); party.go() }, { className: 'main' })
+    : btn(sat ? 'You sit this one out' : am ? 'Waiting for the host' : 'Ready', () => { unlock(); if (phone) wide(null, true); party.ready() }, { className: 'main', disabled: !!sat || am })
+  go.dataset.k = 'go'
+  // Those who still press fast should not skip what comes.
+  if (!go.disabled && !$('card').querySelector(`[data-run="${s.run}"]`)) later(go, 500)
+  go.dataset.run = s.run
+  fill('card',
+    el('header', {}, el('h2', { textContent: e.name }), el('span', { className: 'dim', textContent: `${s.n + 1} of ${s.list.length}` })),
+    el('p', { textContent: e.tip }),
+    el('div', { className: 'keys' }, ...(mine.length < 2 ? [keysFor('', usual(), e)] : mine.map(q => keysFor(q.name, devs[q.i], e)))),
+    el('div', { className: 'goals' }, ...MEDALS.map((m, i) => el('span', {}, dot(i), ` ${show(e, target(e, i))}`)), rec && el('span', { className: 'record', textContent: `Record ${show(e, rec.r)}, ${rec.name}` })),
+    chips(p => s.now.some(a => a[0] === p.k && a[2]) ? 'sits out' : !p.dev ? 'host' : ready.includes(p.dev) ? '✓ ready' : '…'),
+    el('footer', {}, party.host ? btn('Back to the room', () => party.back()) : btn('Leave', leave),
+      party.host ? btn('Skip', () => party.skip()) : !sat && !am && btn('Sit out', () => party.reach(mine.map(p => [p.k, null, true, true]))), go))
+}
+// A sport is on, and nobody here takes part in it.
+function waits(s) {
+  const e = eventOf(s.list[s.n]), g = games = netGames(), all = [...g.people, ...g.rivals], late = !party.mine.some(p => s.take.includes(p.k))
+  const l = [...s.take.map(k => { const a = s.now.find(a => a[0] === k); return { p: all.find(p => p.k === k), r: a?.[1] ?? null, done: a?.[2] } }), ...s.rivals.map(([i, r]) => ({ p: all.find(p => p.k === -1 - i), r: e.kind === 'race' && !s.now.some(a => a[2]) ? null : r, done: true }))].filter(o => o.p).sort((a, b) => better(e, a.r, b.r) ? -1 : better(e, b.r, a.r) ? 1 : 0)
+  fill('card', el('header', {}, el('h2', { textContent: e.name }), el('span', { className: 'dim', textContent: `${s.n + 1} of ${s.list.length}` })),
+    el('p', { textContent: late ? 'This sport is on already. You come in at the next one.' : 'The others are still at it.' }),
+    table(places(l, (a, b) => a.r === b.r).map(o => o.r == null ? { ...o, place: '' } : o), [['Result', o => o.r == null ? o.done ? '–' : '…' : show(e, o.r) + (o.done ? '' : ' …')]]),
+    el('footer', {}, party.host ? btn('End this sport now', () => party.finish()) : btn('Leave', leave), el('span', { className: 'dim', textContent: 'Waiting for the others' })))
+}
+function netRun(s, mine) {
+  const g = games, e = eventOf(s.list[s.n]), race = e.kind === 'race', l = g.people.filter(p => mine.includes(p.k)), r = dice(s.seed), parts = View.split(l.length)
+  // The same clays and the same wind for everyone.
+  const panes = l.map((p, i) => ({ ...p, p, part: parts[i], act: race ? racer(e) : new Turn(e, dice(s.seed)), cam: new Cam(), tape: null, over: 0 }))
+  for (const q of panes) if (!race && records[e.id]) q.act.record = e.kind === 'far' ? records[e.id].r : 0
+  const got = new Map(s.rivals.map(([i, v]) => [g.rivals.find(p => p.k === -1 - i), v])), others = g.people.filter(p => s.take.includes(p.k) && !mine.includes(p.k)).map(p => ({ p, best: null, done: false }))
+  const lanes = race ? [...g.rivals.filter(p => got.has(p)).map(p => ({ p, r: new Pacer(e, got.get(p), .13 + r() * .12) })), ...others.map(o => ({ p: o.p, r: new Remote(e) })), ...panes.map(q => ({ p: q.p, r: q.act }))].map(k => ({ ...k, name: k.p.name, color: k.p.color, look: k.p.look })) : []
+  session = { net: true, g, e, got, race: { phase: 'marks', t: 0, set: s.set }, isRace: race, panes, lanes, others, lag: 0, joy: 0, came: 0, clock: s.at - party.skew, told: 0, said: '', finish() { } }
+  absorb(session, s); paused = false
+  open(null); arrange(); awake()
+  play(race ? 'marks' : 'tap')
+}
+// What came in about the others while one plays.
+function absorb(a, s) {
+  for (const o of a.others) {
+    const n = s.now.find(k => k[0] === o.p.k), gone = !s.people.find(p => p.k === o.p.k)?.here
+    if (n) { o.best = n[1]; o.done = n[2] }
+    if (gone) { o.done = true; o.gone = true }
+    const lane = a.lanes.find(l => l.p === o.p)
+    if (lane && o.done) { lane.r.end(o.best); if (gone && o.best == null) lane.ghost = true }
+  }
+}
+// What the others have to know of those here.
+function share(s) {
+  const l = s.panes.map(q => [q.k, s.isRace ? q.act.result : q.act.best, q.act.done]), text = JSON.stringify(l), now = performance.now()
+  if (text !== s.said) { const first = !s.said; s.said = text; if (!first || l.some(a => a[2])) party.reach(l) }
+  if (s.isRace && s.race.phase === 'go' && now - s.told > 80) { s.told = now; const on = s.panes.filter(q => !q.act.done); if (on.length) party.move(on.map(q => pack(q.k, q.act))) }
+}
+// Who is where by the results, as they do not come in the order they were made.
+function ranks(s) {
+  const l = s.lanes.filter(l => l.r.done && l.r.result != null).sort((a, b) => a.r.result - b.r.result)
+  for (const o of s.lanes) { o.at = l.indexOf(o) + 1; o.first = o.at === 1 }
+  for (const q of s.panes) if (q.act.done) { const n = s.isRace && s.lanes.find(l => l.r === q.act)?.at, t = [n && s.lanes.length > 1 ? ['1st', '2nd', '3rd'][n - 1] || n + 'th' : '', q.said].filter(Boolean).join(', '); q.note = t && t[0].toUpperCase() + t.slice(1) }
+}
+function boardOf(s) {
+  const all = s.isRace ? s.lanes.map(l => ({ p: l.p, r: l.r.result, done: l.r.done, gone: l.ghost })) : [...[...s.got].map(([p, r]) => ({ p, r, done: true })), ...s.others.map(o => ({ p: o.p, r: o.best, done: o.done, gone: o.gone })), ...s.panes.map(q => ({ p: q.p, r: q.act.best, done: q.act.done }))]
+  const l = places(all.sort((a, b) => better(s.e, a.r, b.r) ? -1 : better(s.e, b.r, a.r) ? 1 : 0), (a, b) => a.r === b.r).map(o => ({ place: o.r == null ? '–' : o.place, name: o.p.name, color: o.p.color, me: o.p.mine, busy: !o.done, text: o.gone ? 'left' : o.r == null ? o.done ? '–' : '…' : show(s.e, o.r) }))
+  // The best five, and always those at this device.
+  return l.filter((o, i) => i < 5 || o.me)
+}
+// A page that is not looked at gets no pictures, but its people are still in the sport.
+setInterval(() => { if (document.hidden && session?.net) step(session, 0) }, 250)
 
 // ---- thumbs
 
@@ -392,21 +601,37 @@ function arrange() {
 function thumbsUp() {
   const s = session, box = $('touch'); box.replaceChildren()
   if (!s || shown) return
+  // A button that goes while it is held would never be let go.
+  for (const q of s.panes) input.rest('touch' + q.i)
+  s.pads = []; s.low = 0
   for (const q of s.panes) {
     if ((s.g.single ? usual() : devs[q.i]) !== 'touch') continue
-    const [x, y, w, h] = q.part, key = 'touch' + q.i, size = Math.min(112, innerWidth * w * .2, innerHeight * h * .34), names = { skeet: ['Left', 'Right', 'Gold'], archery: ['◀', '▶', 'Draw'], swim: ['Left', 'Right', 'Breathe'], tramp: ['Back', 'Front', 'Tuck'], javelin: ['▲ L', '▼ R', 'Throw'] }[s.e.id] || ['Left', 'Right', { hurdles: 'Jump', sprint: 'Hold', long: 'Jump', shot: 'Sink', hammer: 'Let go', lift: 'Under', ski: 'Push' }[s.e.id] || 'Hold']
-    const d = el('div', { style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;--s:${size}px` })
+    // Upright there is room for three in a row, with the one to act in the
+    // middle. Lying down it stands next to the right one.
+    const [x, y, w, h] = q.part, key = 'touch' + q.i, W = innerWidth * w, H = innerHeight * h, tall = W < 560 && H > W * .55, size = Math.max(44, Math.min(112, W * (tall ? .27 : .2), H * (s.panes.length < 2 ? .34 : tall ? .3 : .4))), names = thumbsFor(s.e.id, q.act, s.race), pad = { q }
+    if (tall) s.low = (size + 20) * view.k
+    s.pads.push(pad)
+    const d = el('div', { className: tall ? 'tall' : '', style: `left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;--s:${size}px` })
     for (const [k, what, t] of [['l', 'l', names[0]], ['r', 'r', names[1]], ['act', 'act', names[2]]]) {
       if (k === 'act' && !s.e.act) continue
       const b = el('button', { type: 'button', className: k, textContent: t, tabIndex: -1 })
+      pad[k] = b
       const go = on => ev => { ev.preventDefault(); if (on) b.setPointerCapture?.(ev.pointerId); b.classList.toggle('on', on); if (input.live) { if (on || what === 'act') input.press(key, what, on, 'touch') } }
-      b.addEventListener('pointerdown', go(true)); for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, go(false))
+      b.addEventListener('pointerdown', go(true)); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, go(false))
       b.addEventListener('contextmenu', ev => ev.preventDefault())
       d.append(b)
     }
     box.append(d)
   }
 }
+
+// What the buttons do changes on the way.
+function labels(s) {
+  for (const p of s.pads || []) { const t = thumbsFor(s.e.id, p.q.act, s.race); for (const [i, k] of ['l', 'r', 'act'].entries()) if (p[k] && p[k].textContent !== t[i]) { p[k].textContent = t[i]; p[k].classList.toggle('none', !t[i]) } }
+}
+// No zoom, no magnifier and no menu from fast or long presses.
+$('touch').addEventListener('touchstart', e => e.preventDefault(), { passive: false })
+for (const n of ['gesturestart', 'dblclick']) document.addEventListener(n, e => { if (session && !shown) e.preventDefault() }, { passive: false })
 
 // ---- the screen
 
@@ -475,9 +700,9 @@ addEventListener('gamepaddisconnected', e => {
   if (shown === 'menu') { home(); return }
   if (!session) { if (games) deal(); return }
   const k = 'p' + e.gamepad.index
-  if (session.g.single ? input.last === k : devs.slice(0, set.count).includes(k)) { chosen = true; deal(); if (!paused) { paused = true; hold('A controller is gone') } }
+  if (session.g.single ? input.last === k : devs.slice(0, set.count).includes(k)) { chosen = true; deal(); if (session.net) hold('A controller is gone'); else if (!paused) { paused = true; hold('A controller is gone') } }
 })
-document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(true); cheer(0) } then = performance.now(); awake() })
+document.addEventListener('visibilitychange', () => { if (document.hidden) { input.rest(); if (!session?.net) pause(true); cheer(0) } then = performance.now(); awake() })
 let sized = 0
 addEventListener('resize', () => { clearTimeout(sized); sized = setTimeout(() => { view.resize(); arrange() }, 150) })
 
@@ -521,6 +746,9 @@ function frame(now) {
   } else { cheer(0); idle(dt) }
 }
 // For the tests in a browser.
-if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get shown() { return shown }, input, set, devs: () => devs, view, menu, pace, keepUp }
-home(); open('menu')
+if (new URLSearchParams(location.search).has('test')) window.sports = { get session() { return session }, get party() { return party }, get shown() { return shown }, input, set, devs: () => devs, view, menu, pace, keepUp }
+// An invite: one look at the names, then in.
+function invited() { let c = tidy(location.hash.slice(1)); try { if (!valid(c)) c = tidy(sessionStorage.sportsroom ?? '') } catch { } if (!valid(c) || party) return; history.replaceState(null, '', location.pathname + location.search); code = c; door = 'join'; leaveGames(); home(); open('menu') }
+addEventListener('hashchange', invited)
+home(); open('menu'); invited()
 requestAnimationFrame(t => { then = t; frame(t) })

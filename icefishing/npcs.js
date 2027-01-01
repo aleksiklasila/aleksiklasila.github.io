@@ -40,7 +40,7 @@ const NPCs = {
             if (n._strike !== n.strike) { n._strike = n.strike; this.land(n); }
         }
         if (!Network.isHost) return;
-        const all = SpatialSyncDB.players.filter(p => !p.dead);
+        const all = SpatialSyncDB.players.filter(p => !p.dead && !p.away);
         this.come(dt, all);
         for (let i = this.entities.length - 1; i >= 0; i--) {
             const n = this.entities[i];
@@ -365,7 +365,7 @@ const NPCs = {
     render(ctx, view) {
         const now = Date.now();
         for (const n of this.entities) {
-            const { x: sx, y: sy } = Game.worldToScreen(n.x, n.y);
+            const { x: sx, y: sy } = Game.worldToScreen(Smooth.x(n), Smooth.y(n));
             if (sx < -100 || sx > view.width + 100 || sy < -60 || sy > view.height + 140) continue;
             const k = this.KINDS[n.type], [w, h] = k.pic.map(v => n.big ? v * (k.boss ? 1.2 : 1.6) : v), moving = Math.abs(n.vx) > 3 || k.fly;
             const frame = moving ? Math.floor(now / (n.type === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;

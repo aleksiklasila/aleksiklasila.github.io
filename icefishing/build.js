@@ -31,7 +31,8 @@ let Build = {
         this.kind = kind;
         this.spot = null;
         this.reach = 46;
-        Game.showMessage(kind === 'fix' ? `${Controls.label('Use')} repairs, ${Controls.label('Use2')} takes it down` : `${Controls.label('Use')} to build, ${Controls.label('Back')} to stop`, 2.5);
+        Seats.cur.aimed = this.free = false;
+        Game.showMessage(kind === 'fix' ? `${Seats.cur.pointer === 'touch' ? 'Tap what you built' : Controls.label('Use') + ' repairs, ' + Controls.label('Use2') + ' takes it down'}` : `${Seats.cur.pointer === 'touch' ? 'Drag it where it should stand, then PLACE' : `${Controls.label('Use')} to build, ${Controls.label('Back')} to stop`}`, 2.5);
     },
     stop() {
         this.active = false;
@@ -42,7 +43,7 @@ let Build = {
     aim() {
         const s = Seats.cur, under = Player.under;
         let x;
-        if (s.pointer === 'mouse' && s.inside) x = s.camera.x + s.mouseX - s.width / 2;
+        if (Controls.aims(s)) x = s.camera.x + s.mouseX - s.width / 2;
         else {
             // A stick moves it nearer or farther
             this.reach = Math.max(-150, Math.min(150, this.reach + s.aim.x * 4 * (s.aim.x ? 1 : 0)));

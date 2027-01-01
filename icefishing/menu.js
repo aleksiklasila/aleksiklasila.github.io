@@ -15,7 +15,7 @@ const Menu = {
         fps: { name: 'SHOW FPS', all: [[true, 'ON'], [false, 'OFF']], first: true },
         wide: { name: 'TWO PLAYERS', all: [[true, 'BESIDE'], [false, 'STACKED']], first: true }
     },
-    lobby: null,
+    OVER: ['pause', 'help', 'settings', 'online', 'invite', 'gone'],
     _nav: {},
 
     init() {
@@ -24,7 +24,13 @@ const Menu = {
         delete this.set.sound; delete this.set.rumble;
         for (const k in this.OPTIONS) if (!this.OPTIONS[k].all.some(([v]) => v === this.set[k])) this.set[k] = this.OPTIONS[k].first;
         document.getElementById('options').innerHTML = Object.keys(this.OPTIONS).map(k => `<button data-do="set" data-set="${k}"><span>${this.OPTIONS[k].name}</span><b></b></button>`).join('');
+        this.set.name = Guard.text(this.set.name, 12);
+        const name = document.getElementById('name');
+        name.value = this.set.name;
+        name.addEventListener('input', () => { this.set.name = Guard.text(name.value, 12); this.keep(); });
+        document.getElementById('join-id').addEventListener('keydown', e => { if (e.key === 'Enter') this.act('join'); });
         document.addEventListener('keydown', e => {
+            if (e.code === 'Escape' && !Game.running) this.back();
             const d = { ArrowLeft: -1, ArrowRight: 1 }[e.code], k = document.activeElement?.dataset?.set;
             if (d && k && this.open === 'settings') { e.preventDefault(); this.step(k, d); }
         });
@@ -40,28 +46,44 @@ const Menu = {
         document.getElementById('continue-btn').hidden = !Save.read();
         this.apply();
         this.write();
+        Touch.mark();
         const wait = now => { if (!Game.running) { Controls.frame(now); requestAnimationFrame(wait); } };
         requestAnimationFrame(wait);
-        Network.autoJoin();
+        this.invited();
+    },
+
+    // By a link, or back after the page was loaded again
+    invited() {
+        const code = new URLSearchParams(location.search).get('lobby');
+        let was = '';
+        try { was = sessionStorage.icefishingRoom || ''; } catch { }
+        if (!code && !was) return;
+        document.getElementById('join-id').value = code ? Network.codeIn(code) : was;
+        this.show('online');
+        if (was && (!code || Network.codeIn(code) === was)) Network.join(was);
+        else if (Network.codeIn(code)) Network.setStatus('You are invited! Type your name and press JOIN.');
+        else Network.setStatus('That invite is old. Ask for a new one.', true);
+        this.write();
     },
 
     keep() { try { localStorage.setItem('icefishing.set', JSON.stringify(this.set)); } catch { } },
 
     show(what) {
         this.open = what;
-        document.getElementById('pause').hidden = what !== 'pause';
-        for (const id of ['help', 'settings']) document.getElementById(id).hidden = what !== id;
+        for (const id of this.OVER) document.getElementById(id).hidden = what !== id;
         if (what === 'pause') { Save.write(); Sound.hush(); }
         this.write();
-        this.focus(document.querySelector(`#${what === 'title' ? 'title-screen' : what} button:not([hidden]):not(:disabled)`));
+        // The keyboard of a phone would cover the page
+        if (!Touch.likely) this.focus(document.querySelector(`#${what === 'title' ? 'title-screen' : what} button:not([hidden]):not(:disabled)`));
     },
     back() {
         if (this.open === 'help' || this.open === 'settings') { this.show(this.from || 'title'); return; }
-        if (this.open === 'pause') this.close();
+        if (this.open === 'online') { Network.cancel(); this.show('title'); return; }
+        if (this.open === 'pause' || this.open === 'invite') this.close();
     },
+    hide() { this.open = null; for (const id of this.OVER) document.getElementById(id).hidden = true; },
     close() {
-        this.open = null;
-        document.getElementById('pause').hidden = true;
+        this.hide();
         Game.lastTime = performance.now();
         Game.slowFrom = Game.lastTime + 3000;
         document.activeElement?.blur?.();
@@ -72,6 +94,7 @@ const Menu = {
         this._starting = true;
         this.keep();
         this.open = null;
+        Touch.wide();
         Network.startSolo(saved);
     },
 
@@ -83,7 +106,15 @@ const Menu = {
             Save.clear();
             this.start(null);
         } else if (what === 'continue') this.start(Save.read());
-        else if (what === 'host') { this.keep(); Network.hostGame(); }
+        else if (what === 'online') { Network.setStatus(''); this.show('online'); return; }
+        else if (what === 'host' || what === 'hostsaved') {
+            const old = Save.read();
+            if (what === 'host' && old && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'SURE? OLD GAME ENDS'; return; }
+            Touch.wide();
+            Network.hostGame(what === 'hostsaved' ? old : null);
+        } else if (what === 'join') { Touch.wide(); Network.join(document.getElementById('join-id').value); }
+        else if (what === 'invite') { if (!Network.room) Network.hostGame(); this.show('invite'); return; }
+        else if (what === 'again') { location.href = `${location.pathname}?lobby=${Network.code}`; return; }
         else if (what === 'more' || what === 'less') {
             if (Game.running) { if (what === 'more') Seats.join(); else Seats.leave(); s.players = Seats.list.length; }
             else s.players = Math.max(1, Math.min(Seats.MAX, s.players + (what === 'more' ? 1 : -1)));
@@ -94,8 +125,20 @@ const Menu = {
         else if (what === 'help' || what === 'settings') { this.from = this.open; this.show(what); return; }
         else if (what === 'back') this.back();
         else if (what === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => { }); }
-        else if (what === 'copy') navigator.clipboard?.writeText(location.href).then(() => { b.textContent = 'COPIED!'; setTimeout(() => this.write(), 1500); }).catch(() => { });
-        else if (what === 'title') { Save.write(); this.keep(); location.href = location.pathname; return; }
+        else if (what === 'copy' || what === 'share') {
+            const url = this.link(), said = t => { b.textContent = t; setTimeout(() => this.write(), 1500); };
+            if (what === 'share') navigator.share({ title: 'Ice Fishing', text: `Play with me. The code is ${Network.code}`, url }).catch(() => { });
+            else if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => said('COPIED!'), () => said('COULD NOT COPY'));
+            else said('COULD NOT COPY');
+            return;
+        }
+        else if (what === 'title') {
+            Save.write(); Save.guest(); this.keep();
+            Network.quit();
+            // The others should still hear of it
+            setTimeout(() => { location.href = location.pathname; }, Network.online ? 200 : 0);
+            return;
+        }
         this.keep();
         this.write();
     },
@@ -121,6 +164,8 @@ const Menu = {
         Game.resize();
     },
 
+    link() { return `${location.origin}${location.pathname}?lobby=${Network.code}`; },
+
     // What stands on the buttons
     write() {
         const s = this.set, put = (name, text) => document.querySelectorAll(`[data-show="${name}"]`).forEach(e => { e.textContent = text; });
@@ -131,7 +176,25 @@ const Menu = {
         const pads = Pads.all().length;
         put('pads', n > 1 || pads ? `${pads} controller${pads === 1 ? '' : 's'} found.${n > 1 && pads < n - 1 ? ' Player 1 can use the keyboard, the others need a controller.' : ''}` : '');
         document.querySelectorAll('[data-show="split"]').forEach(e => { e.hidden = n !== 2; });
-        document.querySelectorAll('[data-do="copy"]').forEach(e => { e.hidden = !this.lobby; e.textContent = 'COPY INVITE LINK'; });
+        // Who plays together
+        const code = Network.code, room = Network.online && !!code, guest = Network.isClient, to = (id, on) => { document.getElementById(id).hidden = !on; };
+        put('code', code);
+        for (const id of ['qr', 'code', 'copy', 'who']) to(id, room);
+        to('share', room && !!navigator.share);
+        document.getElementById('copy').textContent = 'COPY LINK';
+        document.querySelectorAll('[data-do="invite"]').forEach(e => { e.textContent = Network.online ? 'FRIENDS AND INVITE' : 'INVITE FRIENDS'; });
+        document.querySelector('#pause [data-do="title"]').textContent = guest ? 'LEAVE' : 'SAVE & QUIT';
+        document.getElementById('host-saved').hidden = !Save.read();
+        document.querySelectorAll('#online [data-do^="host"], #online [data-do="join"]').forEach(e => { e.disabled = Network.online; });
+        if (room && Game.running) {
+            const who = document.getElementById('who');
+            who.replaceChildren(...SpatialSyncDB.players.map(p => { const e = document.createElement('span'); e.textContent = (p.name || '...') + (Seats.mine(p.id) ? ' (you)' : p.away ? ' (away)' : ''); e.style.color = Seats.COLORS[p.look] || '#fff'; return e; }));
+        }
+        if (room && this._qr !== code) {
+            this._qr = code;
+            const { size, d } = qrPath(qr(this.link()));
+            document.getElementById('qr').innerHTML = `<svg viewBox="-3 -3 ${size + 6} ${size + 6}" role="img" aria-label="QR code of the invite"><path fill="#fff" d="M-3-3h${size + 6}v${size + 6}h-${size + 6}z"/><path d="${d}"/></svg>`;
+        }
         document.querySelectorAll('[data-do="more"]').forEach(e => { e.disabled = n >= Seats.MAX; });
         document.querySelectorAll('[data-do="less"]').forEach(e => { e.disabled = n <= 1; });
     },

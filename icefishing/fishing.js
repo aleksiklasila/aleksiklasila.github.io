@@ -155,7 +155,7 @@ let Fishing = {
             this.pull = 0; this.pullFor = 1; this.slack = 0;
             Pads.rumble(Seats.cur, 0.7, 220);
             Sound.play('splash', this.hole.x);
-            Game.showMessage(`${f.type.name} on the line! Hold ${Controls.label('KeyW')} to reel, let go while it pulls!`, 3);
+            Game.showMessage(`${f.type.name} on the line! Hold ${Seats.cur.pointer === 'touch' ? 'REEL' : Controls.label('KeyW') + ' to reel'}, let go while it pulls!`, 3);
             return;
         }
     },
@@ -218,6 +218,8 @@ let Fishing = {
         ctx.fillStyle = 'rgba(150,200,255,0.8)'; ctx.font = '10px monospace';
         ctx.fillText(`${(this.baitDepth / 100 * World.getWaterDepth(this.hole.x) / 20).toFixed(1)}m`, s.x + 12, y + 3);
         ctx.textAlign = 'center';
+        const big = Seats.big(Seats.cur);
+        ctx.save(); ctx.translate(s.x, s.y - 66); ctx.scale(big, big); ctx.translate(-s.x, 66 - s.y);
         if (this.hooked) {
             const w = 90, x = s.x - w / 2, bar = (y, part, color, label) => {
                 ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 2, y - 2, w + 4, 12);
@@ -232,8 +234,9 @@ let Fishing = {
             ctx.fillText(this.pull ? 'IT PULLS! LET GO!' : 'REEL!', s.x, s.y - 90);
         } else {
             ctx.fillStyle = 'rgba(190,215,235,0.8)';
-            ctx.fillText(`${Controls.label('KeyW')}/${Controls.label('KeyS')} depth  ${Controls.label('KeyF')} stop`, s.x, s.y - 74);
+            ctx.fillText(`${Controls.label('KeyW')}/${Controls.label('KeyS')} depth  ${Controls.label(Seats.cur.pointer === 'touch' ? 'Back' : 'KeyF')} stop`, s.x, s.y - 74);
         }
+        ctx.restore();
         ctx.textAlign = 'left';
     }
 };

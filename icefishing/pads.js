@@ -85,6 +85,8 @@ const Pads = {
     },
 
     rumble(seat, much, time) {
+        // A phone knows only how long, not how strong
+        if (seat.pointer === 'touch' && Menu.set.vibration) { try { navigator.vibrate?.(Math.round(time * .4 * Menu.set.vibration)); } catch { } return; }
         if (seat.pointer === 'pad') this.buzz(this.get(seat.pad), much, time);
     },
     buzz(pad, much, time) {

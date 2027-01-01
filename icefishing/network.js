@@ -1,54 +1,36 @@
-// network.js — Play with others over the net. One hosts the world.
+// network.js — Play with others over the net. One hosts the world: that machine
+// moves what lives and decides. Each guest moves its own players and keeps what
+// they carry. How machines find each other is in room.js.
 const Network = {
-    peer: null,
-    connections: [],
-    hostConnection: null,
+    room: null,
+    connections: [],     // On the host: the guests who are here
+    host: null,          // On a guest: the link to the host
     isHost: false,
     isClient: false,
+    waiting: false,      // A guest without news of the world stands still
     myId: null,
-    lobbyId: null,
-    statusEl: null,
+    code: '',
+    EVERY: 66,           // Milliseconds from one message about the world to the next
     tickWorker: null,
-    tickInterval: 1000 / 60,
 
-    // Background worker as a blob URL to tick game when tabbed out
-    initWorker() {
-        const workerCode = `
-            let timerId;
-            self.onmessage = function(e) {
-                if (e.data.command === 'start') {
-                    const interval = e.data.interval || 1000/60;
-                    if (timerId) clearInterval(timerId);
-                    timerId = setInterval(() => self.postMessage('tick'), interval);
-                } else if (e.data.command === 'stop') {
-                    clearInterval(timerId);
-                    timerId = null;
-                }
-            };
-        `;
-        const blob = new Blob([workerCode], { type: 'application/javascript' });
-        this.tickWorker = new Worker(URL.createObjectURL(blob));
-        this.tickWorker.onmessage = () => {
-            // Trigger game loop directly when receiving worker tick
-            if (Game.running && this.isHost) Game.loop(performance.now(), true);
-        };
-    },
+    get online() { return !!this.room; },
+
+    // ---- while the page is hidden no picture is drawn, so a worker keeps time
 
     startWorker() {
-        if (!this.tickWorker) this.initWorker();
-        this.tickWorker.postMessage({ command: 'start', interval: this.tickInterval });
-    },
-
-    stopWorker() {
-        if (this.tickWorker) {
-            this.tickWorker.postMessage({ command: 'stop' });
+        if (!this.tickWorker) {
+            const code = `let t; onmessage = e => { clearInterval(t); if (e.data) t = setInterval(() => postMessage(0), e.data); };`;
+            this.tickWorker = new Worker(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+            this.tickWorker.onmessage = () => { if (Game.running && this.isHost) Game.loop(performance.now(), true); };
         }
+        this.tickWorker.postMessage(1000 / 30);
     },
+    stopWorker() { this.tickWorker?.postMessage(0); },
 
-    setStatus(msg) {
-        if (!this.statusEl) this.statusEl = document.getElementById('network-status');
-        if (this.statusEl) this.statusEl.innerText = msg;
-        console.log("Network:", msg);
+    setStatus(text, bad = false) {
+        this.status = text;
+        document.getElementById('net').hidden = !text || !Game.running || !!Menu.open;
+        document.querySelectorAll('[data-show="status"]').forEach(e => { e.textContent = text; e.classList.toggle('bad', bad); });
     },
 
     startSolo(saved = null) {
@@ -58,183 +40,220 @@ const Network = {
         Game.init(saved);
     },
 
-    autoJoin() {
-        const urlParams = new URLSearchParams(window.location.search);
-        const lobbyParam = urlParams.get('lobby');
-        if (lobbyParam) {
-            document.getElementById('join-id').value = lobbyParam;
-            this.joinGame(lobbyParam);
-        }
-    },
+    // ---- the host
 
-    // Peers come from a script of another site, which may be missing
-    missing() {
-        if (typeof Peer !== 'undefined') return false;
-        this.setStatus('Online play is not available: PeerJS did not load.');
-        return true;
-    },
-
-    hostGame() {
-        if (this.missing()) return;
-        this.setStatus("Initializing Host...");
-        this.peer = new Peer({
-            debug: 2
-        });
-
-        this.peer.on('open', (id) => {
-            this.myId = id;
-            this.lobbyId = id;
-            this.isHost = true;
-            this.isClient = false;
-            this.setStatus(`Lobby ID: ${id} (Share this!)`);
-            Menu.lobby = id;
-            Menu.open = null;
-
-            // modify URL without reloading
-            const url = new URL(window.location);
-            url.searchParams.set('lobby', id);
-            window.history.pushState({}, '', url);
-
-            Game.init();
-        });
-
-        this.peer.on('connection', (conn) => {
-            this.setStatus(`Client connecting: ${conn.peer}`);
-
-            conn.on('open', () => {
-                this.connections.push(conn);
-                this.setStatus(`Client joined: ${conn.peer}`);
-                if (Game.running) World.tell('Someone joined the game.', 3);
-                conn.on('data', data => this.handleClientData(conn, data));
-                if (Game.running) conn.send({ type: 'global', event: 'init', data: { seed: World.seed } });
-            });
-
-            conn.on('close', () => {
-                this.setStatus(`Client left: ${conn.peer}`);
-                this.connections = this.connections.filter(c => c.peer !== conn.peer);
-                SpatialSyncDB.removePlayer(conn.peer);
-            });
-        });
-
-        this.peer.on('error', (err) => {
-            this.setStatus("Host Error: " + err.type);
-            console.error(err);
+    // A new world, one that was saved, or the one that is already there
+    hostGame(saved = null) {
+        if (this.room) return;
+        this.isHost = true;
+        this.isClient = false;
+        this.myId = 'solo';
+        this.pids = new Map();
+        this.setStatus('Opening a room...');
+        this.room = new Room('', '', {
+            ready: code => {
+                this.code = code;
+                this.setStatus('');
+                if (Game.running) Menu.show('invite');
+                else Game.init(saved, () => Menu.show('invite'));
+            },
+            join: link => this.welcome(link),
+            leave: link => this.goodbye(link),
+            message: (link, m) => this.hear(link, m),
+            state: text => this.setStatus(text, true),
+            ended: text => { this.room = null; this.code = ''; this.setStatus(text, true); Menu.write(); }
         });
     },
 
-    joinGame(lobbyParamsId = null) {
-        if (this.missing()) return;
-        const joinId = lobbyParamsId || document.getElementById('join-id').value.trim();
-        if (!joinId) {
-            this.setStatus("Please enter a Lobby ID.");
+    welcome(link) {
+        // Who comes back is the same one as before, with the same colour
+        let was = this.pids.get(link.token);
+        if (!was) this.pids.set(link.token, was = { pid: 'g' + (this.pids.size + 1) });
+        link.pid = was.pid;
+        link.name = Guard.text(link.name, 12) || 'Guest';
+        this.connections.push(link);
+        if (Game.running) { link.send(this.hello(link)); World.tell(`${link.name} is here!`, 3); }
+        if (Game.away) this.startWorker();
+        Menu.write();
+    },
+    hello(link) { return { t: 'init', seed: World.seed, world: Game.world, pid: link.pid }; },
+    // A world has begun: all go there
+    begun() { for (const l of this.connections) { l.ready = false; l.sees = null; l.held = null; l.send(this.hello(l)); } },
+
+    goodbye(link) {
+        this.connections = this.connections.filter(l => l !== link);
+        if (Game.running) { SpatialSyncDB.removePlayer(link.pid); World.tell(`${link.name} has left.`, 3); }
+        if (!this.connections.length) this.stopWorker();
+        Menu.write();
+    },
+
+    hear(link, m) {
+        if (m.t === 'bye') { link.gone = true; this.room.drop(link); return; }
+        if (!Game.running) return;
+        if (m.t === 'ready') {
+            link.ready = true;
+            link.sees = null;
+            link.send({ t: 'snapshot', collections: SpatialSyncDB.snapshot(), players: SpatialSyncDB.players.filter(p => p.id.split(':')[0] !== link.pid).map(p => SpatialSyncDB.plain(p)), time: Survival.clock() });
             return;
         }
-
-        this.setStatus("Connecting to Host...");
-        this.peer = new Peer({
-            debug: 2
-        });
-
-        this.peer.on('open', (id) => {
-            this.myId = id;
-            this.isHost = false;
-            this.isClient = true;
-
-            this.hostConnection = this.peer.connect(joinId, {
-                reliable: true // What is added, changed and removed has to come in that order
-            });
-
-            this.hostConnection.on('open', () => {
-                this.setStatus("Connected to Host! Waiting for map...");
-                // Game.init() is now called when we receive the 'init' global event
-
-                this.hostConnection.on('data', (data) => {
-                    this.handleHostData(data);
-                });
-            });
-
-            this.hostConnection.on('close', () => {
-                this.setStatus("Disconnected from Host.");
-                if (Game.running) {
-                    Seats.each(() => Game.showMessage('The host has left. Reload the page to play again.', 600));
-                }
-            });
-
-            this.hostConnection.on('error', (err) => {
-                this.setStatus("Connection Error.");
-                console.error(err);
-            });
-        });
-
-        this.peer.on('error', (err) => {
-            this.setStatus("Join Error: " + err.type);
-            console.error(err);
-        });
+        // What was done in a world that is gone, or before this one was ready
+        if (!link.ready) return;
+        if (m.t === 'input') {
+            const looks = SpatialSyncDB.updateRemotePlayer(link.pid, m.players);
+            if (!looks) return;
+            link.away = !!m.players[0]?.away;
+            if (link.looks !== String(looks)) { link.looks = String(looks); link.send({ t: 'look', looks }); }
+        } else if (m.t === 'fx') {
+            const d = Guard.fx(m.d);
+            if (d) { Effects.play(d); this.fx(d, link); }
+        } else if (m.t === 'tell') {
+            const text = Guard.text(m.text, 160);
+            if (text) World.tell(text, Guard.num(m.time, 1, 8), null, link);
+        } else SpatialSyncDB.handleClientAction(link, m);
     },
 
-    broadcastState(patches) {
-        for (const conn of this.connections) {
-            if (patches[conn.peer]?.length) conn.send({ type: 'sync', patches: patches[conn.peer] });
+    // A slow line gets less often what has changed, and never less of it
+    news(link, list) {
+        if (link.held) { for (const [name, id, patch] of list) this.add(link.held, name, id, patch); } else if (!list.length) return;
+        if (link.waiting > 150000) { if (!link.held) { link.held = new Map(); for (const [name, id, patch] of list) this.add(link.held, name, id, patch); } return; }
+        link.send({ t: 'sync', p: link.held ? [...link.held.values()] : list });
+        link.held = null;
+    },
+    add(held, name, id, patch) {
+        const k = name + ' ' + id, was = held.get(k);
+        held.set(k, [name, id, patch.__remove || patch.__add || !was ? { ...patch } : { ...was[2], ...patch }]);
+    },
+
+    tell(m, except = null) { for (const l of this.connections) if (l !== except && l.ready) l.send(m); },
+    // Only who is near sees and hears it
+    fx(d, except = null) {
+        for (const l of this.connections) if (l !== except && l.ready && (!l.sees || l.sees.has(SpatialSyncDB.getChunkFromX(d.x)))) l.send({ t: 'fx', d });
+    },
+
+    // ---- a guest
+
+    // The code in what someone typed or pasted, which may be the whole link
+    codeIn(text) {
+        const t = String(text).trim(), m = /lobby=([^&#\s]*)/.exec(t), code = (m ? m[1] : t).toUpperCase().replace(/[\s-]/g, '');
+        return Room.valid(code) ? code : '';
+    },
+    join(text) {
+        const code = this.codeIn(text);
+        if (!code) { this.setStatus(text ? 'That is no room code. It has five letters or numbers. Ask for a new invite.' : 'Type the code of the room first.', true); return; }
+        if (Game.running || this._loading) return;
+        if (this.room) this.room.close();
+        this.isHost = false;
+        this.isClient = true;
+        this.code = code;
+        this.setStatus('Connecting...');
+        const room = this.room = new Room(code, Menu.set.name, {
+            join: link => { this.host = link; this.setStatus('Connected. Waiting for the world...'); try { sessionStorage.icefishingRoom = code; } catch { } },
+            leave: () => { this.host = null; this.waiting = true; this._later = {}; this._takes.clear(); Save.guest(); this.setStatus('The connection is lost. Trying again...', true); Menu.write(); },
+            message: (link, m) => { if (this.room === room) this.follow(m); },
+            state: text => { this.setStatus(text, this.waiting); Menu.write(); },
+            ended: text => this.over(text)
+        });
+    },
+    // No way back into that world from here
+    over(text) {
+        Save.guest();
+        try { delete sessionStorage.icefishingRoom; } catch { }
+        this.room?.close();
+        this.room = this.host = null;
+        this.setStatus(text, true);
+        if (Game.running) { this.waiting = true; Menu.show('gone'); } else { this.isClient = false; Menu.write(); }
+    },
+    // Before the game has begun
+    cancel() { if (!Game.running && !this._loading) { this.room?.close(); this.room = this.host = null; this.code = ''; this.isClient = false; try { delete sessionStorage.icefishingRoom; } catch { } } },
+    // Out of the room, as one wants it
+    quit() {
+        if (!this.room) return;
+        if (this.isHost) this.room.tell({ t: 'bye' }); else { this.sendToHost({ t: 'bye' }); try { delete sessionStorage.icefishingRoom; } catch { } }
+    },
+
+    follow(m) {
+        if (m.t === 'no') { this.over(m.why); return; }
+        if (m.t === 'bye') { this.over('The host has ended the game.'); return; }
+        if (m.t === 'init') {
+            this._later = {}; this._takes.clear();
+            this.waiting = true;
+            this.myId = m.pid;
+            // The same world as before the line broke: only the news is missing
+            if (Game.running && m.world === Game.world) { this.ready(); return; }
+            World.seed = m.seed;
+            if (this._loading) { Game.world = m.world; return; }
+            Game.world = m.world;
+            Menu.hide();
+            this.setStatus('Building the world...');
+            const has = Save.guestRead(m.seed);
+            if (Game.canvas) Game.startNewGame(has); else { this._loading = true; Game.init(has, () => { this._loading = false; }); }
+            return;
         }
-    },
-
-    broadcastGlobal(eventName, data, except = null) {
-        if (!this.isHost) return;
-        for (const conn of this.connections) if (conn !== except) conn.send({ type: 'global', event: eventName, data });
-    },
-
-    sendToHost(data) {
-        if (this.isClient && this.hostConnection?.open) this.hostConnection.send(data);
-    },
-
-    // What a client changed goes out once for each picture and not one by one
-    _later: {},
-    later(name, id, prop, value) {
-        ((this._later[name] ||= {})[id] ||= {})[prop] = value;
-    },
-    act(data) {
-        this.flush();
-        this.sendToHost({ type: 'action', ...data });
-    },
-    flush() {
-        const patches = [];
-        for (const name in this._later) for (const id in this._later[name]) patches.push([name, id, this._later[name][id]]);
-        this._later = {};
-        if (patches.length) this.sendToHost({ type: 'action', actionType: 'patch', patches });
-    },
-
-    // A client has built its world and needs what happened since
-    ready() {
-        this.sendToHost({ type: 'ready' });
-    },
-
-    handleClientData(conn, data) {
-        if (!this.isHost) return;
-        if (data.type === 'input') SpatialSyncDB.updateRemotePlayer(conn.peer, data.players);
-        else if (data.type === 'action') SpatialSyncDB.handleClientAction(conn.peer, data);
-        else if (data.type === 'event') World.hear(data.event, data.data, conn);
-        else if (data.type === 'ready') {
-            conn.send({ type: 'global', event: 'snapshot', data: { collections: SpatialSyncDB.snapshot(), players: SpatialSyncDB.players.filter(p => p.id.split(':')[0] !== conn.peer).map(p => SpatialSyncDB.plain(p)), time: Survival.clock() } });
-            conn.ready = true;
-        }
-    },
-
-    handleHostData(data) {
-        if (!this.isClient) return;
-        if (data.type === 'sync') { if (Game.running) SpatialSyncDB.applyPatches(data.patches); return; }
-        if (data.type !== 'global') return;
-        const d = data.data;
-        if (data.event === 'init') {
-            World.seed = d.seed;
-            Menu.open = null;
-            if (Game.canvas) Game.startNewGame(); else Game.init();
-        } else if (data.event === 'snapshot') {
-            SpatialSyncDB.restore(d.collections);
-            for (const p of d.players) Object.assign(SpatialSyncDB.player(p.id), p);
+        if (!Game.running) return;
+        if (m.t === 'snapshot') {
+            Seats.each(() => { Game.closeMenus(); });
+            SpatialSyncDB.restore(m.collections);
+            for (let i = SpatialSyncDB.players.length - 1; i >= 0; i--) if (!Seats.mine(SpatialSyncDB.players[i].id)) SpatialSyncDB.players.splice(i, 1);
+            for (const p of m.players) Object.assign(SpatialSyncDB.player(p.id), p);
             Voxels.redo();
-            Survival.setClock(d.time);
-        } else if (data.event === 'time') Survival.setClock(d);
-        else if (data.event === 'message') Seats.each(() => Game.showMessage(d.text, d.time));
-        else if (data.event === 'fx') Effects.play(d);
+            Survival.setClock(m.time, true);
+            // The vehicle one sat on is another object now, and one may have slid off it
+            Seats.each(() => { if (Player.ride) { const v = World.vehicles.byId(Player.ride.id); Player.ride = null; Player.state = 'idle'; if (v) Vehicles.enter(v); } });
+            this.waiting = false;
+            this.setStatus('');
+            Menu.write();
+        } else if (m.t === 'sync') SpatialSyncDB.applyPatches(m.p);
+        else if (m.t === 'time') Survival.setClock(m.time);
+        else if (m.t === 'message') World.show(m.text, m.time, m.x ?? null);
+        else if (m.t === 'fx') Effects.play(m.d);
+        else if (m.t === 'look') m.looks.forEach((v, i) => { if (Seats.list[i]) Seats.list[i].look = v; });
+        else if (m.t === 'took') { const then = this._takes.get(m.id); this._takes.delete(m.id); if (then) Seats.with(then.seat, () => { if (m.ok) then.f(); else Game.showMessage('Someone was faster.', 1.5); }); }
+    },
+
+    sendToHost(m) { if (this.isClient) this.host?.send(m); },
+    // A guest has built its world and needs what happened since
+    ready() { this.sendToHost({ t: 'ready' }); },
+
+    // What a guest changed goes out together and not one by one
+    _later: {},
+    later(name, id, prop, value, old) {
+        const o = (this._later[name] ||= {})[id] ||= {};
+        if (Guard.DELTA[name]?.includes(prop)) { o[prop] ||= { by: 0 }; o[prop].by += value - (old || 0); } else o[prop] = value;
+    },
+    act(m) { this.flush(); this.sendToHost(m); },
+    flush() {
+        const p = [];
+        for (const name in this._later) for (const id in this._later[name]) p.push([name, id, this._later[name][id]]);
+        this._later = {};
+        if (p.length) this.sendToHost({ t: 'patch', p });
+    },
+
+    // Something only one can have. A guest asks the host who was first.
+    _takes: new Map(),
+    take(col, e, f) {
+        if (!this.isClient) { if (col.remove(e)) f(); return; }
+        if (!col.byId(e.id) || this._takes.has(e.id)) return;
+        this._takes.set(e.id, { f, seat: Seats.cur });
+        this.act({ t: 'take', c: col.kind, id: e.id });
+        SpatialSyncDB._isApplyingPatch = true;
+        col.remove(e);
+        SpatialSyncDB._isApplyingPatch = false;
+    },
+
+    // After each picture
+    tick(now) {
+        if (!this.online || now - (this._sent || 0) < this.EVERY) return;
+        this._sent = now;
+        if (this.isHost) { SpatialSyncDB.compileAndBroadcastPatches(); return; }
+        if (this.waiting) return;
+        this.flush();
+        this.report(now);
+    },
+    report(now = performance.now(), always = false) {
+        const players = Seats.list.map(s => Seats.with(s, () => Player.shown())), text = JSON.stringify(players);
+        // Who stands still has nothing to tell
+        if (!always && text === this._told && now - this._toldAt < 1000) return;
+        this._told = text; this._toldAt = now;
+        this.sendToHost({ t: 'input', players });
     }
 };

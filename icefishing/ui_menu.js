@@ -2,8 +2,10 @@
 
 const UIMenu = {
     // Shared dimensions
-    width: 620,
-    height: 320,
+    get width() { return Seats.cur?.tall ? 560 : 620; },
+    get height() { return Seats.cur?.tall ? 400 : 320; },
+    // Letters in this size, larger on a phone
+    font(px, bold = false) { return `${bold ? 'bold ' : ''}${Math.round(px * (Seats.cur?.small ? 1.35 : 1))}px monospace`; },
     slotSize: 52,
     gap: 4,
 
@@ -23,28 +25,35 @@ const UIMenu = {
 
     // What something is, below or above it
     tip(ctx, x, y, title, lines, canvasW, canvasH) {
-        ctx.font = 'bold 13px monospace';
+        // In lines that fit
+        lines = lines.flatMap(l => { const out = ['']; for (const w of String(l).split(' ')) { const t = out[out.length - 1]; if (t && (t + ' ' + w).length > (Seats.cur?.small ? 46 : 90)) out.push(w); else out[out.length - 1] = t ? t + ' ' + w : w; } return out; });
+        ctx.font = this.font(13, true);
         let w = ctx.measureText(title).width;
-        ctx.font = '11px monospace';
+        ctx.font = this.font(11);
         for (const l of lines) w = Math.max(w, ctx.measureText(l).width);
         w += 20;
-        const h = 26 + lines.length * 15, tx = Math.max(6, Math.min(canvasW - w - 6, x - w / 2)), ty = y - h - 34 < 4 ? y + 34 : y - h - 34;
+        const k = Seats.cur?.small ? 1.35 : 1;
+        const h = (26 + lines.length * 15) * k, tx = Math.max(6, Math.min(canvasW - w - 6, x - w / 2)), ty = y - h - 34 < 4 ? y + 34 : y - h - 34;
         ctx.fillStyle = '#0c1424'; ctx.strokeStyle = this.colors.border; ctx.lineWidth = 1;
         ctx.fillRect(tx, ty, w, h); ctx.strokeRect(tx, ty, w, h);
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#ffcc66'; ctx.font = 'bold 13px monospace'; ctx.fillText(title, tx + 10, ty + 17);
-        ctx.fillStyle = '#b8c8d8'; ctx.font = '11px monospace';
-        lines.forEach((l, i) => ctx.fillText(l, tx + 10, ty + 33 + i * 15));
+        ctx.fillStyle = '#ffcc66'; ctx.font = this.font(13, true); ctx.fillText(title, tx + 10, ty + 17 * k);
+        ctx.fillStyle = '#b8c8d8'; ctx.font = this.font(11);
+        lines.forEach((l, i) => ctx.fillText(l, tx + 10, ty + (33 + i * 15) * k));
     },
 
     // Helper to calculate Y position to bottom-align with a 100px margin
     calculateYPosition(canvasW, canvasH) {
-        return canvasH - this.height - 100;
+        return Seats.cur.tall ? this.above(canvasW, canvasH, this.height) : canvasH - this.height - 100;
+    },
+    // So that it ends over the bag
+    above(canvasW, canvasH, h) {
+        return Inventory.getLayout(canvasW, canvasH).startY - 24 - h;
     },
 
     // Left edge of what is next to the inventory
     besideX(canvasW, w) {
-        return (canvasW - (Inventory.WIDTH + 24 + w)) / 2 + Inventory.WIDTH + 24;
+        return Seats.cur.tall ? (canvasW - w) / 2 : (canvasW - (Inventory.WIDTH + 24 + w)) / 2 + Inventory.WIDTH + 24;
     },
 
     renderMenuBase(ctx, canvasW, canvasH, title, sourceObject) {
@@ -78,7 +87,7 @@ const UIMenu = {
         ctx.font = '14px monospace';
         ctx.fillText(label, x + 15, y + 55);
 
-        const itemsPerRow = 8;
+        const itemsPerRow = Seats.cur.tall ? 7 : 8;
         const slotsBounds = []; // Array of slot positions for clicking
 
         for (let i = 0; i < items.length; i++) {

@@ -124,7 +124,7 @@ let Shop = {
                 c.fillStyle = '#aaa'; c.font = 'bold 12px monospace'; c.fillText('SOLD', sx + size / 2, sy + size / 2 + 4);
             } else {
                 if (!can) { c.fillStyle = 'rgba(255,0,0,0.3)'; c.fillRect(sx, sy, size, size); }
-                c.font = '10px monospace';
+                c.font = UIMenu.font(10);
                 if (s.count > 1) { c.fillStyle = '#cde'; c.fillText('x' + s.count, sx + size - 11, sy + 12); }
                 c.fillStyle = can ? '#ffaa44' : '#ff4444'; c.fillText(`$${price}`, sx + size / 2, sy + size + 12);
             }

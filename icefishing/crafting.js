@@ -86,7 +86,7 @@ let Crafting = {
             keys.forEach((key, j) => {
                 Inventory.renderItemIcon(c, { id: key }, x0 - 1, sy + size + 3 + j * 13, 13);
                 c.fillStyle = Inventory.hasItem(key, recipe.cost[key]) ? '#a3d2ca' : '#ff7b54';
-                c.font = '10px monospace';
+                c.font = UIMenu.font(10);
                 c.fillText(recipe.cost[key], x0 + 15, sy + size + 13 + j * 13);
             });
         });

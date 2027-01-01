@@ -13,7 +13,12 @@ let ChestUI = {
     // UI bounds for click detection
     ui: { x: 0, y: 0, w: 0, h: 0 },
 
+    // Two at the same chest would each put back what the other took
+    user(c) { const me = Seats.idOf(Seats.cur); return c.id && SpatialSyncDB.players.find(p => p.busy === c.id && p.id !== me && !p.dead); },
+
     open(container, isTombstone = false, title = null) {
+        const other = this.user(container);
+        if (other) { Game.showMessage(`${other.name || 'Someone'} is looking into it.`, 1.5); return; }
         this.currentChest = container;
         this.isLocked = this.isTombstone = isTombstone;
         this.title = title || (isTombstone ? 'TOMBSTONE' : container.loot ? 'TREASURE' : 'CHEST');
@@ -31,6 +36,9 @@ let ChestUI = {
         if (c?.loot && !c.inventory.some(i => i)) { World.chests.remove(c); World.fx('poof', c.x, c.y + 10); }
     },
 
+    // Someone else may have taken it away
+    gone() { const c = this.currentChest; return !!c && ![World.chests, World.tombstones, World.vehicles].some(l => l.byId(c.id) === c); },
+
     // Check if tombstone is empty and auto-destroy
     checkTombstoneEmpty() {
         if (!this.isTombstone || !this.currentChest || this.currentChest.inventory.some(item => item)) return;
@@ -43,7 +51,7 @@ let ChestUI = {
 
     getLayout(canvasW, canvasH) {
         const totalW = this.COLS * (this.SLOT_SIZE + this.GAP), totalH = this.ROWS * (this.SLOT_SIZE + this.GAP) + 30;
-        return { startX: UIMenu.besideX(canvasW, totalW) + 8, startY: canvasH - 100 - totalH - 15, totalW, totalH };
+        return { startX: UIMenu.besideX(canvasW, totalW) + 8, startY: Seats.cur.tall ? UIMenu.above(canvasW, canvasH, totalH + 15) : canvasH - 100 - totalH - 15, totalW, totalH };
     },
     slots() {
         const { startX, startY } = this.getLayout(Seats.cur.uiW, Seats.cur.uiH), out = [], me = this, step = this.SLOT_SIZE + this.GAP;
@@ -96,10 +104,10 @@ let ChestUI = {
         ctx.fillStyle = grave ? '#cc8888' : '#88cc88';
         ctx.font = 'bold 16px monospace';
         ctx.fillText(this.title, startX, startY + 20);
-        const b = this.ui.all = { x: startX + totalW - 134, y: startY + 1, w: 130, h: 24 };
+        const b = this.ui.all = { x: startX + totalW - 134, y: startY - 2, w: 130, h: 27 };
         ctx.fillStyle = grave ? '#553030' : '#2f5526'; ctx.fillRect(b.x, b.y, b.w, b.h);
         ctx.fillStyle = '#fff'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
-        ctx.fillText(`TAKE ALL (${Controls.label(Seats.cur.pointer === 'pad' ? 'KeyB' : 'KeyF')})`, b.x + b.w / 2, b.y + 16);
+        ctx.fillText(Seats.cur.pointer === 'touch' ? 'TAKE ALL' : `TAKE ALL (${Controls.label(Seats.cur.pointer === 'pad' ? 'KeyB' : 'KeyF')})`, b.x + b.w / 2, b.y + 16);
         ctx.textAlign = 'left';
         for (const o of this.slots()) Slots.draw(ctx, o, grave ? 'rgba(50,30,30,0.8)' : 'rgba(40,50,30,0.8)', grave ? 'rgba(120,60,60,0.6)' : 'rgba(60,100,40,0.6)');
     }
