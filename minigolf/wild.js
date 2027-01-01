@@ -577,6 +577,29 @@ export const MORE = {
     const { d } = b, W = b.r(1.6, 1.85), L = b.r(3, 3.3), q = b.maybe(.5) ? 1 : -1, o = [.5, .42, .36, .31][d], s = .75; start(b); const p = b.line(L, { w: W, flat: true }), u = s + b.r(1, 1.2)
     b.bar(p, s, -q * W / 2, u, q * (W / 2 - o)); b.cup(p, s + b.r(.95, 1.15), -q * W * b.r(.24, .32)); if (d > 1) p.opens[1].push(q > 0 ? [0, W * .36] : [-W * .36, 0])
   } },
+  berth: { name: 'The berth', make(b) {
+    // The cup lies in a berth beside the way, and across from it a slanted board sends the ball in there.
+    const { d } = b, h = b.r(.58, .66), X = b.r(1.45, 1.6), D = .68, o = [.84, .74, .64, .58][d], m = X * b.r(.2, .35), q = b.maybe(.5) ? 1 : -1, k = [.42, .38, .34, .3][d]; start(b)
+    const p = b.shape([[-X, -h], [X, -h], [X, h], [m + o / 2, h], [m + o / 2, h + D], [m - o / 2, h + D], [m - o / 2, h], [-X, h]].map(([s, t]) => [s, t * q])), c = p.mid + m
+    b.cup(p, c, b.t(q * (h + D - .3))); b.bar(p, c - k / 2, b.t(-q * h), c + k / 2, b.t(-q * (h - k))); if (d > 1) b.post(p, c - o / 2 - .5, b.t(q * .1), .07)
+  } },
+  swell: { name: 'The swell', make(b) {
+    // Waves that run across at a slant. Each of them takes the ball a bit to the side.
+    const { d } = b, W = b.w + .6, n = 2 + (d > 1), L = n * .85 + 1.55, q = b.maybe(.5) ? 1 : -1, h = .085 + d * .014; start(b); const p = b.line(L, { w: W, flat: true })
+    for (let i = 0; i < n; i++) for (let j = 0, N = Math.ceil(W / .2); j <= N; j++) { const t = (j / N - .5) * W; p.bumps.push({ s: .7 + i * .85 + q * t * .55, t, rs: .3, rt: .3, h }) }
+    b.cup(p, L - .42, q * W * b.r(.12, .26)); if (d > 1) b.open(p, -q * b.m, L * .4, L * .75)
+  } },
+  cloister: { name: 'The cloister', make(b) {
+    // A way around a closed yard. To the left or to the right, and the cut corners help.
+    const { d } = b, X = b.r(1.3, 1.42), k = b.r(.56, .64), q = b.maybe(.5) ? 1 : -1; start(b); const p = b.shape(box(X, X, b.r(.4, .5)), [], { enter: Math.min(b.w, 1.2) })
+    b.block(p, p.mid, 0, k * 2, k * 2, .17, 'yard'); b.cup(p, p.mid + (X + k) / 2, q * b.r(0, .45)); if (d) b.post(p, p.mid + b.r(-.3, .3), q * (X + k) / 2, .08 + d * .012); if (d > 2) b.post(p, p.mid + b.r(-.3, .3), -q * (X + k) / 2, .08)
+  } },
+  halls: { name: 'The two halls', make(b) {
+    // Two halls that touch at a corner, and there is the doorway: one goes through it at a slant.
+    const { d } = b, X = b.r(.95, 1.1), Z = b.r(.72, .82), o = [.62, .54, .47, .42][d], q = b.maybe(.5) ? 1 : -1, A = b.r(1.5, 1.7), B = b.r(1.3, 1.5); start(b)
+    const p = b.shape([[-X, -Z], [X, -Z], [X, Z - o], [X + A, Z - o], [X + A, Z - o + B], [X - o, Z - o + B], [X - o, Z], [-X, Z]].map(([s, t]) => [s, t * q]))
+    b.cup(p, p.mid + X + A * b.r(.4, .7), b.t(q * (Z - o + B * b.r(.35, .65)))); if (d > 1) b.post(p, p.mid + X + .22, b.t(q * (Z + .35)), .07)
+  } },
   around: { name: 'Once around', make(b) {
     // A steep hill in the middle of a dish, and the cup behind it. The edge leans in, so that
     // a ball goes around the hill like a moon: to the left or to the right of it, never over it.

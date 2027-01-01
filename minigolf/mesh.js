@@ -170,6 +170,7 @@ export function course(hole, mat, look) {
   const top = col(look.block), side = col(look.block).multiplyScalar(.72)
   for (const b of hole.boxes) {
     if (b.look === 'none') continue
+    if (b.look === 'yard') { yard(rest, b, look); continue }
     const y = b.y + b.h, c = b.c
     rest.up([c[0][0], y, c[0][1]], [c[1][0], y, c[1][1]], [c[2][0], y, c[2][1]], top); rest.up([c[0][0], y, c[0][1]], [c[2][0], y, c[2][1]], [c[3][0], y, c[3][1]], top)
     for (let i = 0; i < 4; i++) { const a = c[i], d = c[(i + 1) % 4]; rest.quad([a[0], y, a[1]], [d[0], y, d[1]], [d[0], b.y - .02, d[1]], [a[0], b.y - .02, a[1]], side) }
@@ -331,6 +332,18 @@ export function sign(hole, look, mat) {
   face.position.z = .022; g.add(solid(new BoxGeometry(.46, .385, .035), wood, 0, 0, 0), face, solid(new CylinderGeometry(.025, .03, h, 8), wood, 0, -h / 2, -.03))
   g.position.set(at[0], y + .3, at[1]); g.rotation.y = -a - Math.PI / 2 - at[2] * -.3
   return g
+}
+// A yard with a low wall around it: grass, and a clipped bush in each corner.
+function yard(heap, { c, y, h }, look) {
+  const at = (u, v, up) => { const m = (1 - u) / 2, n = (1 - v) / 2, [p, q, r, s] = c; return [(p[0] * m + q[0] * (1 - m)) * n + (s[0] * m + r[0] * (1 - m)) * (1 - n), y + up, (p[1] * m + q[1] * (1 - m)) * n + (s[1] * m + r[1] * (1 - m)) * (1 - n)] }
+  const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]], stone = col(look.edge), side = col(look.edge).multiplyScalar(.8), grass = col('#5f9a4a'), low = h - .05, k = .86
+  ring.forEach(([u, v], i) => {
+    const [e, f] = ring[(i + 1) % 4]
+    heap.up(at(u, v, h), at(e, f, h), at(e * k, f * k, h), stone); heap.up(at(u, v, h), at(e * k, f * k, h), at(u * k, v * k, h), stone)
+    heap.quad(at(u, v, h), at(e, f, h), at(e, f, -.02), at(u, v, -.02), side); heap.quad(at(e * k, f * k, h), at(u * k, v * k, h), at(u * k, v * k, low), at(e * k, f * k, low), side)
+    for (let j = 0; j < 7; j++) { const g = (j + .5) / 7 * TAU, l = (j + 1.5) / 7 * TAU, x = u * .55, z = v * .55, r = .2; heap.up(at(x + Math.cos(g) * r, z + Math.sin(g) * r, low), at(x + Math.cos(l) * r, z + Math.sin(l) * r, low), at(x, z, low + .26), col(j % 2 ? '#2f6b3c' : '#3a7a45')) }
+  })
+  heap.up(at(-k, -k, low), at(k, -k, low), at(k, k, low), grass); heap.up(at(-k, -k, low), at(k, k, low), at(-k, k, low), grass)
 }
 // A turntable: turf like the rest, in two shades, so that one sees it turn.
 export function table(z, look, mat) {
