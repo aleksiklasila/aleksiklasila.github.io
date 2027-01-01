@@ -125,6 +125,14 @@ function tube(h, b, ink) {
   }
 }
 
+// Ground: rows of points, smooth all over. inks: a color for each of them.
+function field(h, b, c) {
+  const { field: l, inks } = b, at = h.n, w = l[0].length, p = (j, i) => l[Math.max(0, Math.min(l.length - 1, j))][Math.max(0, Math.min(w - 1, i))]
+  const turned = cross(sub(p(1, 0), p(0, 0)), sub(p(0, 1), p(0, 0)))[1] < 0
+  l.forEach((row, j) => row.forEach((o, i) => { let n = unit(cross(sub(p(j + 1, i), p(j - 1, i)), sub(p(j, i + 1), p(j, i - 1)))); if (n[1] < 0) n = n.map(v => -v); h.corner(...o, ...n, o[0], -o[2], inks ? inks[j][i] : c, o[0] + n[0], o[1] + n[1], o[2] + n[2]) }))
+  for (let j = 0; j + 1 < l.length; j++) for (let i = 0; i + 1 < w; i++) { const a = at + j * w + i, e = a + 1, f = a + w, g = f + 1; turned ? h.idx.push(a, e, f, e, g, f) : h.idx.push(a, f, e, e, f, g) }
+}
+
 // A lump inside its box: a round one with corners cut at random. Its edges
 // are worn, as those of rock and packed snow are.
 function rock(h, b, c) {
@@ -229,7 +237,7 @@ function sack(h, b, c) {
 
 // { material: { pos, nor, uv, col, idx, mid } }
 export function shapes(map, world) {
-  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull && !l.sack))
+  const out = {}, moved = apart(map.looks.filter(l => !l.rock && !l.tube && !l.beam && !l.shell && !l.hull && !l.sack && !l.field))
   for (const l of map.looks) {
     const h = out[l.gate === undefined ? l.m : `${l.m}#${l.gate}`] ??= new Heap(), c = ink(l.c || '#ffffff')
     if (l.rock) rock(h, l, c)
@@ -238,6 +246,7 @@ export function shapes(map, world) {
     else if (l.shell) shell(h, l, c)
     else if (l.hull) hull(h, l, c)
     else if (l.sack) sack(h, l, c)
+    else if (l.field) field(h, l, c)
     else box(h, l, c, world, moved.get(l))
   }
   return out

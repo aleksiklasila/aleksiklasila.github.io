@@ -189,7 +189,7 @@ function far(big) {
 }
 
 // ---- steps and hits, by what is underneath
-export const GROUND = { deck: 'metal', grate: 'metal', steel: 'metal', plate: 'metal', panel: 'metal', corr: 'metal', paint: 'metal', hazard: 'metal', rust: 'metal', scrap: 'metal', vent: 'metal', planks: 'wood', crate: 'wood', sand: 'dirt', dirt: 'dirt', gravel: 'dirt', cloth: 'dirt', snow: 'snow', concrete: 'stone', brick: 'stone', plaster: 'stone', rock: 'stone', dark: 'stone' }
+export const GROUND = { deck: 'metal', grate: 'metal', steel: 'metal', plate: 'metal', panel: 'metal', corr: 'metal', paint: 'metal', hazard: 'metal', rust: 'metal', scrap: 'metal', vent: 'metal', planks: 'wood', crate: 'wood', grass: 'dirt', leaf: 'dirt', sand: 'dirt', dirt: 'dirt', gravel: 'dirt', cloth: 'dirt', snow: 'snow', concrete: 'stone', brick: 'stone', plaster: 'stone', rock: 'stone', dark: 'stone' }
 // A step is a heel and then a toe. Both have to be heard on a phone, so most of it is above 300.
 // What all grounds share: a soft sole, mostly between 200 and 500 as in other shooters.
 const sole = (b, at, v, r) => { thump(b, 130 * r, 82 * r, .012, .035, v * .2, { at }); noise(b, 'band', 310 * r, 240, .04, v, { at, q: 1 }) }

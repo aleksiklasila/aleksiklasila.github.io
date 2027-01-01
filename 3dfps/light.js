@@ -98,7 +98,7 @@ export class Light {
     r.setRenderTarget(out); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(null)
     let jobs = 0, whole = false
     const rest = async () => { if (++jobs % 6 === 0) { r.toneMapping = tone; await this.done(); r.toneMapping = 0 } }
-    const cut = map.levels
+    const cut = map.hilly ? [-50] : map.levels
     try {
       for (let i = 0; i < SKY; i++) {
         const d = ball(i, SKY)
@@ -112,7 +112,7 @@ export class Light {
       for (let j = 0; j < cut.length; j++) for (let i = 0; i < NEAR; i++) {
         const d = ball(i, NEAR * 2)
         look(d); u.kind.value = 1; u.much.value = 4 / NEAR / 2; u.low.value = cut[j]; u.high.value = cut[j + 1] ?? 1e3
-        pass(cam, cut[j] + 3.2)
+        pass(cam, map.hilly ? 1e3 : cut[j] + 3.2)
         await rest()
         if (!still()) return null
       }

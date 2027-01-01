@@ -149,6 +149,10 @@ export function materials() {
     for (const x of [130, 190]) { const f = g.createLinearGradient(x, 0, x + 34, 0); f.addColorStop(0, 'rgba(50,40,30,0)'); f.addColorStop(.5, 'rgba(50,40,30,.3)'); f.addColorStop(1, 'rgba(50,40,30,0)'); g.fillStyle = f; g.fillRect(x, 0, 34, h) }
     grain(g, w, h, r, 18)
   }), 8)]
+  // Grass, in tufts. Leaves are the same from nearer, and darker between.
+  const green = (bg, n, long, a) => (g, w, h, r) => { fill(g, w, h, bg); spots(g, w, h, r, 40, '96,104,70', 80, .22); spots(g, w, h, r, 34, '246,246,214', 60, .24); g.lineCap = 'round'; for (let i = 0; i < n; i++) { const x = r() * w, y = r() * h, s = long * (.5 + r()), t = (r() - .5) * s, v = r() < .5 ? `rgba(58,70,34,${a * (.4 + r())})` : `rgba(255,255,220,${a * (.3 + r() * .8)})`; for (const ox of [0, w, -w]) for (const oy of [0, h, -h]) { if (x + ox < -30 || x + ox > w + 30 || y + oy < -30 || y + oy > h + 30) continue; g.strokeStyle = v; g.lineWidth = 2 + s * .12; g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox, y + oy - s * .6, x + ox + t, y + oy - s); g.stroke() } } grain(g, w, h, r, 9) }
+  m.grass = [texture(draw(512, 512, green('#d9ddc4', 520, 15, .2)), 6)]
+  m.leaf = [texture(draw(256, 256, green('#cfd6b8', 420, 20, .34)), 2.2)]
   m.rock = [texture(draw(512, 512, (g, w, h, r) => { fill(g, w, h, '#c6c8c8'); spots(g, w, h, r, 50, '96,100,104', 90, .34); spots(g, w, h, r, 40, '238,240,240', 50, .34); cracks(g, w, h, r, 22, 'rgba(46,50,54,.5)'); grain(g, w, h, r, 20) }), 4)]
   m.scrap = [texture(draw(512, 512, (g, w, h, r) => {
     fill(g, w, h, '#8d847c')

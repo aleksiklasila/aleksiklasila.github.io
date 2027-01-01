@@ -55,7 +55,8 @@ export class Hud {
     for (const b of map.solids.filter(b => (b.m || !b.thin) && b.y2 < 12 && b.y2 > low - .6).sort((p, q) => p.y2 - q.y2)) {
       const flat = b.y2 - b.y1 < .6, h = b.y2
       g.fillStyle = b.step ? '#8b9da0' : flat || b.ground ? h < -1 ? '#26363d' : h < 1 ? '#41555c' : h < 5 ? '#5d747b' : '#7b9198' : '#1b262b'
-      if (!flat && h - b.y1 > 2 && h > 3.4 && h < 3.7) g.fillStyle = '#12191d'
+      if (b.land) { const k = Math.max(0, Math.min(1, (h + 3) / 8)), v = b.m === 'gravel' ? 26 : 0; g.fillStyle = `rgb(${40 + k * 96 + v},${58 + k * 92 + v},${60 + k * 74 + v})` }
+      if (!b.land && !flat && h - b.y1 > 2 && h > 3.4 && h < 3.7) g.fillStyle = '#12191d'
       g.fillRect((b.x1 - x1) * s, (b.z1 - z1) * s, Math.max(1.5, (b.x2 - b.x1) * s), Math.max(1.5, (b.z2 - b.z1) * s))
     }
     return { c, s, x1, z1 }
