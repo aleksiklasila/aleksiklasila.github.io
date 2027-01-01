@@ -85,6 +85,8 @@ export class Buddy extends Brain {
       this.goalFor = this.near?.length ? .45 : .9
       const to = this.choose(g), near = nav.closest(p.x, p.y, p.z, 3), a = near < 0 ? nav.closest(p.x, p.rung ? p.rung.y1 : p.y, p.z, 6) : near, b = nav.closest(to.x, to.y, to.z, 3, true), l = this.near || []
       this.way = a === b ? [] : nav.path(a, b, v => { let c = 0; for (const q of l) { const d = Math.abs(nav.x[v] - q.x) + Math.abs(nav.z[v] - q.z); if (d < 3) c += (3 - d) * 2.5 } return c + (g.map.traps && g.stage.burns({ x: nav.x[v], y: nav.y[v], z: nav.z[v] }, .3, 1.6) ? 8 : 0) })
+      // On top of something that no way leads down from: off it, to the nearest ground.
+      if (!this.way && a >= 0 && !nav.main[a]) { const v = nav.closest(p.x, p.y - .6, p.z, 6, true); if (v >= 0) this.way = [{ x: nav.x[v], y: nav.y[v], z: nav.z[v], kind: 0 }] }
       this.k = 0; this.camp = 0
     }
     this.flee = tight.length > 1 || tight.length && p.hp < 35 && !g.gun(p).melee ? .5 : Math.max(0, this.flee - STEP)

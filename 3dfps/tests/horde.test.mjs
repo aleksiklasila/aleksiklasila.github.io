@@ -292,3 +292,17 @@ test('a short game goes all the way as well, and at the end one has to get out',
     assert.equal(g.over?.team, 1, site)
   }
 })
+
+test('a guest sees the same stages in a short game, and the way out at its end', () => {
+  for (const site of ['cube', 'tunnel']) {
+    const g = game(site, 2, { goal: 10 }), m = new Mirror(JSON.parse(welcome(g, g.people[1].id)), () => { }, () => { }, prepare(site, g.map.seed))
+    for (let n = 1; n <= 10; n++) {
+      g.events.length = 0; g.time++; g.round = n; g.queue = []; g.clear()
+      m.hear(JSON.parse(told(g.events, [g.people[1].id]))); m.hear(JSON.parse(state(g)))
+      assert.deepEqual([m.stage.n, m.stage.was, m.round], [g.stage.n, g.stage.was, g.round], `${site}: round ${n}`)
+      assert.deepEqual(m.stage.state, g.stage.state, `${site}: gates after round ${n}`)
+      assert.equal(m.map.regions.indexOf(m.stage.newest()), g.map.regions.indexOf(g.stage.newest()))
+    }
+    assert.equal(m.stage.n, 21); assert.ok(m.map.exit)
+  }
+})
