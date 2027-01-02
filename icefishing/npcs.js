@@ -21,7 +21,7 @@ const NPCs = {
         // The rare ones
         lost_miner: { name: 'Lost Miner', w: 24, h: 50, hp: 66, speed: 54, at: 30, dmg: 7, cool: 1.4, pic: [42, 60], fly: true, cold: 14, cause: 'Taken by the lost miner', blood: '#b0e8f8' },
         ore_golem: { name: 'Ore Golem', w: 52, h: 70, hp: 210, speed: 30, at: 54, dmg: 24, cool: 2, pic: [72, 78], cause: 'Crushed by an ore golem', blood: '#b08a6a' },
-        mimic: { name: 'Mimic', w: 36, h: 30, hp: 120, speed: 125, at: 32, dmg: 19, cool: 0.9, pic: [50, 47], hop: 215, cause: 'Eaten by a chest', blood: '#c04060' },
+        mimic: { name: 'Mimic', w: 36, h: 30, hp: 120, speed: 105, at: 36, dmg: 19, cool: 0.9, pic: [50, 47], jump: 350, cause: 'Eaten by a chest', blood: '#c04060' },
         frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true, shine: [0.4, 0.75, 1], glow: '90,190,255' },
         bone_lord: { name: 'Bone Lord', w: 44, h: 84, hp: 380, speed: 58, at: 58, dmg: 17, cool: 1.5, pic: [80, 112], jump: 420, cause: 'Slain by the Bone Lord', blood: '#e8e0c0', boss: true, shine: [1, 0.85, 0.5], glow: '240,210,130' },
         pit_brute: { name: 'Pit Brute', w: 50, h: 82, hp: 500, speed: 52, at: 60, dmg: 22, cool: 1.8, pic: [88, 112], jump: 420, cause: 'Trampled by the Pit Brute', blood: '#d08050', boss: true, shine: [1, 0.5, 0.3], glow: '255,110,60' }
@@ -168,8 +168,10 @@ const NPCs = {
         }
         if (go && k.fly) { n._go = go * 0.6; this.fly(n, k, null, speed, dt); return; }
         // It does not turn around at once
-        if (go && n.vx && Math.sign(go) !== Math.sign(n.vx) && n._turn > 0) go = Math.sign(n.vx) * Math.abs(go);
-        else if (go && Math.sign(go) !== Math.sign(n.vx)) n._turn = n.type === 'wolf' ? 0.25 : 0.5;
+        // (by the way it walked itself: who is thrown back comes on again)
+        if (go && n._way && Math.sign(go) !== n._way && n._turn > 0) go = n._way * Math.abs(go);
+        else if (go && Math.sign(go) !== n._way) n._turn = n.type === 'wolf' ? 0.25 : 0.5;
+        n._way = Math.sign(go);
         this.move(n, k, go * speed, dt, target);
     },
 
@@ -197,9 +199,9 @@ const NPCs = {
             if (dist > 480) n.aggro = false;
             // Struck, it is gone, and stands behind one
             if (n._kick && p) {
-                n._kick = 0; n.wind = 0; n._cool = 0.9;
+                n._kick = 0; n.wind = 0; n._cool = 0.45;
                 World.fx('poof', n.x, n.y + 10);
-                n.x = p.x + (Math.sign(p.x - n.x) || 1) * 95;
+                n.x = p.x + (Math.sign(p.x - n.x) || 1) * 62;
                 n.facing = Math.sign(p.x - n.x) || 1;
                 return true;
             }
@@ -390,7 +392,7 @@ const NPCs = {
         if (n.type === 'ore_golem') much = Math.max(1, much * 0.4);
         n.hp = n.hp - much;
         n.aggro = true;
-        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'ore_golem' ? 20 : n.type === 'polar_bear' || k.plate ? 120 : 260);
+        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'ore_golem' ? 0 : n.type === 'mimic' ? 80 : n.type === 'polar_bear' || k.plate ? 120 : 260);
         n._flash = Survival.time + 0.12;
         World.fx('blood', n.x, n.y + this.KINDS[n.type].h * 0.6, { n: Math.round(much), crit, color: this.KINDS[n.type].blood });
     },
