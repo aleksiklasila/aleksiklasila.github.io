@@ -2,7 +2,7 @@
 const Voxels = {
     SIZE: 4,          // pixels per voxel
     GRID_W: 0,
-    GRID_H: 300,      // voxel rows
+    GRID_H: 440,      // voxel rows
     TOP_Y: 500,       // world Y at voxel row 0
 
     // Tile types
@@ -87,7 +87,7 @@ const Voxels = {
     // Iron and crystals, deep in the ground
     _veins() {
         const rng = World.random(World.seed + 77);
-        for (let i = 0; i < 9000; i++) {
+        for (let i = 0; i < 16500; i++) {
             const vx = Math.floor(rng() * this.GRID_W), deep = rng(), vy = Math.floor(130 + deep * (this.GRID_H - 132));
             const t = rng() < .12 + deep * .15 ? this.CRYSTAL : this.ORE, r = 1.5 + rng() * 2;
             if (this.get(vx, vy) !== this.GROUND || this.get(vx, vy - 14) !== this.GROUND) continue;

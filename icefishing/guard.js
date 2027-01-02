@@ -9,9 +9,11 @@ const Guard = {
         digs: e => e.w > 0 && e.h > 0 && e.w <= 80 && e.h <= 80, quests: e => Number.isInteger(e.n) && !!Quests.LIST[e.n] && e.need > 0
     },
     // Of these only some things can be changed
-    ONLY: { npcs: ['push', 'aggro', 'chill'], quests: [], buildings: ['state', 'ready'], dungeonStates: [] },
+    ONLY: { story: ['help'], stock: [], npcs: ['push', 'aggro', 'chill'], quests: [], buildings: ['state', 'ready'], dungeonStates: [] },
     // Two may change these at once, so how much is sent, and not what is left
-    DELTA: { npcs: ['hp'], quests: ['done'], structures: ['hp'], gates: ['durability'], buildings: ['cash'] },
+    DELTA: { npcs: ['hp'], quests: ['done'], structures: ['hp'], gates: ['durability'], buildings: ['cash'], story: ['food'] },
+    // Of a shop each kind of thing has its own number
+    delta(name, k) { return !!this.DELTA[name]?.includes(k) || name === 'stock' && typeof k === 'string' && k.startsWith('c_'); },
     FX: ['slam', 'poof', 'wood', 'stone', 'build', 'blood', 'gold', 'snow', 'splash', 'boom', 'shot'],
     STATES: ['idle', 'walking', 'climbing', 'chopping', 'fishing', 'sleeping', 'riding', 'dying'],
 
@@ -53,11 +55,11 @@ const Guard = {
     },
     // What is left of a change to e
     patch(name, e, changes) {
-        const out = {}, only = this.ONLY[name], by = this.DELTA[name] || [];
+        const out = {}, only = this.ONLY[name];
         if (!changes || typeof changes !== 'object') return out;
         for (const k of Object.keys(changes).slice(0, 24)) {
             const v = changes[k];
-            if (by.includes(k)) {
+            if (this.delta(name, k)) {
                 // Only so much is there to take, and no more than whole
                 if (Number.isFinite(v?.by) && Number.isFinite(e[k])) out[k] = Math.max(0, Math.min(e.maxHp ?? e.maxDurability ?? e.need ?? 1e4, e[k] + v.by));
                 continue;

@@ -28,6 +28,7 @@
                     <button data-do="more" aria-label="More players">+</button>
                 </div>
                 <button class="small-btn" data-do="split" data-show="split" hidden>SPLIT</button>
+                <button class="small-btn" data-do="world" data-show="preset">DIFFICULTY</button>
                 <button id="host-btn" data-do="online">PLAY ONLINE</button>
                 <button class="small-btn" data-do="settings">SETTINGS</button>
                 <button class="small-btn" data-do="help">CONTROLS</button>
@@ -47,6 +48,7 @@
             </div>
             <button data-do="split" data-show="split" hidden>SPLIT</button>
             <button data-do="invite">INVITE FRIENDS</button>
+            <button data-do="world" data-show="preset">DIFFICULTY</button>
             <button data-do="settings">SETTINGS</button>
             <button data-do="help">CONTROLS</button>
             <button data-do="title">SAVE &amp; QUIT</button>
@@ -99,6 +101,15 @@
             <div id="options"></div>
             <button data-do="full">FULL SCREEN</button>
             <button data-do="defaults">BACK TO DEFAULTS</button>
+            <button data-do="back">BACK</button>
+        </div>
+    </div>
+
+    <div id="world" class="over" hidden>
+        <div class="card mid" role="dialog" aria-label="Difficulty">
+            <h2>DIFFICULTY</h2>
+            <div id="values"></div>
+            <p class="pads" id="world-about"></p>
             <button data-do="back">BACK</button>
         </div>
     </div>
@@ -159,6 +170,7 @@
     <script src="vehicles.js"></script>
     <script src="town.js"></script>
     <script src="moons.js"></script>
+    <script src="story.js"></script>
     <script src="player.js"></script>
     <script src="seats.js"></script>
     <script src="pads.js"></script>

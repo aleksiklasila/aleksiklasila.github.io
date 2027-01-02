@@ -24,6 +24,8 @@ const Game = {
         return { x: worldX - s.camera.x + s.width / 2, y: s.height * 0.6 - worldY + s.camera.y };
     },
 
+    viewY() { return Seats.cur.camera.y; },
+
     init(saved = null, then = null) {
         const startBtn = document.getElementById('start-btn');
         if (startBtn) startBtn.innerText = 'LOADING...';
@@ -76,7 +78,6 @@ const Game = {
         Seats.start(Math.max(1, Math.min(Seats.MAX, Menu.set.players)));
         Survival.init();
         Effects.init();
-        Shop.restock();
         SpatialSyncDB.reset();
         SpatialSyncDB._isApplyingPatch = true;
         this.originX = Difficulty.originX = World.originX();
@@ -93,6 +94,8 @@ const Game = {
         Seats.each(s => {
             this.outfit();
             Player.init(this.originX + 40 + s.i * 24);
+            s.fresh = !saved?.seats[s.i] || saved.seats[s.i].dead;
+            if (s.fresh) Story.place(s.i);
             if (saved?.seats[s.i]) Save.seat(saved.seats[s.i]);
             s.camera.x = Player.x; s.camera.y = Player.y;
             this.showMessage(saved ? saved.world ? `Day ${Survival.dayCount}. Welcome back.` : 'Welcome back. You have what you had.' : `Survive the frozen wilderness. Press ${Controls.label('KeyE')} for inventory.`, 4);
@@ -200,6 +203,7 @@ const Game = {
         NPCs.update(dt);
         Dungeons.update(dt);
         Town.update(dt);
+        Story.update();
         Vehicles.update(dt);
         if (Network.isHost) Build.tick(dt);
         Effects.update(dt);
@@ -275,7 +279,8 @@ const Game = {
         if (Player.stats.thirst < 40) tell('thirsty', `Thirsty! ${key('KeyF')} eats snow (costs warmth). A hole in the ice has more.`);
         if (Player.stats.sleep < 30) tell('sleepy', 'Tired! Sleep in a tent or a cabin.');
         if (Survival.time > 9 && Player.ride === null) tell('town', `Walk through the town: ${key('KeyF')} at the Town Hall gives you work.`);
-        if (Survival.time > 30 && Survival.isNight && !Player.under) tell('night', 'Night! Zombies avoid the light of fires and torches.');
+        if (Story.phase === 'town' && !Story.s.help && !Difficulty.safe && Survival.timeOfDay > 0.68 && Survival.timeOfDay < 0.8 && Moons.stage() < 2) tell('gates', 'Monsters come for the town each night. Close the gates and light the blue fires, or pay helpers at the Town Hall.', 8);
+        if (Survival.time > 30 && Survival.isNight && !Player.under) tell('night', 'Night! Zombies avoid the light of fires and torches. Those who come for the town only fear blue fire.', 6);
         if (Player.under) tell('under', `Climb with ${key('KeyW')}/${key('KeyS')}, jump with ${key('Space')}. A pickaxe digs, also with ${key('KeyW')}/${key('KeyS')}.`, 6);
     },
 
@@ -339,7 +344,7 @@ const Game = {
         ctx.imageSmoothingEnabled = true;
         Assets.sharp = z;
 
-        World.render(ctx, s, Survival.timeOfDay);   // Sky and mountains
+        World.render(ctx, s, Survival.sky);   // Sky and mountains
         Voxels.render(ctx, s);                      // Ground, ice, water, lakebed
         ctx.imageSmoothingEnabled = true;
         Lake.render(ctx, s);
@@ -366,7 +371,7 @@ const Game = {
         // Hurt: the edges turn red. Cold: they turn white.
         const cold = Math.max(0, 1 - Player.stats.warmth / 25), low = Math.max(0, 1 - Player.stats.health / 35), a = Math.max(Player.flash * 0.5, low * (0.3 + Math.sin(Survival.time * 5) * 0.12));
         if (a > 0.02) this.edges(ctx, s, 'red', a);
-        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', (0.25 + Survival.stormIntensity * 0.4) * (Survival.isNight ? 0.4 : 1));
+        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', (0.25 + Survival.stormIntensity * 0.4) * (Survival.isDark ? 0.4 : 1));
         if (cold > 0.02) this.edges(ctx, s, 'white', cold * 0.55);
     },
 
@@ -417,10 +422,10 @@ const Game = {
         // --- Sun: directional light rotating around the player ---
         // timeOfDay: 0=midnight, 0.25=sunrise, 0.5=noon, 0.75=sunset
         // Sun angle: 0.25 (sunrise) -> left (PI), 0.5 (noon) -> up (PI/2), 0.75 (sunset) -> right (0)
-        const sunAngle = Math.PI - (Survival.timeOfDay - 0.25) * Math.PI * 2;
+        const sunAngle = Math.PI - (Survival.sky - 0.25) * Math.PI * 2;
         let sunDirX = Math.cos(sunAngle), sunDirY = -Math.sin(sunAngle); // Negative because screen Y grows downward
         // Keep sun mostly bright during the day, fading entirely at midnight
-        let sun = Math.max(0, Math.sin(Survival.timeOfDay * Math.PI) * 1.5) * (Survival.stormActive ? 0.4 : 1), color = [1, 0.98, 0.92];
+        let sun = Math.max(0, Math.sin(Survival.sky * Math.PI) * 1.5) * (Survival.stormActive ? 0.4 : 1), color = [1, 0.98, 0.92];
         const moon = Moons.now();
         if (moon) {
             // Opposite in the sky to the sun, dimmer than daytime
@@ -443,7 +448,7 @@ const Game = {
         for (const f of World.campfires.near(x0, x1)) if (f.lit) put(f.x, f.y + 15, 400 * flicker, ...(f.isBlue ? [0.3, 0.7, 1] : [1, 0.65, 0.25]), 0.9);
         for (const t of World.torches.near(x0, x1)) if (t.lit) put(t.x, t.y + 20, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const o of World.structures.near(x0, x1)) if (o.kind === 'lamp') put(o.x, o.y + 58, 320, 1, 0.85, 0.55, 0.85); else if (o.kind === 'moon_lamp') put(o.x, o.y + 58, 380, 0.75, 0.55, 1, 0.9);
-        if (Survival.isNight) for (const b of World.buildings.near(x0, x1)) if (b.state === 'done') put(b.x, b.y + (b.kind === 'beacon' ? 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
+        for (const b of World.buildings.near(x0, x1)) if (b.state === 'done' && (b.under || Survival.isDark) && (b.kind !== 'beacon' || b.level)) put(b.x, b.y + (b.kind === 'beacon' ? b.under ? 110 : 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(Smooth.x(p), Smooth.y(p) + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { const x = Smooth.x(v), y = Smooth.y(v); put(x + v.facing * 120, y + 40, 260, 1, 0.95, 0.8, 0.7); put(x + v.facing * 40, y + 30, 150, 1, 0.95, 0.8, 0.6); }
         for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
@@ -610,7 +615,7 @@ const Game = {
         const startX = s.small ? 10 + s.safe.l : 15, wide = s.small ? 15 : 11, step = s.small ? 19 : 16;
 
         // The work one has, small below
-        const work = World.quests.filter(q => q.done || Quests.ready(q)), goal = Menu.set.hints && Moons.goal(), lines = work.length + (goal ? 1 : 0);
+        const work = World.quests.filter(q => (Story.phase === 'town' || Story.phase === 'mine') && (q.done || Quests.ready(q))), goal = Menu.set.hints && Moons.goal(), lines = work.length + (goal ? 1 : 0);
         if (lines) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(startX - 5, y - 13, s.small ? 330 : 280, lines * step + 4); }
         if (goal) { this.label(ctx, goal, startX, y, wide + 'px monospace', '#d8b8ff'); y += step; }
         for (const q of work.sort((a, b) => a.i - b.i)) {
@@ -676,7 +681,9 @@ const Game = {
     // The way home, and to what one has lost
     renderArrows(ctx, s) {
         const T = World.TILE_SIZE, list = [];
-        if (Difficulty.getDistance(Player.x) >= 50) list.push([this.originX, '#ffcc44', 'TOWN']);
+        const home = Story.home();
+        if (Math.abs(Player.x - home.x) >= 50 * T) list.push([home.x, '#ffcc44', home.name]);
+        if (Story.phase === 'ruin' && Math.abs(Player.x - this.originX) > 300) list.push([this.originX, '#ff9050', 'OLD MINE']);
         if (s.grave && World.tombstones.near(s.grave.x - 2, s.grave.x + 2).length) { if (Math.abs(Player.x - s.grave.x) > 200) list.push([s.grave.x, '#ff8888', 'YOUR THINGS']); } else s.grave = null;
         let up = 0;
         // Above the thumbs, where there are some
@@ -735,6 +742,7 @@ const Game = {
         this.outfit();
         Inventory.init();
         Player.init(this.originX + 40 + s.i * 24);
+        Story.place(s.i);
         Player.stats = { health: 100, warmth: 60, hunger: 50, thirst: 50, sleep: 60 };
         Player.safe = 3;
         s.grave = grave;

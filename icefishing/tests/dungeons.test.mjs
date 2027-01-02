@@ -17,8 +17,8 @@ function game(seed) {
     vm.runInContext(files.map(f => fs.readFileSync(new URL(f, dir), 'utf8')).join('\n;\n') + `
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {};
     World.generate_ = World.generate; World.generate = () => World.generate_(${seed});
-    Network.isHost = true; Network.myId = 'solo'; Game.startNewGame();
-    this.api = { Game, Caves, Dungeons, World, Voxels, Seats, NPCs, SpatialSyncDB, get Player() { return Player; }, get Inventory() { return Inventory; }, get Actions() { return Actions; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
+    Network.isHost = true; Network.myId = 'solo'; Game.startNewGame(); Town.dawn = () => {}; // Nobody is thrown out here
+    this.api = { Game, Caves, Dungeons, Town, World, Voxels, Seats, NPCs, SpatialSyncDB, get Player() { return Player; }, get Inventory() { return Inventory; }, get Actions() { return Actions; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
     return ctx.api;
 }
 
@@ -71,15 +71,16 @@ function bot(g) {
 // Down to the end and up again. Gives what went wrong, or null.
 function complete(g, d) {
     const b = bot(g), P = b.P, state = () => `at room ${Math.round((P().x - d.worldX) / 240)} y ${Math.round(P().y)}`;
-    g.Game.closeMenus(); g.Inventory.init();
+    g.Game.closeMenus(); g.Inventory.init(); g.Town.get('beacon').level = 0;
     Object.assign(g.Player, { under: false, climbing: false, isDead: false, ride: null, x: d.worldX, y: d.surfaceY, vx: 0, vy: 0, grounded: true });
     b.step(0);
     if (!b.act(/^Go down/)) return 'no way in';
     if (!b.climb('KeyS', () => P().grounded && !P().climbing && Math.abs(P().y - d.floors[0].y) < 6)) return 'first ladder ' + state();
     for (const fl of d.floors) {
         // What is on this side of the door first, then the rest
-        const door = d.doors.find(o => o.f === fl.f), way = Math.sign(fl.end - fl.from), rooms = d.rooms.filter(r => r.f === fl.f);
-        const beyond = r => door && (r.c - door.end) * way >= 0;
+        // First the seal of the Beacon, if there is one
+        const doors = d.doors.filter(o => o.f === fl.f).sort((x, y) => (y.kind === 'beacon') - (x.kind === 'beacon')), way = Math.sign(fl.end - fl.from), rooms = d.rooms.filter(r => r.f === fl.f), been = new Set();
+        const beyond = (r, door) => (r.c - door.end) * way >= 0;
         const visit = r => {
             // In a trap one stays until it is over
             if (!b.go(d, r.x, r.y)) return `walk to ${r.kind} ${r.c} on floor ${fl.f}, ${state()}`;
@@ -97,15 +98,21 @@ function complete(g, d) {
             return null;
         };
         const order = l => l.sort((x, y) => Math.abs(x.x - P().x) - Math.abs(y.x - P().x)); // The nearest first, so that every trap is met alone
-        for (const r of order(rooms.filter(r => !beyond(r)))) { const e = visit(r); if (e) return e; }
-        if (door) {
+        for (const door of doors) {
+            for (const r of order(rooms.filter(r => !beyond(r, door) && !been.has(r)))) { been.add(r); const e = visit(r); if (e) return e; }
             const o = g.World.props.near(door.x - 1, door.x + 1).find(p => p.door === door.id);
             // From behind it opens by itself, for those who fell down and came up there
             const side = () => (P().x - door.x) * way > 0 ? 1 : -1;
+            if (door.kind === 'beacon') {
+                const at = () => b.go(d, door.x - way * 24, fl.y) && b.act(/seal/i);
+                if (!at() || o.open) return `the seal on floor ${fl.f} did not hold ` + state();
+                g.Town.get('beacon').level = door.need;
+                if (!at() || !o.open) return `the seal on floor ${fl.f} does not break ` + state();
+            }
             if (!o.open && (door.kind === 'key' || side() > 0)) { if (!b.go(d, () => door.x + way * side() * 24, fl.y)) return 'walk to door ' + state(); if (!b.act(/Unlock|Open the door/)) return 'no door ' + state(); }
             if (!o.open) return `door ${door.kind} stays shut on floor ${fl.f}`;
         }
-        for (const r of order(rooms.filter(beyond))) { const e = visit(r); if (e) return e; }
+        for (const r of order(rooms.filter(r => !been.has(r)))) { const e = visit(r); if (e) return e; }
         const next = d.shafts.find(s => s.ladder && s.top === fl.y);
         if (fl.f < d.floors.length - 1) {
             if (!next) return 'no ladder down from floor ' + fl.f;
@@ -114,7 +121,8 @@ function complete(g, d) {
         }
     }
     if (d.rooms.some(r => r.kind === 'boss')) {
-        if (!g.Dungeons.state(d).cleared) return 'boss lives';
+        for (const p of d.parts) if (!g.Dungeons.state(d, p).cleared) return `boss ${p.k} lives`;
+        if (d.floors.length < 2 || d.parts.length < 2) return 'nothing sealed';
         if (!g.Inventory.hasItem('relic')) return 'no relic';
     }
     // Up again

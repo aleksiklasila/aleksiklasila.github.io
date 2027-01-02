@@ -24,7 +24,7 @@ let Actions = {
         see(World.tombstones, o => add(o, 45, 48, 36, 'Look into the tombstone', () => ChestUI.open(o, true)));
         see(World.props, o => {
             if (o.kind === 'lever' && !o.on) add(o, 40, 30, 34, 'Pull the lever', () => Dungeons.pull(o), { last: -20 });
-            if (o.kind === 'door' && !o.open) add(o, 48, 26, 62, Dungeons.behind(o) ? 'Open the door' : o.lock === 'key' ? 'Unlock the iron door' : 'Try the gate', () => Dungeons.unlock(o));
+            if (o.kind === 'door' && !o.open) add(o, 48, 26, 62, o.lock === 'beacon' ? 'Touch the seal' : Dungeons.behind(o) ? 'Open the door' : o.lock === 'key' ? 'Unlock the iron door' : 'Try the gate', () => Dungeons.unlock(o));
             if (o.kind === 'barrel') add(o, 34, 30, 34, 'Smash the barrel', () => { Player.swing = 1; Dungeons.smash(o); }, { last: 10 });
         });
         see(World.structures, o => {
@@ -59,12 +59,12 @@ let Actions = {
                 if (second) Inventory.moveToSecondHand(item); else Inventory.give(item);
             }), { last: tired ? 60 : 20 });
         });
+        Town.offers(add);
         if (!Player.under) {
             see(World.gates, o => add(o, 70, 80, 120, this.gateText(o, held), () => this.gate(o, held), { last: 10 }));
             for (const v of World.vehicles) if (Math.abs(v.x - x) < 90) Vehicles.offers(v, add);
             const d = Dungeons.entranceNear(x);
             if (d) add({ x: d.worldX, y }, 44, 100, 90, `Go down: ${d.name}`, () => Player.enter(d), { last: 5 });
-            Town.offers(add);
             for (const h of World.fishingHoles.near(x - 50, x + 50)) if (held?.id === 'fishing_rod') add({ x: h.x, y }, 50, 48, 24, 'Fish here', () => Fishing.startFishing(h)); else if (!held || held.id === 'scoop') add({ x: h.x, y }, 50, 48, 24, 'Drink', () => this.drink(h));
         }
         return out;
@@ -223,7 +223,7 @@ let Actions = {
                 if (v) Vehicles.refuel(v, isSecondHand); else this.say('Use it at a vehicle with an engine.');
                 break;
             }
-            case 'hide': case 'coat': {
+            case 'hide': case 'coat': case 'king_coat': {
                 const old = Inventory.clothing;
                 Inventory.removeHandItem(isSecondHand);
                 Inventory.clothing = item;
@@ -268,22 +268,25 @@ let Actions = {
     snow(isSecondHand = null) {
         if (isSecondHand === null && Player.stats.thirst > 92) return;
         Player.startAction(1.2, 'chopping', () => {
-            Player.stats.thirst = Math.min(100, Player.stats.thirst + 8);
-            Player.stats.warmth = Math.max(0, Player.stats.warmth - 3);
+            Player.stats.thirst = Math.min(100, Player.stats.thirst + 4);
+            Player.stats.warmth = Math.max(0, Player.stats.warmth - 4);
             if (isSecondHand !== null) Inventory.consumeHandItem(isSecondHand, 1);
             Sound.play('eat', Player.x);
-            Game.showMessage('Ate snow for water. (-3 warmth)', 1.5);
+            Game.showMessage('Ate snow: a little water, -4 warmth. A hole in the ice has more.', 1.5);
         });
     },
     sleep() {
         if (Player.stats.sleep > 97) { Game.showMessage('You are not tired.', 1.2); return; }
         if (Moons.now()) { Game.showMessage(`No one sleeps under the ${Moons.now().name}.`, 2); return; }
         Player.state = 'sleeping';
+        if (Town.watch()) { Game.showMessage('You sleep, but the town is not guarded: this night passes slowly.', 3); return; }
         Game.showMessage(SpatialSyncDB.players.length > 1 ? 'Good night. The night is short when all of you sleep.' : 'Good night. Time flies while you sleep.', 2.5);
     },
     light(o) {
         if (!Inventory.hasItem('flint_steel')) { Game.showMessage('You need flint & steel!', 1.5); return; }
+        if (o.gate && !Inventory.hasItem('firewood', 2)) { Game.showMessage('The fire at the gate needs 2 firewood.', 1.5); return; }
         Player.startAction(1, 'chopping', () => {
+            if (o.gate) Inventory.removeItem('firewood', 2);
             o.lit = true; o.fuel = 100;
             Inventory.damageItemById('flint_steel', 1);
             Sound.play('fire', o.x);
@@ -299,10 +302,12 @@ let Actions = {
     },
 
     gateText(g, held) {
+        if (g.shut) return 'The gate is shut. "Stay away!"';
         const mends = held && (held.id === 'firewood' || held.id === 'rock') && g.durability < g.maxDurability;
         return mends ? `Repair the gate with ${held.name.toLowerCase()}` : g.durability <= 0 ? 'The gate is broken' : g.open ? 'Close the gate' : 'Open the gate';
     },
     gate(g, held) {
+        if (g.shut) { Game.showMessage(Town.SAYS[2][Math.floor(Math.random() * Town.SAYS[2].length)], 2.5); return; }
         if (held && (held.id === 'firewood' || held.id === 'rock') && g.durability < g.maxDurability) {
             Player.startAction(0.4, 'chopping', () => {
                 if (g.durability <= 0) g.open = false;
@@ -327,7 +332,7 @@ let Actions = {
             Player.startAction(1.3 * slow, 'chopping', () => {
                 if (!tree.alive) return;
                 tree.alive = false; tree.felled = Survival.time; tree.fallTo = tree.x >= x ? 1 : -1;
-                Inventory.addItem('firewood', 2 + (Math.random() * 2 | 0) + (tree.type || 0));
+                Inventory.addItem('firewood', Math.max(1, Difficulty.gain(2 + (Math.random() * 2 | 0) + (tree.type || 0))));
                 World.treeEggs.push({ x: tree.x, y: World.groundY(tree.x), type: tree.type });
                 World.fx('wood', tree.x, y + 20);
                 worn();
@@ -340,7 +345,7 @@ let Actions = {
             Player.startAction(1.7 * slow, 'chopping', () => {
                 if (!rock.alive) return;
                 rock.alive = false;
-                Inventory.addItem('rock', 3 + (Math.random() * 6 | 0));
+                Inventory.addItem('rock', Math.max(1, Difficulty.gain(3 + (Math.random() * 6 | 0))));
                 if (Math.random() < 0.25) { Inventory.addItem('iron', 1); Game.showMessage('There was iron in it!', 1.5); }
                 World.rockEggs.push({ x: rock.x, groundCol: rock.groundCol, y: World.groundY(rock.x) });
                 World.fx('stone', rock.x, y + 14);
@@ -388,12 +393,13 @@ let Actions = {
         const wall = World.props.near(x - 40, x + 40).find(p => p.kind === 'door' && !p.open && Math.abs(p.y - y) < 60 && (p.x - x) * Player.facing > 0);
         if (wall) { this.say('That door is stronger than your tool.', held); return; }
         Player.startAction(item.id === 'pickaxe' ? 0.7 : 1.1, 'chopping', () => {
+            if (Dungeons.sealed(box[0], box[1] - box[3] / 2)) { this.say('The rock glows, and the tool does not touch it. Light the Beacon first.'); return; }
             const got = Voxels.dig(...box);
             if (got.no) { this.say(got.no); return; }
             World.digs.push({ x: box[0], y: box[1], w: box[2], h: box[3], _done: true });
             Inventory.consumeHandItem(isSecondHand, 0.35);
             World.fx('stone', box[0], box[1]);
-            const iron = Math.floor(got.ore / 14 + Math.random() * (got.ore ? 0.8 : 0)), gem = got.crystal > 6 && Math.random() < 0.5 ? 1 : 0;
+            const iron = Math.floor((got.ore / 14 + Math.random() * (got.ore ? 0.8 : 0)) * Difficulty.of('inc')), gem = got.crystal > 6 && Math.random() < 0.5 ? 1 : 0;
             if (iron) { Inventory.addItem('iron', iron); Effects.number(box[0], box[1], `+${iron} iron`, '#e8c8a0'); }
             if (gem) { Inventory.addItem('gem', 1); Effects.number(box[0], box[1] + 12, '+1 gem', '#90e8ff'); }
             if (Math.random() < got.ground / 260) Inventory.addItem('rock', 1);

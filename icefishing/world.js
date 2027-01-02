@@ -10,7 +10,7 @@ const World = {
     // somewhere has x and y: the place of its feet.
     COLLECTIONS: ['trees', 'fishingHoles', 'campfires', 'tents', 'torches', 'groundItems', 'fishEggs', 'treeEggs', 'bridges', 'rocks',
         'rockEggs', 'chests', 'tombstones', 'gates', 'polarBearEggs', 'elevators', 'structures', 'vehicles', 'props', 'digs',
-        'buildings', 'quests', 'dungeonStates'],
+        'buildings', 'quests', 'dungeonStates', 'story', 'stock'],
 
     // Numbers by chance that are the same for the same seed
     random(seed) {
@@ -25,7 +25,7 @@ const World = {
 
     originX() { return Math.floor(this.WORLD_WIDTH / 2) * this.TILE_SIZE; },
 
-    // Smoothly cap terrain Y to stay within voxel grid bounds [-700, 500]
+    // Smoothly cap terrain Y to stay within voxel grid bounds: the mines need what is below
     // Capping at [-650, 450] for a safe buffer
     smoothCapY(y) {
         const TOP_LIMIT = 450;
@@ -48,6 +48,7 @@ const World = {
         const rng = this.random(this.seed);
         for (const name of this.COLLECTIONS) this[name] = SpatialSyncDB.createCollection(name);
 
+        Story.generate();
         const centerCol = Math.floor(this.WORLD_WIDTH / 2);
 
         // Ways into the ground: one in the town, then about every 200 m
@@ -104,6 +105,8 @@ const World = {
         for (const [i, way] of [[1, -1], [2, 1]]) {
             const col = centerCol + way * (this.TOWN - 1), x = col * this.TILE_SIZE, y = this.columns[col].surfaceY;
             this.gates.push({ id: 'gate_' + i, x, y, open: true, durability: 100, maxDurability: 100 });
+            // A blue fire outside keeps most away, as long as it burns
+            this.campfires.push({ id: 'fire_g' + i, x: x + way * 90, y: this.getSurfaceY(x + way * 90), fuel: 0, lit: false, isBlue: true, gate: true });
             this.torches.push({ id: 'torch_g' + i, x, y: y + 100, fuel: -1, lit: true, permanent: true });
         }
         const ogX = this.originX(), at = o => this.getSurfaceY(ogX + o);
@@ -113,6 +116,7 @@ const World = {
         Town.generate(ogX, outposts.map(c => c * this.TILE_SIZE));
         for (const c of dungeonCols) Dungeons.build(c * this.TILE_SIZE);
         Quests.generate();
+        Shop.make();
     },
 
     getSurfaceY(worldX) {
@@ -311,7 +315,7 @@ const World = {
     // Stars, the moon and northern lights are brighter than the dark of the
     // night, so they come on top of it, wherever no land is in front
     renderNightSky(ctx, view) {
-        const t = Survival.timeOfDay, dark = Math.max(0, Math.min(1, (Math.abs(t - 0.5) - 0.27) * 9)) * (Survival.stormActive ? 0.15 : 1);
+        const t = Survival.sky, dark = Math.max(0, Math.min(1, (Math.abs(t - 0.5) - 0.27) * 9)) * (Survival.stormActive ? 0.15 : 1);
         if (dark < 0.05) return;
         const { camera, width, height } = view, base = height * 0.6 + camera.y;
         const land = x => base - this.groundY(camera.x - width / 2 + x);
@@ -466,7 +470,9 @@ const World = {
                 const f = col[i];
                 if (!f.lit || f.permanent) continue;
                 f.fuel -= dt * (Moons.has('cold') && f.y > this.groundY(f.x) - 30 ? 1.8 : 0.8);
-                if (f.fuel <= 0) { this.fx('poof', f.x, f.y + 8); col.splice(i, 1); }
+                if (f.fuel > 0) continue;
+                this.fx('poof', f.x, f.y + 8);
+                if (f.gate) { f.lit = false; f.fuel = 0; } else col.splice(i, 1);
             }
         }
     }

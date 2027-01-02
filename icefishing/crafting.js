@@ -30,7 +30,7 @@ let Crafting = {
         { id: 'moon_blade', from: 1, name: 'Moon Blade', description: 'Cuts all in reach, and chills them.', cost: { iron: 8, moon_shard: 4 }, icon: 'moon_blade', item: 'moon_blade' },
         { id: 'king_coat', from: 2, name: 'King\'s Coat', description: 'Warm down to -45, stops half of a blow.', cost: { hide: 3, moon_shard: 5 }, icon: 'king_coat', item: 'king_coat' },
         { id: 'wall_iron', from: 2, name: 'Iron Wall', description: 'Holds three times as long as stone.', cost: { iron: 3, rock: 4 }, icon: 'wall_iron' },
-        { id: 'post', from: 3, name: 'Arrow Tower', description: 'Shoots at what comes near.', cost: { iron: 6, firewood: 15 }, icon: 'post' },
+        { id: 'post', from: 1, name: 'Arrow Tower', description: 'Shoots at what comes near.', cost: { iron: 6, firewood: 15 }, icon: 'post' },
         { id: 'moon_lamp', from: 4, name: 'Moon Lamp', description: 'Most of them fear it, whatever the moon.', cost: { iron: 4, moon_shard: 3 }, icon: 'moon_lamp' }
     ],
 

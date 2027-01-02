@@ -197,6 +197,8 @@ const Network = {
             for (const p of m.players) Object.assign(SpatialSyncDB.player(p.id), p);
             Voxels.redo();
             Survival.setClock(m.time, true);
+            // Who is new here begins where the others live
+            Seats.each(s => { if (s.fresh) { s.fresh = false; Story.place(s.i); } });
             // The vehicle one sat on is another object now, and one may have slid off it
             Seats.each(() => { if (Player.ride) { const v = World.vehicles.byId(Player.ride.id); Player.ride = null; Player.state = 'idle'; if (v) Vehicles.enter(v); } });
             this.waiting = false;
@@ -218,7 +220,7 @@ const Network = {
     _later: {},
     later(name, id, prop, value, old) {
         const o = (this._later[name] ||= {})[id] ||= {};
-        if (Guard.DELTA[name]?.includes(prop)) { o[prop] ||= { by: 0 }; o[prop].by += value - (old || 0); } else o[prop] = value;
+        if (Guard.delta(name, prop)) { o[prop] ||= { by: 0 }; o[prop].by += value - (old || 0); } else o[prop] = value;
     },
     act(m) { this.flush(); this.sendToHost(m); },
     flush() {

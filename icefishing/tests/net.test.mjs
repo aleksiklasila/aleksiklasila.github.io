@@ -17,7 +17,7 @@ function game(seed, guest = false) {
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {}; Menu.write = () => {};
     Network.setStatus = t => { Network.status = t; };
     Network.isHost = ${!guest}; Network.isClient = ${guest}; Network.myId = 'solo';
-    this.api = { Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
+    this.api = { Story, Town, Moons, Shop, Difficulty, Dungeons, NPCs, Player_: null, Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
     const g = ctx.api;
     if (!guest) { g.World.generate_ = g.World.generate; g.World.generate = s => g.World.generate_(s || seed); g.Network.room = { tell() { } }; g.Network.pids = new Map(); g.Game.startNewGame(); }
     return g;
@@ -174,4 +174,50 @@ test('who is far away hears what is built in the town', () => {
     h.World.buildings.byId('b_inn').state = 'done'; beat(h, a, b);
     assert.equal(a.World.buildings.byId('b_inn').state, 'done');
     a.Player.x = x; beat(h, a, b);
+});
+
+test('how hard it is belongs to the host, and everyone has it', () => {
+    h.Difficulty.change({ foe: 300 }); beat(h, a, b);
+    assert.equal(a.Difficulty.of('foe'), 3); assert.equal(a.Difficulty.preset(), 'CUSTOM');
+    a.Difficulty.change({ foe: 25 }); a.World.story[0].foe = 25; a.World.story[0].phase = 'mine'; beat(h, a, b);
+    assert.equal(h.Difficulty.of('foe'), 3); assert.equal(h.Story.phase, 'town');
+    a.World.story[0].foe = 300; a.World.story[0].phase = 'town';
+    h.Difficulty.change(h.Difficulty.PRESETS.NORMAL); beat(h, a, b);
+    assert.equal(b.Difficulty.preset(), 'NORMAL');
+});
+
+test('a guest can hire helpers, and two who buy at once both count', () => {
+    a.Story.s.help = true; beat(h, a, b); assert.equal(h.Story.s.help, true); assert.equal(b.Story.s.help, true);
+    h.Story.s.help = false; beat(h, a, b);
+    const n = h.World.stock.byId('st_shop').c_bait;
+    a.World.stock.byId('st_shop').c_bait -= 1; b.World.stock.byId('st_shop').c_bait -= 1; beat(h, a, b);
+    for (const g of [h, a, b]) assert.equal(g.World.stock.byId('st_shop').c_bait, n - 2);
+});
+
+test('everyone has to be at the Beacon', () => {
+    const at = h.Town.get('beacon');
+    for (const g of [h, a, b]) Object.assign(g.Player, { x: at.x, y: at.y, under: false });
+    beat(h, a, b);
+    assert.deepEqual({ ...a.Moons.people(a.Town.get('beacon')) }, { all: 3, here: 3 });
+    b.Player.x += 3000; beat(h, a, b);
+    assert.deepEqual({ ...a.Moons.people(a.Town.get('beacon')) }, { all: 3, here: 2 });
+});
+
+test('all are thrown out to the same camp, and find those who are left', () => {
+    for (const g of [h, a, b]) Object.assign(g.Player, { x: g.World.originX(), under: false });
+    h.Town.get('beacon').level = 2; h.Town.dawn(); beat(h, a, b);
+    for (const g of [h, a, b]) { g.Story.update(); assert.equal(g.Story.phase, 'exile'); assert.ok(Math.abs(g.Player.x - h.Story.s.campX) < 100); assert.equal(g.Town.get('beacon').x, h.Town.get('beacon').x); }
+    a.Player.x = a.World.originX(); a.Story.update();
+    assert.ok(Math.abs(a.Player.x - h.Story.s.campX) < 100);
+    h.Town.get('beacon').level = 3; h.Story.ruin(); beat(h, a, b);
+    for (const g of [a, b]) { assert.ok(g.Survival.isDark); assert.equal(g.World.gates.length, 0); assert.equal(g.Town.get('shop').state, 'ruin'); }
+    const d = a.Dungeons.dungeons.find(d => d.home), f = d.floors[1];
+    Object.assign(a.Player, { x: d.worldX + f.from * 240, y: f.y + 2, under: true }); beat(h, a, b); h.Story.update(); beat(h, a, b);
+    for (const g of [h, a, b]) { assert.equal(g.Story.phase, 'mine'); assert.ok(g.Town.get('m_hall')); assert.equal(g.Story.home().y, f.y); }
+});
+
+test('who joins late begins where the others live', () => {
+    const c = game(7, true); connect(h, c, 'Dee', 'V'); beat(h, a, b, c);
+    assert.equal(c.Story.phase, 'mine');
+    assert.ok(c.Player.under && Math.abs(c.Player.x - h.Story.s.mineX) < 100);
 });

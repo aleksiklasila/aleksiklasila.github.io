@@ -17,6 +17,7 @@ const Lake = {
     // Called after World.generate() — spawn fish across all ice/water regions
     generate() {
         this.fish = [];
+        this.caught = [];
         this._near = null;
         let start = -1;
         for (let i = 0; i <= World.WORLD_WIDTH; i++) {
@@ -46,6 +47,10 @@ const Lake = {
         while (this.wet(b + 1)) b++;
         this.spawn(a * World.TILE_SIZE, (b + 1) * World.TILE_SIZE, x);
     },
+
+    // Each screen has its own fish. Those a guest caught come back as on the host.
+    caught: [],
+    midnight() { this.caught = this.caught.filter(x => Math.random() > 0.4 || (this.hatch(x), false)); },
 
     // Only those that someone could see
     update(dt) {
@@ -185,7 +190,7 @@ let Fishing = {
             Player.state = 'idle';
             Inventory.addItem(t.item, 1);
             Inventory.damageItemById('fishing_rod', 1);
-            World.fishEggs.push({ x: this.hole.x, y: 0 });
+            if (Network.isClient) Lake.caught.push(this.hole.x); else World.fishEggs.push({ x: this.hole.x, y: 0 });
             World.fx('splash', this.hole.x, 8);
             Quests.note('fish', t.size === 2 ? 'large' : 'small', 1);
             Game.showMessage(`Caught a ${t.name}, ${kg} kg!`, 2.5);

@@ -265,7 +265,7 @@ const SpatialSyncDB = {
                 const now = Guard.patch(name, e, changes);
                 for (const k in now) {
                     // The outcome of two who both take from it is news for both
-                    this._from = Guard.DELTA[name]?.includes(k) ? null : link.pid;
+                    this._from = Guard.delta(name, k) ? null : link.pid;
                     e[k] = now[k];
                 }
             }

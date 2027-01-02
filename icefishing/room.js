@@ -1,7 +1,7 @@
 // room.js — A room: one host, and the others connected straight to it with
 // PeerJS. Its server only introduces them to each other. From 3dfps/net.js.
 const Room = (() => {
-    const PREFIX = 'icefish-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PROTOCOL = 1;
+    const PREFIX = 'icefish-', LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', PROTOCOL = 2;
     // Two networks that let nothing in would need a relay here, and there is none.
     const iceServers = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
     const PIECE = 12000, SILENCE = 12000, PATIENCE = 90000, GONE = 40000;
