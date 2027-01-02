@@ -212,8 +212,42 @@ const NPCs = {
             n.x += n.vx * dt; n.y = n._home + 5 + Math.sin(Survival.time * 2 + n.x * 0.01) * 4;
             if (go) { n.facing = Math.sign(dx) || 1; if (Math.abs(dx) < k.at && Math.abs(p.y - n.y) < 40 && n._cool <= 0) n.wind = 0.4; }
             return true;
-        }
+        } else if (n.big && k.fly && p && dist < 900) return this.dive(n, k, p, dt);
         return false;
+    },
+
+    // The great bat stays out of reach, and comes down on one. Who steps aside
+    // has it lying on the ground for a moment.
+    dive(n, k, p, dt) {
+        this.call(n, n.type, `The ${n.name} calls for help!`);
+        const ground = World.getSurfaceY(n.x) + 12, to = (x, y, v) => {
+            const dx = x - n.x, dy = y - n.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, v * dt);
+            n.vx = d > 6 ? dx / d * v : 0; n.x += dx / d * s; n.y = Math.max(World.getSurfaceY(n.x) + 12, n.y + dy / d * s);
+        };
+        n._kick = 0; n.wind = 0;
+        n._mood = (n._mood ?? 1.5) - dt;
+        if (n.mood === 'stun') {
+            n.vx = 0; n.y = Math.max(ground, n.y - 300 * dt);
+            if (n._mood <= 0) this.mood(n, '', n.hp < n.maxHp * 0.5 ? 1 : 1.7);
+        } else if (n.mood === 'aim') {
+            n.vx = 0; n.facing = Math.sign(p.x - n.x) || 1;
+            if (n._mood <= 0) {
+                // Past where one stands now
+                const dx = p.x - n.x, dy = p.y + 14 - n.y, d = Math.hypot(dx, dy) || 1;
+                n._to = [n.x + dx * 1.1, p.y + 14]; n._ran = false;
+                this.mood(n, 'run', d * 1.1 / 470 + 0.05);
+            }
+        } else if (n.mood === 'run') {
+            to(...n._to, 470);
+            if (!n._ran && Math.abs(p.x - n.x) < k.at && Math.abs(p.y + 14 - n.y) < 40) { n._ran = true; n.strike++; }
+            if (n._mood <= 0) { if (n._ran) this.mood(n, '', 1.7); else { this.mood(n, 'stun', 1.1); World.fx('snow', n.x, n.y); World.fx('slam', n.x, n.y); } }
+        } else {
+            n._side ??= Math.sign(n.x - p.x) || 1;
+            to(p.x + n._side * 170, p.y + 135, 260);
+            n.facing = -n._side;
+            if (n._mood <= 0 && Math.abs(n.x - p.x - n._side * 170) < 60) { n._side = -n._side; this.mood(n, 'aim', 0.5); World.fx('growl', n.x, n.y); }
+        }
+        return true;
     },
 
     // Light keeps them away. Under a moon only a blue fire or a moon lamp does.
