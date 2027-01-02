@@ -1,17 +1,16 @@
-// difficulty.js — How hard it is: by the distance from the town, and by what
+// difficulty.js — How hard it is: by how far east one is, and by what
 // those who play have chosen. What is chosen belongs to the world: the host
 // sets it, everyone gets it, and it is saved with it.
 const Difficulty = {
     originX: 0, // Set by Game.startNewGame()
-    SAFE_ZONE: 50, // columns (meters) of safe zone radius around origin
 
-    // In percent. safe: the rent can not be lost, and moons leave shards at dawn.
+    // In percent. safe: moons leave shards at dawn.
     VALUES: {
         inc: { name: 'INCOME', about: 'Rent, pay, drops and what you gather' },
         body: { name: 'SURVIVAL', about: 'How slowly you tire and how fast you recover' },
         foe: { name: 'MONSTERS', about: 'How strong and how many' },
         boss: { name: 'BOSSES', about: 'How strong' },
-        safe: { name: 'SAFE INCOME', about: 'Rent is never lost, shards at dawn' }
+        safe: { name: 'MOON GIFTS', about: 'Shards fall where you live after each moon' }
     },
     STEPS: [25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500],
     PRESETS: {
@@ -47,14 +46,8 @@ const Difficulty = {
     gain(n) { const v = n * this.of('inc'), low = Math.floor(v); return low + (Math.random() < v - low ? 1 : 0); },
     pay(n) { return Math.round(n * this.of('inc')); },
 
-    // Returns continuous difficulty level:
-    //   0 within safe zone (origin ± 50m)
-    //   Increases by 1 per 100m beyond the safe zone (smooth, no steps)
-    getLevel(worldX) {
-        const distCols = Math.abs(worldX - this.originX) / World.TILE_SIZE;
-        if (distCols <= this.SAFE_ZONE) return 0;
-        return (distCols - this.SAFE_ZONE) / 100;
-    },
+    // 0 in the town, up to 14 in the far east, down to -3 in the far west
+    getLevel(worldX) { return Climate.danger(worldX); },
 
     // Returns distance from origin in meters (columns)
     getDistance(worldX) {
@@ -62,10 +55,5 @@ const Difficulty = {
     },
 
     // Returns terrain multiplier for world generation (column-based, no player dependency)
-    getTerrainMultiplier(colIndex, centerCol) {
-        const distFromCenter = Math.abs(colIndex - centerCol);
-        if (distFromCenter <= this.SAFE_ZONE) return 1;
-        const level = (distFromCenter - this.SAFE_ZONE) / 100;
-        return 1 + level * 0.5;
-    }
+    getTerrainMultiplier(colIndex) { return 1 + Math.max(0, Climate.line('danger', colIndex)) * 0.45; }
 };

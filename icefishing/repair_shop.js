@@ -80,7 +80,7 @@ const RepairBase = {
 let RepairShop = Object.assign(Object.create(RepairBase), {
     title: 'REPAIR STATION',
     welcome: 'Welcome to the Repair Station!',
-    help: ['Put in a worn tool, weapon or', 'piece of clothing.', '', 'It costs a quarter of a new one.', '', 'Weapons and clothes in good shape', 'can be tempered: stronger, warmer.', 'Each lit Beacon allows two more.'],
+    help: ['Put in a worn tool, weapon or', 'piece of clothing.', '', 'It costs a quarter of a new one.', '', 'Weapons and clothes in good shape', 'can be tempered: stronger, warmer.', 'Each new moon allows two more.'],
     ui: structuredClone(RepairBase.ui),
     cost(item) { return { money: Math.max(1, Math.floor((item.cost?.money || 0) / 4)) }; },
     better(item) {

@@ -76,7 +76,7 @@ const Network = {
         if (Game.away) this.startWorker();
         Menu.write();
     },
-    hello(link) { return { t: 'init', seed: World.seed, world: Game.world, pid: link.pid }; },
+    hello(link) { return { t: 'init', seed: World.seed, plus: World.plus, world: Game.world, pid: link.pid }; },
     // A world has begun: all go there
     begun() { for (const l of this.connections) { l.ready = false; l.sees = null; l.held = null; l.send(this.hello(l)); } },
 
@@ -180,12 +180,15 @@ const Network = {
             this.myId = m.pid;
             // The same world as before the line broke: only the news is missing
             if (Game.running && m.world === Game.world) { this.ready(); return; }
-            World.seed = m.seed;
+            // Through the gate into the next world: what one has comes along
+            const along = Game.running && m.plus > World.plus ? { seats: Save.seats().map(s => ({ ...s, dead: true })) } : null;
+            World.seed = m.seed; World.plus = Math.round(Guard.num(m.plus, 0, 99));
             if (this._loading) { Game.world = m.world; return; }
             Game.world = m.world;
             Menu.hide();
             this.setStatus('Building the world...');
-            const has = Save.guestRead(m.seed);
+            const has = along || Save.guestRead(m.seed);
+            if (along) Menu.set.players = Seats.list.length;
             if (Game.canvas) Game.startNewGame(has); else { this._loading = true; Game.init(has, () => { this._loading = false; }); }
             return;
         }

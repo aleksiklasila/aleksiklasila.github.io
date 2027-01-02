@@ -4,7 +4,7 @@ let Actions = {
     ready: 0,          // When the hand is free again
     cookingTimer: 0,
 
-    DAMAGE: { moon_blade: 58, sword: 36, axe: 24, pickaxe: 20, hammer: 15, ice_drill: 15, shovel: 15 },
+    DAMAGE: { dragon_blade: 84, moon_blade: 58, sword: 36, axe: 24, pickaxe: 20, hammer: 15, ice_drill: 15, shovel: 15 },
 
     init() {
         this.near = null;
@@ -63,8 +63,10 @@ let Actions = {
         if (!Player.under) {
             see(World.gates, o => add(o, 70, 80, 120, this.gateText(o, held), () => this.gate(o, held), { last: 10 }));
             for (const v of World.vehicles) if (Math.abs(v.x - x) < 90) Vehicles.offers(v, add);
-            const d = Dungeons.entranceNear(x);
-            if (d) add({ x: d.worldX, y }, 44, 100, 90, `Go down: ${d.name}`, () => Player.enter(d), { last: 5 });
+            const d = Dungeons.entranceNear(x), wet = this.water();
+            if (d) add({ x: d.worldX, y }, 44, 100, 90, Dungeons.shut(d) ? `${d.name} is sealed` : `Go down: ${d.name}`, () => Player.enter(d), { last: 5 });
+            if (Story.lostShown) see(World.people, o => add(o, 50, 44, 60, '"Help me!" Bring them home', () => Story.save(o), { last: -10 }));
+            if (wet) { if (held?.id === 'fishing_rod') add({ x: wet.x, y }, 110, 48, 24, 'Fish here', () => Fishing.startFishing(wet), { last: 15 }); else if (Player.stats.thirst < 92) add({ x: wet.x, y }, 110, 48, 24, 'Drink', () => this.drink(wet), { last: 30 }); }
             for (const h of World.fishingHoles.near(x - 50, x + 50)) if (held?.id === 'fishing_rod') add({ x: h.x, y }, 50, 48, 24, 'Fish here', () => Fishing.startFishing(h)); else if (!held || held.id === 'scoop') add({ x: h.x, y }, 50, 48, 24, 'Drink', () => this.drink(h));
         }
         return out;
@@ -90,7 +92,7 @@ let Actions = {
         } else if (just.KeyG) {
             const item = Inventory.getHandItem(false);
             if (item) { Inventory.removeHandItem(false); Inventory.drop(item); }
-        } else if (keys.Use && !just.Use && !Build.active && Player.actionTimer <= 0 && Survival.time > this.ready + 0.05 && ['axe', 'pickaxe', 'sword', 'moon_blade', 'shovel'].includes(Inventory.getHandItem(false)?.id)) this.use(false, true);
+        } else if (keys.Use && !just.Use && !Build.active && Player.actionTimer <= 0 && Survival.time > this.ready + 0.05 && ['axe', 'pickaxe', 'sword', 'moon_blade', 'dragon_blade', 'shovel'].includes(Inventory.getHandItem(false)?.id)) this.use(false, true);
     },
 
     // A click of the mouse in the world
@@ -129,7 +131,7 @@ let Actions = {
     damage(item) { return (this.DAMAGE[item?.id] || 8) * (1 + 0.1 * (item?.plus || 0)); },
 
     strike(item, isSecondHand) {
-        const dmg = this.damage(item), blade = item?.id === 'sword' || item?.id === 'moon_blade';
+        const dmg = this.damage(item), blade = ['sword', 'moon_blade', 'dragon_blade'].includes(item?.id);
         Player.swing = 1;
         this.ready = Survival.time + (blade ? 0.32 : 0.42);
         Sound.play('swing', Player.x);
@@ -165,7 +167,7 @@ let Actions = {
         switch (id) {
             case undefined: this.gather(null, isSecondHand, held); break;
             case 'axe': case 'pickaxe': if (!this.gather(id, isSecondHand, held) && id === 'pickaxe') this.dig(item, isSecondHand, held); else if (id === 'axe' && Player.actionTimer <= 0) this.strike(item, isSecondHand); break;
-            case 'sword': case 'moon_blade': this.strike(item, isSecondHand); break;
+            case 'sword': case 'moon_blade': case 'dragon_blade': this.strike(item, isSecondHand); break;
             case 'shovel': this.dig(item, isSecondHand, held); break;
             case 'shotgun': this.shoot(item, isSecondHand); break;
             case 'hammer': Crafting.toggle(); break;
@@ -223,7 +225,7 @@ let Actions = {
                 if (v) Vehicles.refuel(v, isSecondHand); else this.say('Use it at a vehicle with an engine.');
                 break;
             }
-            case 'hide': case 'coat': case 'king_coat': {
+            case 'hide': case 'coat': case 'king_coat': case 'dragon_coat': {
                 const old = Inventory.clothing;
                 Inventory.removeHandItem(isSecondHand);
                 Inventory.clothing = item;
@@ -256,16 +258,25 @@ let Actions = {
         return true;
     },
 
-    hole() { return World.closest(World.fishingHoles, Player.x, Player.under ? -999 : 0, 50); },
+    hole() { return World.closest(World.fishingHoles, Player.x, Player.under ? -999 : 0, 50) || this.water(); },
+    // Open water in front of one's feet, or under a bridge
+    water() {
+        if (Player.under) return null;
+        const T = World.TILE_SIZE, c = Math.round(Player.x / T), wet = i => World.columns[i]?.type === 'water' && World.columns[i].surfaceY < -30;
+        if (wet(c)) return { x: Player.x, y: 0 };
+        for (const d of [1, 2]) for (const way of [Player.facing, -Player.facing]) if (wet(c + d * way)) return { x: (c + d * way) * T, y: 0 };
+        return null;
+    },
     drink(hole, isSecondHand = false) {
         Player.startAction(1.2, 'chopping', () => {
             Player.stats.thirst = Math.min(100, Player.stats.thirst + 40);
             if (Inventory.getHandItem(isSecondHand)?.id === 'scoop') Inventory.consumeHandItem(isSecondHand, 1);
             Sound.play('splash', hole.x);
-            Game.showMessage('Drank water from the hole! (+40 thirst)', 2);
+            Game.showMessage('Clear and cold. (+40 thirst)', 2);
         });
     },
     snow(isSecondHand = null) {
+        if (Climate.snow(Player.x) < 0.5) { if (isSecondHand !== null) this.say('There is no snow here. Use it at the water.'); return; }
         if (isSecondHand === null && Player.stats.thirst > 92) return;
         Player.startAction(1.2, 'chopping', () => {
             Player.stats.thirst = Math.min(100, Player.stats.thirst + 4);
@@ -279,7 +290,6 @@ let Actions = {
         if (Player.stats.sleep > 97) { Game.showMessage('You are not tired.', 1.2); return; }
         if (Moons.now()) { Game.showMessage(`No one sleeps under the ${Moons.now().name}.`, 2); return; }
         Player.state = 'sleeping';
-        if (Town.watch()) { Game.showMessage('You sleep, but the town is not guarded: this night passes slowly.', 3); return; }
         Game.showMessage(SpatialSyncDB.players.length > 1 ? 'Good night. The night is short when all of you sleep.' : 'Good night. Time flies while you sleep.', 2.5);
     },
     light(o) {
@@ -302,12 +312,10 @@ let Actions = {
     },
 
     gateText(g, held) {
-        if (g.shut) return 'The gate is shut. "Stay away!"';
         const mends = held && (held.id === 'firewood' || held.id === 'rock') && g.durability < g.maxDurability;
         return mends ? `Repair the gate with ${held.name.toLowerCase()}` : g.durability <= 0 ? 'The gate is broken' : g.open ? 'Close the gate' : 'Open the gate';
     },
     gate(g, held) {
-        if (g.shut) { Game.showMessage(Town.SAYS[2][Math.floor(Math.random() * Town.SAYS[2].length)], 2.5); return; }
         if (held && (held.id === 'firewood' || held.id === 'rock') && g.durability < g.maxDurability) {
             Player.startAction(0.4, 'chopping', () => {
                 if (g.durability <= 0) g.open = false;
@@ -393,7 +401,7 @@ let Actions = {
         const wall = World.props.near(x - 40, x + 40).find(p => p.kind === 'door' && !p.open && Math.abs(p.y - y) < 60 && (p.x - x) * Player.facing > 0);
         if (wall) { this.say('That door is stronger than your tool.', held); return; }
         Player.startAction(item.id === 'pickaxe' ? 0.7 : 1.1, 'chopping', () => {
-            if (Dungeons.sealed(box[0], box[1] - box[3] / 2)) { this.say('The rock glows, and the tool does not touch it. Light the Beacon first.'); return; }
+            if (Dungeons.sealed(box[0], box[1] - box[3] / 2)) { this.say('The rock glows, and the tool does not touch it. Something keeps it shut.'); return; }
             const got = Voxels.dig(...box);
             if (got.no) { this.say(got.no); return; }
             World.digs.push({ x: box[0], y: box[1], w: box[2], h: box[3], _done: true });

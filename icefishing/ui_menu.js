@@ -3,7 +3,7 @@
 const UIMenu = {
     // Shared dimensions
     get width() { return Seats.cur?.tall ? 560 : 620; },
-    get height() { return Seats.cur?.tall ? 400 : 320; },
+    get height() { return Seats.cur?.tall || Crafting.isOpen && Crafting.known().length > 24 ? 400 : 320; },
     // Letters in this size, larger on a phone
     font(px, bold = false) { return `${bold ? 'bold ' : ''}${Math.round(px * (Seats.cur?.small ? 1.35 : 1))}px monospace`; },
     slotSize: 52,

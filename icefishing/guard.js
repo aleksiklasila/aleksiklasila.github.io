@@ -9,9 +9,9 @@ const Guard = {
         digs: e => e.w > 0 && e.h > 0 && e.w <= 80 && e.h <= 80, quests: e => Number.isInteger(e.n) && !!Quests.LIST[e.n] && e.need > 0
     },
     // Of these only some things can be changed
-    ONLY: { story: ['help'], stock: [], npcs: ['push', 'aggro', 'chill'], quests: [], buildings: ['state', 'ready'], dungeonStates: [] },
+    ONLY: { story: ['help', 'go'], stock: [], npcs: ['push', 'aggro', 'chill'], quests: [], buildings: ['state', 'ready'], dungeonStates: [] },
     // Two may change these at once, so how much is sent, and not what is left
-    DELTA: { npcs: ['hp'], quests: ['done'], structures: ['hp'], gates: ['durability'], buildings: ['cash'], story: ['food'] },
+    DELTA: { npcs: ['hp'], quests: ['done'], structures: ['hp'], gates: ['durability'], buildings: ['cash'], story: ['food', 'power', 'saved'] },
     // Of a shop each kind of thing has its own number
     delta(name, k) { return !!this.DELTA[name]?.includes(k) || name === 'stock' && typeof k === 'string' && k.startsWith('c_'); },
     FX: ['slam', 'poof', 'wood', 'stone', 'build', 'blood', 'gold', 'snow', 'splash', 'boom', 'shot'],

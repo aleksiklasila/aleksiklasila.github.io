@@ -82,12 +82,18 @@ const Game = {
         SpatialSyncDB._isApplyingPatch = true;
         this.originX = Difficulty.originX = World.originX();
         World.digsDone = 0;
+        if (!Network.isClient) World.plus = saved?.plus || 0;
+        Creative.init();
+        this.renderMode = 0;
+        Object.assign(Story, { _burnt: 0, _low: 0, _since: 0, _warned: 0 });
+        Moons.then = null;
         NPCs.init();
         World.generate(world);
         Voxels.generate();
         SpatialSyncDB._isApplyingPatch = false;
         // A guest only brings what it carries: the world comes from the host
         if (saved?.world) Save.restore(saved);
+        else if (saved?.vehicles && Network.isHost) Story.arrive(saved);
         Lake.generate();
 
         Save.others = saved?.seats.slice(Seats.list.length) || [];
@@ -98,7 +104,7 @@ const Game = {
             if (s.fresh) Story.place(s.i);
             if (saved?.seats[s.i]) Save.seat(saved.seats[s.i]);
             s.camera.x = Player.x; s.camera.y = Player.y;
-            this.showMessage(saved ? saved.world ? `Day ${Survival.dayCount}. Welcome back.` : 'Welcome back. You have what you had.' : `Survive the frozen wilderness. Press ${Controls.label('KeyE')} for inventory.`, 4);
+            this.showMessage(World.plus && saved && !saved.world ? `New game +${World.plus}. The same winter, but it remembers you. Go east.` : saved ? saved.world ? `Day ${Survival.dayCount}. Welcome back.` : 'Welcome back. You have what you had.' : `The last town. Its shield holds as long as the Beacon is fed. ${Controls.label('KeyE')} opens the bag.`, 6);
         });
         Controls.deal();
         this.resize();
@@ -203,13 +209,14 @@ const Game = {
         NPCs.update(dt);
         Dungeons.update(dt);
         Town.update(dt);
-        Story.update();
+        Story.update(dt);
         Vehicles.update(dt);
         if (Network.isHost) Build.tick(dt);
         Effects.update(dt);
 
         Smooth.update(this.lastTime);
         Seats.each(s => {
+            Survival.air(s, dt);
             this.follow(s, dt);
             if (Player.isDead && !s.gameOver) { this.drop(); s.gameOver = true; }
             if (s.messageTimer > 0) s.messageTimer -= dt;
@@ -242,7 +249,7 @@ const Game = {
         }
 
         // For testing, only alone
-        if (solo && just.KeyY) { this.renderMode ^= 1; this.showMessage(this.renderMode ? 'Full Brightness ON' : 'Full Brightness OFF', 1.5); }
+        if (solo && Creative.on && just.KeyY) { Creative.act('bright'); this.showMessage(this.renderMode ? 'Full Brightness ON' : 'Full Brightness OFF', 1.5); }
         if (solo && just.KeyU) { Player.debugSpeed = !Player.debugSpeed; this.showMessage(Player.debugSpeed ? 'Speed Boost ON' : 'Speed Boost OFF', 1.5); }
         if (solo && just.KeyI) { Player.godMode = !Player.godMode; this.showMessage(Player.godMode ? 'God Mode ON' : 'God Mode OFF', 1.5); }
 
@@ -266,7 +273,9 @@ const Game = {
         // Deep water is looked into while fishing
         const y = Fishing.active ? Player.y - Math.min(140, Fishing.baitDepth / 100 * World.getWaterDepth(Fishing.hole.x) * 0.5) : Player.y;
         if (Math.abs(Player.x - c.x) > s.width || Math.abs(Player.y - c.y) > 900) { c.x = Player.x; c.y = Player.y; s._ahead = 0; }
-        c.x = Player.x + s._ahead;
+        // Onto a ladder one glides, and is not there at once
+        s.slide = Math.abs(s.slide || 0) > 0.3 ? s.slide * Math.exp(-dt * 9) : 0;
+        c.x = Player.x + s._ahead + s.slide;
         c.y += (y - c.y) * k;
     },
 
@@ -276,10 +285,13 @@ const Game = {
         if (col?.type === 'ice' && !Player.under) tell('ice', `Ice! Hold the ICE DRILL and ${key('Use')} to make a fishing hole.`);
         if (Player.stats.warmth < 45) tell('cold', `Getting cold! Build a campfire (${key('KeyB')}) and stand next to it.`);
         if (Player.stats.hunger < 40) tell('hungry', 'Getting hungry! Catch fish and hold it near a fire to cook it.');
-        if (Player.stats.thirst < 40) tell('thirsty', `Thirsty! ${key('KeyF')} eats snow (costs warmth). A hole in the ice has more.`);
+        if (Player.stats.thirst < 40) tell('thirsty', Climate.snow(Player.x) < 0.5 ? 'Thirsty! Drink at a pond, at the sea or at a well. In the heat one needs more.' : `Thirsty! ${key('KeyF')} eats snow (costs warmth). A hole in the ice has more.`);
         if (Player.stats.sleep < 30) tell('sleepy', 'Tired! Sleep in a tent or a cabin.');
-        if (Survival.time > 9 && Player.ride === null) tell('town', `Walk through the town: ${key('KeyF')} at the Town Hall gives you work.`);
-        if (Story.phase === 'town' && !Story.s.help && !Difficulty.safe && Survival.timeOfDay > 0.68 && Survival.timeOfDay < 0.8 && Moons.stage() < 2) tell('gates', 'Monsters come for the town at night. A fire at each gate keeps them out, for three nights. Under a moon that is not enough! The Town Hall has helpers.', 8);
+        if (Story.phase === 'town' && Survival.time > 9 && Player.ride === null) tell('town', `Feed the Beacon with wood, stone, iron and more (${key('KeyF')}), and look into the houses of the town. In the end it will fall: get ready.`, 7);
+        if (Story.phase === 'road') tell('road', 'Far in the east lies what is left of the town, and a mine below it. Fish at the ponds, gather, and go on when you are ready.', 8);
+        if (Story.lostShown && World.people.near(Player.x - 300, Player.x + 300).length) tell('lost', 'Someone is lost out here! Talk to them, and they find the way to the mine.', 5);
+        if (Player.under && NPCs.entities.some(n => n.under && NPCs.KINDS[n.type].breath && NPCs.KINDS[n.type].boss && Math.abs(n.x - Player.x) < 500)) tell('dragon', 'A dragon! When it shakes it draws breath: jump over the flames or get behind it. After it ran into a wall it is dazed.', 7);
+        if (Story.phase === 'town' && !Story.s.help && Survival.timeOfDay > 0.68 && Survival.timeOfDay < 0.8) tell('gates', 'At night monsters beat against the shield, and the Beacon weakens. A fire at each gate keeps them off. The Town Hall has soldiers.', 8);
         if (Survival.time > 30 && Survival.isNight && !Player.under) tell('night', 'Night! Zombies avoid the light of fires and torches. Only under a moon they do not care.', 6);
         if (Player.under) tell('under', `Climb with ${key('KeyW')}/${key('KeyS')}, jump with ${key('Space')}. A pickaxe digs, also with ${key('KeyW')}/${key('KeyS')}.`, 6);
     },
@@ -352,7 +364,7 @@ const Game = {
         NPCs.render(ctx, s);
         const me = Seats.idOf(s);
         for (const p of SpatialSyncDB.players) if (p.id !== me) Player.draw(ctx, p);
-        Player.draw(ctx, SpatialSyncDB.player(me));
+        ctx.save(); ctx.translate(s.slide || 0, 0); Player.draw(ctx, SpatialSyncDB.player(me)); ctx.restore();
         Vehicles.render(ctx, s);
         Fishing.render(ctx);
         Effects.render(ctx, s, false);
@@ -371,7 +383,6 @@ const Game = {
         // Hurt: the edges turn red. Cold: they turn white.
         const cold = Math.max(0, 1 - Player.stats.warmth / 25), low = Math.max(0, 1 - Player.stats.health / 35), a = Math.max(Player.flash * 0.5, low * (0.3 + Math.sin(Survival.time * 5) * 0.12));
         if (a > 0.02) this.edges(ctx, s, 'red', a);
-        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', (0.25 + Survival.stormIntensity * 0.4) * (Survival.isDark ? 0.4 : 1));
         if (cold > 0.02) this.edges(ctx, s, 'white', cold * 0.55);
     },
 
@@ -448,11 +459,12 @@ const Game = {
         for (const f of World.campfires.near(x0, x1)) if (f.lit) put(f.x, f.y + 15, 400 * flicker, ...(f.isBlue ? [0.3, 0.7, 1] : [1, 0.65, 0.25]), 0.9);
         for (const t of World.torches.near(x0, x1)) if (t.lit) put(t.x, t.y + 20, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const o of World.structures.near(x0, x1)) if (o.kind === 'lamp') put(o.x, o.y + 58, 320, 1, 0.85, 0.55, 0.85); else if (o.kind === 'moon_lamp') put(o.x, o.y + 58, 380, 0.75, 0.55, 1, 0.9);
-        for (const b of World.buildings.near(x0, x1)) if (b.state === 'done' && (b.under || Survival.isDark) && (b.kind !== 'beacon' || b.level)) put(b.x, b.y + (b.kind === 'beacon' ? b.under ? 110 : 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
+        for (const b of World.buildings.near(x0, x1)) if (b.state === 'done' && (b.under || Survival.isDark) && (b.kind !== 'beacon' || Story.s.power > 0)) put(b.x, b.y + (b.kind === 'beacon' ? 175 : 50), b.kind === 'beacon' ? 300 + 5 * Story.s.power : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(Smooth.x(p), Smooth.y(p) + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { const x = Smooth.x(v), y = Smooth.y(v); put(x + v.facing * 120, y + 40, 260, 1, 0.95, 0.8, 0.7); put(x + v.facing * 40, y + 30, 150, 1, 0.95, 0.8, 0.6); }
         for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
-        if (Player.under) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35); }
+        const deep = 1 - (s.open ?? 1);
+        if (deep > 0.02) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35 * deep); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35 * deep); }
     },
 
     renderUI(ctx, s) {
@@ -582,11 +594,12 @@ const Game = {
         const flags = [], moon = Moons.now();
         if (moon) flags.push(['☾ ' + moon.name.toUpperCase(), moon.color]);
         else if (Survival.stormActive && !Player.under) flags.push(['⚠ STORM', '#ff8060']);
+        if (Story.phase === 'town') flags.push([`⛨ SHIELD ${Math.max(0, Math.ceil(Story.s.power))}%`, Story.s.power < 25 ? '#ff7060' : '#90d8ff']);
         if (Moons.tonight()) { const m = Moons.at(Moons.stage()); flags.push([`☾ ${m.name.toUpperCase()} TONIGHT`, m.color]); }
         if (Survival.fast) flags.push(['⏩', '#c0c0ff']);
         if (Player.shelter) flags.push([`🏕 IN ${Player.shelter.name || 'CABIN'}`, '#80d080']);
         if (Player.stats && World.heatAt(Player.x, Player.y)) flags.push(['♨ WARM', '#ffb060']);
-        return flags.slice(0, 2);
+        return flags.slice(0, Story.phase === 'town' ? 3 : 2);
     },
 
     // The same on a phone: the bars with a picture each, and what is said next to them
@@ -685,7 +698,9 @@ const Game = {
         const T = World.TILE_SIZE, list = [];
         const home = Story.home();
         if (Math.abs(Player.x - home.x) >= 50 * T) list.push([home.x, '#ffcc44', home.name]);
-        if (Story.phase === 'ruin' && Math.abs(Player.x - this.originX) > 300) list.push([this.originX, '#ff9050', 'OLD MINE']);
+        const s0 = Story.s, next = s0.phase === 'mine' && Dungeons.dungeons.find(d => d.hold === Math.min(3, s0.stage - 1)), aim = s0.phase === 'road' ? [this.originX, '#ff9050', 'LOST TOWN'] : next ? [next.worldX, '#c090ff', `STRONGHOLD ${next.hold + 1}`] : null;
+        if (aim && !Player.under && Math.abs(Player.x - aim[0]) > 300) list.push(aim);
+        if (s0.phase === 'fall' && Math.abs(Player.x - this.originX) < Story.edge() + 30) list.splice(0, 9, [this.originX - Story.edge() - 60, '#ff5050', 'RUN']);
         if (s.grave && World.tombstones.near(s.grave.x - 2, s.grave.x + 2).length) { if (Math.abs(Player.x - s.grave.x) > 200) list.push([s.grave.x, '#ff8888', 'YOUR THINGS']); } else s.grave = null;
         const beast = !Player.under && NPCs.entities.find(n => n.big && n.moon);
         if (beast && Math.abs(Player.x - beast.x) > s.width / 2) list.push([beast.x, '#ff5050', 'THE BEAST']);

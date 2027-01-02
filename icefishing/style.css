@@ -392,6 +392,43 @@ button:disabled {
     width: 470px;
 }
 
+.card.cheats {
+    width: 760px;
+}
+
+#cheat-list {
+    width: 100%;
+}
+
+#cheat-list h3 {
+    color: #8aaac4;
+    font-size: 18px;
+    font-weight: normal;
+    letter-spacing: 3px;
+    margin: 10px 0 4px;
+}
+
+#cheat-list div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+#cheat-list button {
+    font-family: 'VT323', monospace;
+    font-size: 17px;
+    color: #b0d4f0;
+    background: rgba(40, 80, 120, 0.6);
+    border: 2px solid rgba(100, 180, 255, 0.3);
+    border-radius: 6px;
+    padding: 4px 9px;
+    cursor: pointer;
+}
+
+#cheat-list button:hover:enabled {
+    background: rgba(60, 120, 180, 0.7);
+}
+
 #options,
 #values {
     display: flex;

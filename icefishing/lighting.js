@@ -69,14 +69,15 @@ const Lighting = {
     },
 
     // Called when pictures take too long. Tells whether it could do something.
-    // From the settings: 0 the best to 3, which needs no graphics card
+    // From the settings: 0 the best to 2. The shadows belong to the game, so only
+    // in creative mode one can do without them, or where there is no WebGL.
     choose(g) {
-        this._fallback = !this.gl || g === 3;
-        this.level = g === 'auto' ? 1 : [0, 1, 3, 3][g];
+        this._fallback = !this.gl || !Creative.draws('rays');
+        this.level = g === 'auto' ? 1 : [0, 1, 3][g];
     },
     slower() {
-        if (this._fallback) return false;
-        if (this.level < this.QUALITY.length - 1) this.level++; else this._fallback = true;
+        if (this._fallback || this.level >= this.QUALITY.length - 1) return false;
+        this.level++;
         return true;
     },
 

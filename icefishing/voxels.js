@@ -19,6 +19,13 @@ const Voxels = {
     STONE_BG: 10,
     ICE_BG: 11,
     BLUE_ICE: 12,
+    GRASS: 13,
+    SAND: 14,
+    SANDSTONE: 15,
+    SAND_BG: 16,
+    MOSS: 17,
+    MOSS_BG: 18,
+    LEAVES: 19,
 
     grid: null,       // Uint8Array
     solidity: null,   // Uint8Array for fast lighting checks (0=pass, 255=solid)
@@ -38,8 +45,23 @@ const Voxels = {
         [50, 50, 60],     // 10: STONE_BG
         [40, 64, 92],     // 11: ICE_BG
         [128, 172, 208],  // 12: BLUE_ICE
+        [92, 138, 58],    // 13: GRASS
+        [226, 196, 132],  // 14: SAND
+        [176, 138, 88],   // 15: SANDSTONE
+        [84, 62, 38],     // 16: SAND_BG
+        [78, 98, 58],     // 17: MOSS
+        [36, 50, 32],     // 18: MOSS_BG
+        [158, 112, 52],   // 19: LEAVES
     ],
-    SOLID: [0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1],
+    SOLID: [0, 1, 1, 0, 1, 1, 0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1],
+    // What lies on top of the land, and what is left where something was dug away
+    isTop(t) { return t === this.SNOW || t === this.GRASS || t === this.SAND || t === this.LEAVES; },
+    behind(t) { return t === this.BRICK ? this.STONE_BG : t === this.BLUE_ICE ? this.ICE_BG : t === this.SANDSTONE ? this.SAND_BG : t === this.MOSS ? this.MOSS_BG : this.CAVE_BG; },
+    top(c) {
+        const snow = Climate.line('snow', c);
+        if (snow > 0 && (snow >= 1 || Perlin.fbm(c / 9, 400, 2, 2, 0.5) + 0.5 < snow)) return this.SNOW;
+        return c < Climate.SEA[1] + 14 ? this.SAND : Climate.zoneOf(c) === 'summer' ? this.GRASS : this.LEAVES;
+    },
 
     // Tiles are drawn once and kept, one dot for each voxel
     TILE_SIZE_VX: 64, // voxels per tile side
@@ -60,7 +82,7 @@ const Voxels = {
             const c = World.columns[i];
             if (c.type === 'ground' || c.type === 'shore') {
                 a[i] = row(c.surfaceY); b[i] = row(c.surfaceY - 10);
-                first[i] = this.SNOW; second[i] = this.GROUND;
+                first[i] = this.top(i); second[i] = i < Climate.SEA[1] ? this.SANDSTONE : this.GROUND;
             } else {
                 a[i] = row(c.type === 'ice' ? 6 : 2); b[i] = Math.max(a[i], row(c.surfaceY));
                 first[i] = c.type === 'ice' ? this.ICE : this.WATER; second[i] = this.LAKEBED; third[i] = 1;
@@ -90,9 +112,10 @@ const Voxels = {
         for (let i = 0; i < 16500; i++) {
             const vx = Math.floor(rng() * this.GRID_W), deep = rng(), vy = Math.floor(130 + deep * (this.GRID_H - 132));
             const t = rng() < .12 + deep * .15 ? this.CRYSTAL : this.ORE, r = 1.5 + rng() * 2;
-            if (this.get(vx, vy) !== this.GROUND || this.get(vx, vy - 14) !== this.GROUND) continue;
+            const rock = this.get(vx, vy);
+            if (rock !== this.GROUND && rock !== this.SANDSTONE || this.get(vx, vy - 14) !== rock) continue;
             for (let y = -3; y <= 3; y++) for (let x = -4; x <= 4; x++) {
-                if (Math.hypot(x * .8, y) + rng() * .8 < r && this.get(vx + x, vy + y) === this.GROUND) this.put(vx + x, vy + y, t);
+                if (Math.hypot(x * .8, y) + rng() * .8 < r && this.get(vx + x, vy + y) === rock) this.put(vx + x, vy + y, t);
             }
         }
     },
@@ -162,7 +185,7 @@ const Voxels = {
             for (let vy = a.vy - 9; vy <= b.vy + 2; vy++) for (let vx = a.vx - 3; vx <= b.vx + 3; vx++) {
                 const t = this.get(vx, vy);
                 if (t === this.WATER) return { no: 'Water would pour in!' };
-                if (t === this.AIR || t === this.SNOW || t === this.ICE) return { no: 'The ground is frozen too hard this high up.' };
+                if (t === this.AIR || t === this.ICE || this.isTop(t)) return { no: 'The ground is too hard this high up.' };
             }
         }
         const got = { ground: 0, ore: 0, crystal: 0 };
@@ -170,7 +193,7 @@ const Voxels = {
             const t = this.get(vx, vy);
             if (!this.SOLID[t]) continue;
             if (t === this.ORE) got.ore++; else if (t === this.CRYSTAL) got.crystal++; else got.ground++;
-            this.set(vx, vy, t === this.BRICK ? this.STONE_BG : t === this.BLUE_ICE ? this.ICE_BG : this.CAVE_BG);
+            this.set(vx, vy, this.behind(t));
         }
         return got;
     },
@@ -228,7 +251,9 @@ const Voxels = {
                 } else if (t === this.BLUE_ICE || t === this.ICE_BG) v = v * .5 + ((vx + vy * 2) % 17 < 2 ? 18 : 0);
                 else if (t === this.ORE) v += ((vx * 5 + vy * 3) & 3) === 0 ? 60 : -10;
                 else if (t === this.CRYSTAL) v += (vx + vy) & 1 ? 30 : -10;
-                if (t !== this.WATER && t !== this.ICE && t !== this.SNOW) {
+                else if (t === this.SAND || t === this.SANDSTONE || t === this.SAND_BG) v = v * .5 + (vy % 7 === 0 ? -9 : 0);
+                else if (t === this.GRASS || t === this.MOSS || t === this.MOSS_BG) v *= 1.5;
+                if (t !== this.WATER && t !== this.ICE && !this.isTop(t)) {
                     v -= Math.min(40, Math.max(0, (vy - surf) * 0.4)) * (t >= this.BRICK ? .4 : 1);
                     // A darker rim behind walls makes rooms look deep
                     if (!this.SOLID[t] && (this.SOLID[this.get(vx, vy - 1)] || this.SOLID[this.get(vx, vy - 2)])) v -= 14;

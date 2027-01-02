@@ -1,4 +1,4 @@
-// node --test icefishing/tests/dungeons.test.mjs (SEED=5 for another world)
+// node --test icefishing/tests/dungeons.test.mjs (SEED=5 for another world, PLUS=1 as it is after the last gate, ONLY=3 for one of them)
 // Goes through dungeons on foot: every key, lever, door, ladder and boss has to be reachable.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,8 +17,8 @@ function game(seed) {
     vm.runInContext(files.map(f => fs.readFileSync(new URL(f, dir), 'utf8')).join('\n;\n') + `
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {};
     World.generate_ = World.generate; World.generate = () => World.generate_(${seed});
-    Network.isHost = true; Network.myId = 'solo'; Game.startNewGame(); Town.dawn = () => {}; // Nobody is thrown out here
-    this.api = { Game, Caves, Dungeons, Town, World, Voxels, Seats, NPCs, SpatialSyncDB, get Player() { return Player; }, get Inventory() { return Inventory; }, get Actions() { return Actions; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
+    Network.isHost = true; Network.myId = 'solo'; Game.startNewGame(${+process.env.PLUS ? `{ seed: ${seed}, plus: ${+process.env.PLUS}, seats: [] }` : ''}); Story.update = () => {}; // The town does not fall here
+    this.api = { Story, Game, Caves, Dungeons, Town, World, Voxels, Seats, NPCs, SpatialSyncDB, get Player() { return Player; }, get Inventory() { return Inventory; }, get Actions() { return Actions; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
     return ctx.api;
 }
 
@@ -71,14 +71,14 @@ function bot(g) {
 // Down to the end and up again. Gives what went wrong, or null.
 function complete(g, d) {
     const b = bot(g), P = b.P, state = () => `at room ${Math.round((P().x - d.worldX) / 240)} y ${Math.round(P().y)}`;
-    g.Game.closeMenus(); g.Inventory.init(); g.Town.get('beacon').level = 0;
+    g.Game.closeMenus(); g.Inventory.init(); g.Story.s.stage = d.hold === undefined ? 0 : d.hold + 1;
     Object.assign(g.Player, { under: false, climbing: false, isDead: false, ride: null, x: d.worldX, y: d.surfaceY, vx: 0, vy: 0, grounded: true });
     b.step(0);
     if (!b.act(/^Go down/)) return 'no way in';
     if (!b.climb('KeyS', () => P().grounded && !P().climbing && Math.abs(P().y - d.floors[0].y) < 6)) return 'first ladder ' + state();
     for (const fl of d.floors) {
         // What is on this side of the door first, then the rest
-        // First the seal of the Beacon, if there is one
+        // First the seal of the moon, if there is one
         const doors = d.doors.filter(o => o.f === fl.f).sort((x, y) => (y.kind === 'beacon') - (x.kind === 'beacon')), way = Math.sign(fl.end - fl.from), rooms = d.rooms.filter(r => r.f === fl.f), been = new Set();
         const beyond = (r, door) => (r.c - door.end) * way >= 0;
         const visit = r => {
@@ -106,7 +106,7 @@ function complete(g, d) {
             if (door.kind === 'beacon') {
                 const at = () => b.go(d, door.x - way * 24, fl.y) && b.act(/seal/i);
                 if (!at() || o.open) return `the seal on floor ${fl.f} did not hold ` + state();
-                g.Town.get('beacon').level = door.need;
+                g.Story.s.stage = door.need;
                 if (!at() || !o.open) return `the seal on floor ${fl.f} does not break ` + state();
             }
             if (!o.open && (door.kind === 'key' || side() > 0)) { if (!b.go(d, () => door.x + way * side() * 24, fl.y)) return 'walk to door ' + state(); if (!b.act(/Unlock|Open the door/)) return 'no door ' + state(); }
@@ -122,7 +122,7 @@ function complete(g, d) {
     }
     if (d.rooms.some(r => r.kind === 'boss')) {
         for (const p of d.parts) if (!g.Dungeons.state(d, p).cleared) return `boss ${p.k} lives`;
-        if (d.floors.length < 2 || d.parts.length < 2) return 'nothing sealed';
+        if (d.hold === undefined && d.parts.length < 2) return 'nothing sealed';
         if (!g.Inventory.hasItem('relic')) return 'no relic';
     }
     // Up again
@@ -145,5 +145,5 @@ for (const seed of process.env.SEED ? [+process.env.SEED] : [1234]) test(`all du
     }
     console.log(seed, g.Dungeons.dungeons.length, 'dungeons', JSON.stringify(kinds), bosses, 'bosses');
     assert.deepEqual(wrong, []);
-    assert.ok(bosses >= 3, 'the Beacon needs three relics');
+    assert.ok(process.env.ONLY || bosses >= 8, 'only ' + bosses + ' bosses');
 });
