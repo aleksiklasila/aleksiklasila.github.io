@@ -21,6 +21,7 @@ let Actions = {
 
         see(World.groundItems, o => add(o, 45, 30, 34, `Pick up ${o.item.name}${o.item.count > 1 ? ' x' + o.item.count : ''}`, second => this.pick(o, second), { last: -15 }));
         see(World.chests, o => add(o, 45, 44, 34, o.loot && !o.opened ? 'Open the treasure' : 'Open chest', () => ChestUI.open(o)));
+        for (const n of NPCs.entities) if (n.mood === 'chest' && !n.aggro && Player.under) add(n, 45, 44, 34, 'Open the treasure', () => { n.aggro = true; });
         see(World.tombstones, o => add(o, 45, 48, 36, 'Look into the tombstone', () => ChestUI.open(o, true)));
         see(World.props, o => {
             if (o.kind === 'lever' && !o.on) add(o, 40, 30, 34, 'Pull the lever', () => Dungeons.pull(o), { last: -20 });
@@ -118,7 +119,7 @@ let Actions = {
         let best = null, dist = reach;
         for (const n of NPCs.entities) {
             const dx = n.x - Player.x, k = NPCs.KINDS[n.type];
-            if (!k || n.hp <= 0 || !!n.under !== Player.under || dx * Player.facing < -14) continue;
+            if (!k || n.hp <= 0 || n.mood === 'chest' || !!n.under !== Player.under || dx * Player.facing < -14) continue;
             const d = Math.abs(dx) - k.w / 2;
             if (d < dist && n.y < Player.y + 62 && n.y + k.h > Player.y - 14) { best = n; dist = d; }
         }
@@ -139,7 +140,7 @@ let Actions = {
             const dx = n.x - Player.x, k = NPCs.KINDS[n.type];
             if (n.hp <= 0 || !!n.under !== Player.under || dx * Player.facing < -14 || Math.abs(dx) - k.w / 2 > (blade ? 62 : 50) || n.y > Player.y + 62 || n.y + k.h < Player.y - 14) continue;
             const crit = Math.random() < 0.12 || !Player.grounded && Player.vy < -60;
-            NPCs.hurt(n, Math.round(dmg * (crit ? 1.8 : 0.9 + Math.random() * 0.2)), Player.facing, crit);
+            NPCs.hurt(n, Math.round(dmg * (n.type === 'ore_golem' && item?.id === 'pickaxe' ? 5 : 1) * (crit ? 1.8 : 0.9 + Math.random() * 0.2)), Player.facing, crit);
             if (item?.id === 'moon_blade') n.chill = Survival.time + 1.5;
             if (++hits && !blade) break;
         }
@@ -428,7 +429,7 @@ let Actions = {
         let best = null, dist = reach;
         for (const n of NPCs.entities) {
             const d = Math.abs(n.x - Player.x);
-            if (n.hp > 0 && !!n.under === Player.under && (n.x - Player.x) * Player.facing > 0 && d < dist && Math.abs(n.y - Player.y) < d * 0.7 + 40) { best = n; dist = d; }
+            if (n.hp > 0 && n.mood !== 'chest' && !!n.under === Player.under && (n.x - Player.x) * Player.facing > 0 && d < dist && Math.abs(n.y - Player.y) < d * 0.7 + 40) { best = n; dist = d; }
         }
         return best;
     },

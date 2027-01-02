@@ -12,9 +12,9 @@ const Dungeons = {
     dungeons: [],
 
     THEMES: {
-        mine: { boss: 'pit_brute', wall: 'GROUND', back: 'CAVE_BG', names: ['Old Mine', 'Deep Shaft', 'Lost Diggings', 'Coal Hollow', 'Miner\'s Grave'], monsters: ['zombie_bat', 'zombie_bat', 'skeleton'] },
-        crypt: { boss: 'bone_lord', wall: 'BRICK', back: 'STONE_BG', names: ['Silent Crypt', 'Frozen Tombs', 'Hall of Bones', 'Buried Chapel', 'King\'s Rest'], monsters: ['skeleton', 'skeleton', 'zombie_bat'] },
-        ice: { boss: 'frost_king', wall: 'BLUE_ICE', back: 'ICE_BG', names: ['Ice Caverns', 'Blue Depths', 'Glass Halls', 'Frost Maw', 'Winter\'s Heart'], monsters: ['frost_slime', 'frost_slime', 'zombie_bat', 'skeleton'] }
+        mine: { boss: 'pit_brute', wall: 'GROUND', back: 'CAVE_BG', names: ['Old Mine', 'Deep Shaft', 'Lost Diggings', 'Coal Hollow', 'Miner\'s Grave'], monsters: ['cave_spider', 'zombie_bat', 'skeleton'], rare: ['ore_golem', 'lost_miner', 'mimic'] },
+        crypt: { boss: 'bone_lord', wall: 'BRICK', back: 'STONE_BG', names: ['Silent Crypt', 'Frozen Tombs', 'Hall of Bones', 'Buried Chapel', 'King\'s Rest'], monsters: ['skeleton', 'skeleton', 'zombie_bat', 'cave_spider'], rare: ['mimic', 'lost_miner'] },
+        ice: { boss: 'frost_king', wall: 'BLUE_ICE', back: 'ICE_BG', names: ['Ice Caverns', 'Blue Depths', 'Glass Halls', 'Frost Maw', 'Winter\'s Heart'], monsters: ['frost_slime', 'frost_slime', 'zombie_bat', 'skeleton'], rare: ['ore_golem', 'mimic'] }
     },
 
     init() {
@@ -282,14 +282,26 @@ const Dungeons = {
     people(d, r) {
         const more = { under: true, dun: d.id, room: r.id, level: r.level }, kinds = this.THEMES[d.theme].monsters, any = () => kinds[Math.floor(Math.random() * kinds.length)];
         const n = { guard: 2 + Math.floor(r.level / 3), hall: 1, trap: 1, cave: r.c % 2 ? 1 : 0, treasure: r.level > 1 ? 1 : 0 }[r.kind] || 0;
-        for (let i = 0; i < n; i++) NPCs.spawn(any(), r.x0 + 30 + (r.x1 - r.x0 - 60) * Math.random(), r.y + 2, more);
+        const where = () => r.x0 + 30 + (r.x1 - r.x0 - 60) * Math.random();
+        for (let i = 0; i < n; i++) {
+            const type = any(), x = where();
+            let y = r.y + 2;
+            // Spiders wait on the roof
+            if (type === 'cave_spider') while (y < r.y + r.h && !Caves.hits({ w: 30, h: 24 }, x, y + 4, [])) y += 4;
+            NPCs.spawn(type, x, y, type === 'cave_spider' && y > r.y + 40 ? { ...more, mood: 'hang' } : more);
+        }
+        // Now and then something else, more often the deeper it is
+        if (/guard|hall|cave|trap/.test(r.kind) && r.level > 1 && Math.random() < 0.05 + Math.min(0.07, r.level * 0.006)) {
+            const odd = this.THEMES[d.theme].rare, type = odd[Math.floor(Math.random() * odd.length)];
+            NPCs.spawn(type, where(), r.y + 2, { ...more, mood: { ore_golem: 'rest', mimic: 'chest' }[type] || '' });
+        }
         if (r.kind === 'boss') NPCs.spawn(this.THEMES[d.theme].boss, r.x + 40 * Math.sign(r.x - this.dungeons[d.idx].worldX || 1), r.y + 2, more);
     },
 
     // Called for each that dies
     slain(npc) {
         const d = this.dungeons.find(d => d.id === npc.dun), r = d?.rooms.find(r => r.id === npc.room), s = r && this.state(d, r.part);
-        if (!s || NPCs.entities.some(n => n !== npc && n.room === npc.room && n.hp > 0)) return;
+        if (!s || NPCs.entities.some(n => n !== npc && n.room === npc.room && n.hp > 0 && n.mood !== 'chest')) return;
         if (r.kind !== 'ambush') s.slain = { ...s.slain, [npc.room]: 1 };
         if (!NPCs.KINDS[npc.type].boss) return;
         s.cleared = Survival.dayCount;

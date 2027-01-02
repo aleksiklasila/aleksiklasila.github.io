@@ -381,6 +381,83 @@ def items():
     save(baked('watchtower'), 'post')
 
 
+def weird():
+    """Kinds of zombies for above, and what lives only below."""
+    baked = lambda n: Image.open(os.path.join(OUT, n + '.png')).convert('RGBA')
+    z = baked('zombie')
+
+    # Frozen stiff: blue skin, rime on the head and shoulders, icicles on the arm
+    f = recolor(z, lambda r, g, b: (lambda v: np.stack([v * .78 + 6, v * 1.12 + 18, v * 1.42 + 34], -1))((r + g + b) / 3)); d = ImageDraw.Draw(f)
+    for k in range(6):
+        ox, oy = k % 3 * 128, k // 3 * 192; a = np.array(f.crop((ox, oy, ox + 128, oy + 192)))[..., 3] > 100
+        for x in range(128):
+            ys = np.nonzero(a[:, x])[0]
+            if len(ys) > 30 and ys[0] < 60: n = 4 + (x * 7) % 5; d.line([(x + ox, ys[0] + oy), (x + ox, ys[0] + n + oy)], fill=(240, 250, 255, 255))
+            if len(ys) and x > 84 and x % 9 < 4 and ys[0] > 50: n = (4 - x % 9) * 5; d.line([(x + ox, ys[-1] + oy), (x + ox, ys[-1] + n + oy)], fill=(190, 230, 250, 255))
+    save(f, 'frozen_zombie')
+
+    # Once a miner: a helmet with a dead lamp, and a plate on the chest
+    f = recolor(z, lambda r, g, b: (lambda v: np.stack([v * 1.06 + 6, v * .92 + 4, v * .74], -1))((r + g + b) / 3)); d = ImageDraw.Draw(f); edge = (26, 22, 24, 255)
+    for k in range(6):
+        ox, oy = k % 3 * 128, k // 3 * 192; a = np.array(f.crop((ox, oy, ox + 128, oy + 192)))[..., 3] > 100
+        y = int(np.argmax(a.sum(1) > 6)); xs = np.nonzero(a[y + 14])[0]; x0, x1 = xs.min() + ox - 3, xs.max() + ox + 4; y += oy
+        d.pieslice([x0, y - 7, x1, y + 37], 180, 360, fill=(108, 100, 98, 255), outline=edge, width=2); d.rectangle([x0 - 4, y + 13, x1 + 7, y + 18], fill=(84, 78, 78, 255), outline=edge)
+        d.line([(x0 + 7, y + 3), (x0 + 15, y - 2)], fill=(168, 160, 154, 255), width=3); d.ellipse([x1 - 9, y + 1, x1 + 3, y + 13], fill=(150, 122, 60, 255), outline=edge, width=2)
+        xs = np.nonzero(a[y - oy + 74])[0]; c = ox + int(xs.min()) + 27; t = y + 48
+        d.polygon([(c - 21, t), (c + 19, t), (c + 21, t + 30), (c + 9, t + 46), (c - 14, t + 46), (c - 22, t + 28)], fill=(112, 104, 104, 255), outline=edge)
+        d.polygon([(c - 17, t + 3), (c - 3, t + 3), (c - 5, t + 40), (c - 12, t + 40), (c - 18, t + 26)], fill=(142, 133, 130, 255))
+        for px, py in ((-15, 5), (13, 5), (-13, 38), (8, 38)): d.rectangle([c + px, t + py, c + px + 3, t + py + 3], fill=(60, 54, 54, 255))
+        d.line([(c + 4, t + 12), (c + 14, t + 24)], fill=(150, 84, 48, 255), width=3)
+    save(f, 'ironclad')
+
+    # One who never came up again
+    for name in ('player_idle', 'player_walk'):
+        f = recolor(baked(name), lambda r, g, b: (lambda v: np.stack([v * .8 + 58, v * .95 + 84, v * 1.0 + 104], -1))((r + g + b) / 3)); a = np.array(f).astype(float); h = a.shape[0] // 2
+        fade = np.clip((h * .97 - np.arange(h)) / (h * .42), 0, 1) ** .8; a[..., 3] *= np.tile(fade, 2)[:, None] * .78
+        f = Image.fromarray(a.astype('uint8'))
+        if name == 'player_walk': save(f, 'lost_miner')
+
+    def sheet(name, w, h, draw):
+        s = Pic(w * 3, h * 2)
+        for f in range(6):
+            p = Pic(w, h); draw(p, f); p.outline(); s.i.paste(p.i, (f % 3 * w, f // 3 * h))
+        s.grain(7, 4); s.out(name)
+
+    def spider(p, f):
+        c = (74, 58, 66)
+        for i, (foot, k) in enumerate(((3, .7), (12, .8), (35, .8), (45, .7), (7, 1.15), (17, 1.25), (31, 1.25), (41, 1.15))):
+            s = [0, 2, 3, 1, -2, -3][(f + i * 2) % 6]; root = 21 + (i % 4) * 2; knee = (foot + root) / 2 + (foot - root) * .22
+            p.line([(root, 18), (knee, 7 + i % 2 * 2), (foot + s, 28 - (s > 1) * 2)], c, 2, k)
+        p.disc(15, 15, 10, c, .95, 8); p.disc(13, 12, 5, c, 1.3, 3); p.poly([(11, 15), (15, 11), (19, 15), (15, 20)], (168, 60, 52)); p.disc(29, 18, 6, c, 1.1, 5)
+        for x, y in ((31, 15), (34, 16), (32, 18), (35, 19)): p.box(x, y, 2, 1, (250, 190, 90))
+        p.line([(33, 21), (35, 25)], (210, 200, 180), 1); p.line([(30, 22), (31, 26)], (210, 200, 180), 1)
+    sheet('cave_spider', 48, 31, spider)
+
+    def golem(p, f):
+        c = (104, 98, 104); s = [0, 2, 3, 0, -2, -3][f]; b = [0, 1, 0, 0, 1, 0][f]; ore = (206, 140, 86); gem = (110, 210, 236)
+        for x, t, k in ((27, -s, .62), (42, s, .85)): p.poly([(x - 8, 52), (x + 8, 52), (x + 9 + t, 75), (x - 9 + t, 75)], c, k); p.box(x - 9 + t, 72, 18, 3, c, k * .7)
+        p.poly([(10, 24 + b), (1, 40 + b - s), (2, 60 + b - s), (13, 63 + b - s), (17, 42 + b)], c, .68)
+        p.poly([(14, 20 + b), (26, 9 + b), (48, 11 + b), (60, 24 + b), (58, 44 + b), (48, 56 + b), (24, 56 + b), (13, 42 + b)], c)
+        p.poly([(14, 20 + b), (26, 9 + b), (48, 11 + b), (40, 18 + b), (24, 24 + b)], c, 1.35); p.poly([(44, 30 + b), (58, 26 + b), (57, 44 + b), (48, 55 + b), (42, 46 + b)], c, .76)
+        p.poly([(36, 3 + b), (50, 2 + b), (57, 9 + b), (55, 19 + b), (42, 21 + b), (34, 13 + b)], c, 1.12); p.poly([(36, 3 + b), (50, 2 + b), (53, 6 + b), (39, 9 + b)], c, 1.5)
+        p.box(45, 11 + b, 3, 3, (255, 170, 60)); p.box(52, 11 + b, 3, 3, (255, 170, 60)); p.line([(20, 30 + b), (27, 38 + b), (24, 47 + b)], c, 1, .5); p.line([(34, 26 + b), (38, 34 + b)], c, 1, .5)
+        for x, y, q in ((20, 34, ore), (30, 44, ore), (37, 28, ore), (51, 36, ore), (28, 17, ore)): p.poly([(x - 3, y + b), (x, y - 3 + b), (x + 4, y - 1 + b), (x + 2, y + 3 + b)], q); p.box(x - 1, y - 2 + b, 2, 1, q, 1.35)
+        p.poly([(30, 36 + b), (33, 31 + b), (36, 36 + b), (33, 41 + b)], gem); p.box(32, 33 + b, 1, 4, SNOW)
+        p.poly([(57, 24 + b), (67, 38 + b + s), (68, 58 + b + s), (57, 62 + b + s), (52, 44 + b)], c, 1.08); p.poly([(56, 52 + b + s), (68, 50 + b + s), (68, 60 + b + s), (57, 63 + b + s)], c, 1.3)
+    sheet('ore_golem', 72, 78, golem)
+
+    # The chest with teeth: the picture of the real one, cut at the lid
+    c = small(Image.open(os.path.join(OUT, 'chest.png')).convert('RGBA'), 128, 88); a = np.array(c)[..., 3] > 60; ys = np.nonzero(a.any(1))[0]; cut = int(ys[0] + (ys[-1] - ys[0]) * .42); s = Image.new('RGBA', (160 * 3, 150 * 2))
+    for k in range(6):
+        up = [10, 22, 34, 26, 14, 6][k]; f = Image.new('RGBA', (160, 150)); d = ImageDraw.Draw(f); top, low = 62 - up, 62 + cut; x0, x1 = 22, 138
+        d.rectangle([x0 + 4, low - up - 2, x1 - 4, low + 8], fill=(58, 12, 22, 255)); d.polygon([(70, low + 6), (88, low - up * .4), (126, low + 2), (152, low + 14 + up * .3), (140, low + 22 + up * .3), (112, low + 14)], fill=(196, 62, 84, 255), outline=(90, 20, 36, 255))
+        f.alpha_composite(c.crop((0, cut, 128, 88)), (16, low)); f.alpha_composite(c.crop((0, 0, 128, cut)).rotate(-up * .28, Image.NEAREST, True), (16, top - 3))
+        for x in range(x0 + 6, x1 - 6, 15): d.polygon([(x, low + 2), (x + 12, low + 2), (x + 6, low - 13)], fill=(238, 228, 204, 255), outline=(60, 44, 40, 255)); d.polygon([(x + 5, low - up - 4), (x + 15, low - up - 4), (x + 10, low - up + 9)], fill=(238, 228, 204, 255), outline=(60, 44, 40, 255))
+        for x in (92, 116): d.ellipse([x - 7, low - up - 22, x + 7, low - up - 10], fill=(250, 214, 80, 255), outline=(50, 30, 20, 255)); d.rectangle([x + 1, low - up - 20, x + 3, low - up - 12], fill=(30, 12, 16, 255))
+        s.paste(f, (k % 3 * 160, k // 3 * 150))
+    save(s, 'mimic')
+
+
 if __name__ == '__main__':
-    old(); buildings(); things(); vehicles(); beasts(); items()
+    old(); buildings(); things(); vehicles(); beasts(); weird(); items()
     fs = os.listdir(OUT); print(len(fs), 'pictures,', sum(os.path.getsize(os.path.join(OUT, f)) for f in fs) // 1024, 'kB')

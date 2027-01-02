@@ -8,10 +8,10 @@ const Moons = {
     // tough: how many times the health of its kind it has.
     LIST: [
         { name: 'Blood Moon', power: 'rage', about: 'They are fast, strong, and fear only blue fire.', comes: ['zombie'], champion: 'zombie', tough: 5, color: '#ff5040', disc: '#c83a2a', glow: '200,30,20', tint: '60,0,0', light: [1, 0, 0, 1] },
-        { name: 'Frost Moon', power: 'cold', about: '12 degrees colder. Fires burn down fast, blows chill.', comes: ['zombie', 'zombie', 'wolf'], champion: 'polar_bear', tough: 5, color: '#80e0ff', disc: '#9fe6ff', glow: '60,180,255', tint: '0,30,70', light: [0.25, 0.7, 1, 0.8] },
-        { name: 'Bone Moon', power: 'siege', about: 'The dead of the crypts come up and tear down walls.', comes: ['skeleton', 'skeleton', 'zombie'], champion: 'skeleton', tough: 14, color: '#e8dcae', disc: '#e8dcae', glow: '220,200,130', tint: '45,40,10', light: [0.9, 0.8, 0.45, 0.6] },
+        { name: 'Frost Moon', power: 'cold', about: '12 degrees colder. Fires burn down fast, blows chill.', comes: ['frozen_zombie', 'frozen_zombie', 'zombie', 'wolf'], champion: 'polar_bear', tough: 5, color: '#80e0ff', disc: '#9fe6ff', glow: '60,180,255', tint: '0,30,70', light: [0.25, 0.7, 1, 0.8] },
+        { name: 'Iron Moon', power: 'siege', about: 'Dead miners in plate walk, and tear down walls.', comes: ['ironclad', 'ironclad', 'zombie'], champion: 'ironclad', tough: 6.5, color: '#e0a070', disc: '#c08a62', glow: '210,130,70', tint: '45,25,8', light: [0.9, 0.62, 0.4, 0.6] },
         { name: 'Storm Moon', power: 'storm', about: 'A blizzard all night, and wings in it.', comes: ['zombie_bat', 'zombie_bat', 'zombie', 'wolf'], champion: 'zombie_bat', tough: 28, color: '#c090ff', disc: '#b48aff', glow: '140,80,255', tint: '35,5,60', light: [0.6, 0.35, 1, 0.6] },
-        { name: 'Black Moon', power: 'dark', about: 'No light in the sky. The Frost King walks.', comes: ['skeleton', 'zombie', 'zombie_bat'], champion: 'frost_king', tough: 2, color: '#b0b0c8', disc: '#08080c', glow: '120,120,160', tint: '0,0,0', light: [0.5, 0.5, 0.7, 0.08] }
+        { name: 'Black Moon', power: 'dark', about: 'No light in the sky. The Frost King walks.', comes: ['ironclad', 'frozen_zombie', 'zombie', 'zombie_bat'], champion: 'frost_king', tough: 2, color: '#b0b0c8', disc: '#08080c', glow: '120,120,160', tint: '0,0,0', light: [0.5, 0.5, 0.7, 0.08] }
     ],
     ALSO: { rage: 'fast and strong', cold: 'bitter cold', siege: 'breaks walls', storm: 'a blizzard', dark: 'no light' },
     // What each stage brings

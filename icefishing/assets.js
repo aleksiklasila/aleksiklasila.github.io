@@ -15,7 +15,7 @@ const Assets = {
     PLAIN: ['player_idle', 'player_walk', 'tree', 'rock', 'item_rock', 'pickaxe', 'anvil', 'chest', 'item_chest', 'shotgun', 'hide',
         'campfire_anim', 'campfire_on', 'campfire_off', 'campfire_blue_anim', 'campfire_blue_on', 'campfire_blue_off',
         'shop', 'repair_shop', 'gate_open', 'gate_closed', 'fishing_hole', 'tombstone', 'elevator',
-        'zombie', 'zombie_bat', 'polar_bear', 'skeleton', 'frost_king', 'bone_lord', 'pit_brute', 'frost_slime', 'wolf',
+        'zombie', 'zombie_bat', 'polar_bear', 'skeleton', 'frost_king', 'bone_lord', 'pit_brute', 'frost_slime', 'wolf', 'ironclad', 'frozen_zombie', 'cave_spider', 'lost_miner', 'ore_golem', 'mimic',
         'inn', 'garage', 'town_hall', 'outfitter', 'smokehouse', 'house_0', 'house_1', 'house_2', 'watchtower', 'trader', 'beacon',
         'mine_entrance', 'crypt_entrance', 'scaffold', 'plot',
         'wall_wood', 'wall_stone', 'door_closed', 'door_open', 'stakes', 'cabin', 'ice_hut', 'rack', 'lamp', 'ladder',
@@ -25,7 +25,7 @@ const Assets = {
         ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
 
     // Pictures of 6 frames in a 3x2 grid
-    SHEETS: /^(player_|zombie|polar_bear|skeleton|frost_|bone_lord|pit_brute|wolf|campfire_(blue_)?anim)/,
+    SHEETS: /^(player_|zombie|polar_bear|skeleton|frost_|bone_lord|pit_brute|wolf|ironclad|frozen_zombie|cave_spider|lost_miner|ore_golem|mimic|campfire_(blue_)?anim)/,
 
     init(onComplete) {
         const list = [...Object.keys(this.FILES), ...this.PLAIN];
