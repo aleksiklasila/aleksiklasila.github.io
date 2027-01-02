@@ -3,13 +3,16 @@
 const Lake = {
     fish: [],
 
-    // Fish types
+    // Fish types. w h: how large it is drawn, gives: so many of the item, far: only so many metres
+    // from the town, night: how much keener it is in the dark than by day, moon: only under one
     TYPES: [
-        { id: 'small_perch', name: 'Perch', minDepth: 20, maxDepth: 60, rarity: 0.4, size: 1, resistance: 15, speed: 30, item: 'raw_fish' },
-        { id: 'pike', name: 'Pike', minDepth: 40, maxDepth: 90, rarity: 0.25, size: 2, resistance: 35, speed: 25, item: 'raw_fish_large' },
-        { id: 'whitefish', name: 'Whitefish', minDepth: 30, maxDepth: 70, rarity: 0.3, size: 1, resistance: 20, speed: 35, item: 'raw_fish' },
-        { id: 'burbot', name: 'Burbot', minDepth: 60, maxDepth: 100, rarity: 0.15, size: 2, resistance: 40, speed: 20, item: 'raw_fish_large' },
-        { id: 'trout', name: 'Lake Trout', minDepth: 50, maxDepth: 95, rarity: 0.1, size: 2, resistance: 45, speed: 22, item: 'raw_fish_large' }
+        { id: 'small_perch', name: 'Perch', minDepth: 20, maxDepth: 60, rarity: 0.4, size: 1, resistance: 15, speed: 30, item: 'raw_fish', w: 24, h: 13, night: 0.4 },
+        { id: 'pike', name: 'Pike', minDepth: 40, maxDepth: 90, rarity: 0.25, size: 2, resistance: 35, speed: 25, item: 'raw_fish_large', w: 46, h: 14, night: 0.7 },
+        { id: 'whitefish', name: 'Whitefish', minDepth: 30, maxDepth: 70, rarity: 0.3, size: 1, resistance: 20, speed: 35, item: 'raw_fish', w: 26, h: 12, night: 0.7 },
+        { id: 'burbot', name: 'Burbot', minDepth: 60, maxDepth: 100, rarity: 0.15, size: 2, resistance: 40, speed: 20, item: 'raw_fish_large', w: 42, h: 15, night: 2.2 },
+        { id: 'trout', name: 'Lake Trout', minDepth: 50, maxDepth: 95, rarity: 0.1, size: 2, resistance: 45, speed: 22, item: 'raw_fish_large', w: 38, h: 17, night: 1 },
+        { id: 'old_pike', name: 'Old Pike', minDepth: 72, maxDepth: 100, rarity: 0.05, size: 2, resistance: 62, speed: 16, item: 'raw_fish_large', w: 84, h: 25, night: 1, far: 110, gives: 3, kg: [12, 9] },
+        { id: 'moonfish', name: 'Moonfish', minDepth: 45, maxDepth: 85, rarity: 0, size: 2, resistance: 50, speed: 44, item: 'moonfish', w: 34, h: 28, night: 1, moon: true, kg: [3, 3] }
     ],
 
     wet(i) { const c = World.columns[i]; return !!c && (c.type === 'ice' || c.type === 'water'); },
@@ -17,6 +20,9 @@ const Lake = {
     // Called after World.generate() — spawn fish across all ice/water regions
     generate() {
         this.fish = [];
+        this.waters = [];
+        this._moon = false;
+        this.caught = [];
         this._near = null;
         let start = -1;
         for (let i = 0; i <= World.WORLD_WIDTH; i++) {
@@ -27,14 +33,18 @@ const Lake = {
                 // About 1 fish per 4 tiles, capped at 15 per region
                 const count = Math.max(2, Math.min(15, Math.floor((i - start) / 4)));
                 for (let j = 0; j < count; j++) this.spawn(x0, x1);
+                if (i - start >= 8) this.waters.push([x0, x1]);
                 start = -1;
             }
         }
     },
 
-    spawn(x0, x1, x = x0 + Math.random() * (x1 - x0)) {
-        let r = Math.random() * this.TYPES.reduce((sum, f) => sum + f.rarity, 0), type = this.TYPES[0];
-        for (const f of this.TYPES) { r -= f.rarity; if (r <= 0) { type = f; break; } }
+    // The farther from the town, the more of the large ones
+    spawn(x0, x1, x = x0 + Math.random() * (x1 - x0), type = null) {
+        const far = Difficulty.getDistance(x), much = f => far < (f.far || 0) ? 0 : f.rarity * (f.size > 1 ? 1 + Math.min(1.5, far / 200) : 1);
+        let r = Math.random() * this.TYPES.reduce((sum, f) => sum + much(f), 0);
+        if (!type) for (const f of this.TYPES) { r -= much(f); if (r <= 0) { type = f; break; } }
+        type ||= this.TYPES[0];
         const vx = (Math.random() - 0.5) * type.speed, vy = (Math.random() - 0.5) * type.speed * 0.004;
         this.fish.push({ x, y: (type.minDepth + Math.random() * (type.maxDepth - type.minDepth)) / 100, vx, vy, targetVx: vx, targetVy: vy, type, x0, x1, dirTimer: 1 + Math.random() * 2, facing: vx >= 0 ? 1 : -1 });
     },
@@ -47,8 +57,19 @@ const Lake = {
         this.spawn(a * World.TILE_SIZE, (b + 1) * World.TILE_SIZE, x);
     },
 
+    // Each screen has its own fish. Those a guest caught come back as on the host.
+    caught: [],
+    midnight() { this.caught = this.caught.filter(x => Math.random() > 0.4 || (this.hatch(x), false)); },
+
     // Only those that someone could see
     update(dt) {
+        // What only comes up under a moon, and goes with it.
+        const moon = !!Moons.now();
+        if (moon !== this._moon) {
+            this._moon = moon; this._near = null;
+            this.fish = this.fish.filter(f => !f.type.moon);
+            if (moon) for (const [x0, x1] of this.waters) if (Math.random() < 0.6) this.spawn(x0, x1, undefined, this.TYPES.find(t => t.moon));
+        }
         // Who is near changes slowly
         if (Game.tick % 20 === 0 || !this._near) this._near = this.fish.filter(f => Seats.list.some(s => Math.abs(s.player.x - f.x) < 1300));
         for (const f of this._near) {
@@ -61,7 +82,7 @@ const Lake = {
                 f.dirTimer = 2 + Math.random() * 4;
             }
             // Bait nearby is interesting
-            for (const s of Seats.list) { const r = s.Fishing; if (r.active && !r.hooked && r.hole) { const dx = r.hole.x - f.x, dy = r.baitDepth / 100 - f.y; if (Math.abs(dx) < 130 && Math.abs(dy) < 0.22 && dy + f.y > f.type.minDepth / 100 - 0.04 && dy + f.y < f.type.maxDepth / 100 + 0.04) { f.targetVx = Math.sign(dx) * f.type.speed; f.targetVy = Math.max(-0.08, Math.min(0.08, dy)); } } }
+            for (const s of Seats.list) { const r = s.Fishing; if (r.active && !r.hooked && r.hole) { const dx = r.hole.x - f.x, dy = r.baitDepth / 100 - f.y; if (Math.abs(dx) < 130 * (Survival.isNight ? f.type.night : 1) && Math.abs(dy) < 0.22 && dy + f.y > f.type.minDepth / 100 - 0.04 && dy + f.y < f.type.maxDepth / 100 + 0.04) { f.targetVx = Math.sign(dx) * f.type.speed; f.targetVy = Math.max(-0.08, Math.min(0.08, dy)); } } }
             const k = 2 * dt;
             f.vx += (f.targetVx - f.vx) * k; f.vy += (f.targetVy - f.vy) * k;
             // Within their water, and as deep as they like it
@@ -80,14 +101,15 @@ const Lake = {
         }
     },
     draw(ctx, x, y, f, hooked = false) {
-        const w = 20 * f.type.size, h = 14 * f.type.size;
+        const { w, h } = f.type;
+        if (f.type.moon) World.glow(ctx, x, y, 46, '170,190,255');
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(f.facing || 1, 1);
         // The tail beats
         ctx.transform(1, Math.sin(Date.now() / (hooked ? 50 : 160) + f.x0) * 0.09, 0, 1, 0, 0);
         if (hooked) ctx.rotate(-1);
-        Assets.draw(ctx, f.type.item, -w / 2, -h / 2, w, h);
+        Assets.draw(ctx, 'fish_' + f.type.id, -w / 2, -h / 2, w, h);
         ctx.restore();
     }
 };
@@ -127,7 +149,7 @@ let Fishing = {
     },
     stopFishing() {
         this.active = this.hooked = false;
-        if (this.fish) { this.fish.dirTimer = 0; Lake.fish.push(this.fish); }
+        if (this.fish && (!this.fish.type.moon || Moons.now())) { this.fish.dirTimer = 0; Lake.fish.push(this.fish); }
         this.fish = null;
         if (Player.state === 'fishing') Player.state = 'idle';
     },
@@ -179,16 +201,16 @@ let Fishing = {
         this.reelProgress = Math.max(0, this.reelProgress);
         this.baitDepth = this.hookedDepth * 100 * (1 - this.reelProgress / 100);
         if (this.reelProgress >= 100) {
-            const t = this.fish.type, kg = (t.size === 2 ? 2 + Math.random() * 6 : 0.3 + Math.random() * 1.4).toFixed(1);
+            const t = this.fish.type, kg = (t.kg ? t.kg[0] + Math.random() * t.kg[1] : t.size === 2 ? 2 + Math.random() * 6 : 0.3 + Math.random() * 1.4).toFixed(1);
             this.fish = null;
             this.active = this.hooked = false;
             Player.state = 'idle';
-            Inventory.addItem(t.item, 1);
+            Inventory.addItem(t.item, t.gives || 1);
             Inventory.damageItemById('fishing_rod', 1);
-            World.fishEggs.push({ x: this.hole.x, y: 0 });
+            if (t.moon) { } else if (Network.isClient) Lake.caught.push(this.hole.x); else World.fishEggs.push({ x: this.hole.x, y: 0 });
             World.fx('splash', this.hole.x, 8);
             Quests.note('fish', t.size === 2 ? 'large' : 'small', 1);
-            Game.showMessage(`Caught a ${t.name}, ${kg} kg!`, 2.5);
+            Game.showMessage(`Caught a ${t.name}, ${kg} kg!`, t.kg ? 4 : 2.5);
         } else if (this.tension >= 1 || this.slack > 6) {
             Game.showMessage(this.tension >= 1 ? 'The line snapped!' : 'The fish got away!', 2);
             Sound.play('no');

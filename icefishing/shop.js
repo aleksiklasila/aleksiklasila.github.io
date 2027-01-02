@@ -8,10 +8,17 @@ let Shop = {
     KINDS: {
         shop: { title: 'FISHING SHOP', pays: 0.75, items: [['ice_drill', 1], ['fishing_rod', 1], ['scoop', 1], ['bait', 20], ['axe', 1], ['pickaxe', 1], ['hammer', 1], ['anvil', 1], ['flint_steel', 1], ['tent', 1], ['firewood', 20], ['raw_fish', 3], ['cooked_fish', 4], ['raw_fish_large', 2], ['cooked_fish_large', 2], ['torch', 4], ['shovel', 1], ['shotgun', 1]] },
         outfitter: { title: 'OUTFITTER', pays: 0.75, items: [['hide', 2], ['coat', 1], ['bandage', 8], ['sword', 1], ['shotgun', 2], ['tent', 2], ['torch', 5], ['smoked_fish', 5], ['iron', 6], ['rock', 20]] },
+        m_store: { title: 'MINE STORE', pays: 0.75, items: [['bait', 20], ['bandage', 6], ['fuel', 3], ['firewood', 15], ['cooked_fish', 4], ['torch', 5], ['iron', 6], ['ice_drill', 1], ['fishing_rod', 1], ['scoop', 1], ['axe', 1], ['pickaxe', 1], ['shovel', 1], ['hammer', 1], ['flint_steel', 1], ['sword', 1], ['shotgun', 1], ['coat', 1], ['tent', 1]] },
         trader: { title: 'TRADING POST', pays: 1, items: [['bait', 20], ['bandage', 5], ['fuel', 5], ['firewood', 20], ['cooked_fish_large', 3], ['torch', 4], ['iron', 10], ['ice_drill', 1], ['fishing_rod', 1], ['pickaxe', 1], ['sword', 1], ['coat', 1], ['flint_steel', 1], ['tent', 1]] }
     },
-    // Shared by all who sit here: kind of shop -> { day, items: [{ id, count }] }
-    stock: {},
+    // How many are left is the same for everyone: World.stock, one for each shop
+    make() {
+        const add = (key, kind) => { const e = { id: 'st_' + key, kind }; for (const [id, n] of this.KINDS[kind].items) e['c_' + id] = n; World.stock.push(e); };
+        for (const kind in this.KINDS) if (kind !== 'trader') add(kind, kind);
+        for (const b of World.buildings) if (b.kind === 'trader') add('trader' + Math.round(b.x), 'trader');
+    },
+    // Each midnight, on the host
+    restock() { for (const e of World.stock) for (const [id, n] of this.KINDS[e.kind].items) e['c_' + id] = n; },
 
     // The item stack currently placed in the sell slot
     sellSlot: null,
@@ -23,12 +30,9 @@ let Shop = {
         this.isOpen = false;
         this.sellSlot = null;
     },
-    restock() { for (const k in this.stock) delete this.stock[k]; },
-
     get saleItems() {
-        const s = this.stock[this.key];
-        if (s && s.day === Survival.dayCount) return s.items;
-        return (this.stock[this.key] = { day: Survival.dayCount, items: this.KINDS[this.kind].items.map(([id, count]) => ({ id, count })) }).items;
+        const e = World.stock.byId('st_' + this.key);
+        return this.KINDS[this.kind].items.map(([id]) => ({ id, get count() { return e['c_' + id]; }, set count(n) { e['c_' + id] = n; } }));
     },
 
     open(kind, x) {

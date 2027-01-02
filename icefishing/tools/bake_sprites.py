@@ -381,6 +381,48 @@ def items():
     save(baked('watchtower'), 'post')
 
 
+def fishes():
+    # Fish, the head to the right: body, belly, fins, and what marks each kind
+    def fish(name, w, h, back, belly, fin, mark, snout=.2, tail=.18, fat=.42):
+        p = Pic(w, h); m = h / 2; x0, x1 = w * tail, w - 2; n = 24; top, low = [], []
+        for i in range(n + 1):
+            t = i / n; r = h * fat * np.sin(np.pi * min(1, t ** .8 * .88 + .12)) ** .7 * (1 if t < 1 - snout else 1 - .55 * (t - 1 + snout) / snout); top.append((x0 + (x1 - x0) * t, m - r)); low.append((x0 + (x1 - x0) * t, m + r * .9))
+        p.poly([(x0 + 3, m), (1, m - h * .36), (w * tail * .45, m), (1, m + h * .36)], fin); mark(p, 'fins', w, h, m)
+        p.poly(top + low[::-1], back); p.poly([(x, m + 1 + (y - m) * .25) for x, y in low] + low[::-1], belly); p.line(top[2:-2], back, 1, 1.35)
+        mark(p, 'body', w, h, m); ex = int(w - 2 - (x1 - x0) * snout * .8); p.box(ex, int(m - h * .17), 2, 2, (250, 240, 200)); p.box(ex + 1, int(m - h * .17), 1, 2, INK); p.line([(ex - 4, m - h * .2), (ex - 5, m + h * .2)], back, 1, .6)
+        p.outline().out(name, 3 if w < 60 else 2)
+    def fins(p, w, h, m, c, *at):
+        for x, up, l in at: p.poly([(w * x, m), (w * x - l * .6, m - up), (w * x + l, m - up * .3)], c)
+    def perch(p, s, w, h, m):
+        if s == 'fins': fins(p, w, h, m, (196, 84, 48), (.6, h * .5, 5), (.45, -h * .5, 4), (.65, -h * .5, 4))
+        else: [p.line([(x, m - h * .33), (x - 1, m + 1)], (48, 66, 40), 2) for x in range(int(w * .32), int(w * .78), 5)]
+    def pikes(c):
+        def f(p, s, w, h, m):
+            if s == 'fins': fins(p, w, h, m, c, (.3, h * .5, h * .5), (.3, -h * .5, h * .4), (.62, -h * .5, h * .35))
+            else: [p.box(int(w * .24 + i * w * .065), int(m - h * .2 + (i * 5) % max(2, int(h * .3))), 2 + int(w > 60) * 2, 1 + int(w > 60), (206, 206, 140)) for i in range(9)]; p.line([(w - 3, m + 1), (w * .86, m + 1)], INK, 1)
+        return f
+    def white(p, s, w, h, m):
+        if s == 'fins': fins(p, w, h, m, (120, 136, 150), (.58, h * .5, 4), (.42, -h * .45, 3), (.28, h * .4, 2))
+        else: p.line([(w * .25, m), (w * .78, m)], (236, 244, 248), 1)
+    def burb(p, s, w, h, m):
+        if s == 'fins': p.poly([(w * .12, m), (w * .25, m - h * .42), (w * .62, m - h * .42), (w * .66, m)], (92, 74, 50)); p.poly([(w * .12, m), (w * .25, m + h * .42), (w * .55, m + h * .42), (w * .6, m)], (92, 74, 50))
+        else: [p.disc(w * .28 + (i * 7) % int(w * .5), m - h * .2 + (i * 3) % int(h * .35), 1.6, (70, 54, 36)) for i in range(11)]; p.line([(w * .93, m + 3), (w * .92, m + 6)], (150, 120, 80), 1)
+    def trout(p, s, w, h, m):
+        if s == 'fins': fins(p, w, h, m, (176, 92, 70), (.56, h * .5, 6), (.4, -h * .48, 4), (.66, -h * .48, 5), (.28, h * .4, 3))
+        else: [p.box(int(w * .26 + (i * 9) % int(w * .5)), int(m - h * .25 + (i * 4) % int(h * .42)), 2, 2, (232, 150, 120) if i % 2 else (244, 232, 200)) for i in range(12)]
+    def moonf(p, s, w, h, m):
+        if s == 'fins': p.poly([(w * .2, m), (w * .36, 0), (w * .72, m * .4)], (132, 120, 214)); p.poly([(w * .2, m), (w * .36, h - 1), (w * .72, m * 1.6)], (132, 120, 214))
+        else: p.disc(w * .5, m, h * .2, (250, 248, 226)); p.disc(w * .56, m - 1, h * .16, (176, 190, 246)); [p.box(int(w * x), int(h * y), 1, 1, SNOW) for x, y in ((.34, .4), (.4, .68), (.7, .36), (.68, .66))]
+    fish('fish_small_perch', 24, 13, (106, 128, 66), (222, 214, 160), (186, 92, 52), perch)
+    fish('fish_pike', 46, 14, (84, 108, 62), (214, 214, 170), (150, 112, 66), pikes((150, 112, 66)), .3, .14, .34)
+    fish('fish_whitefish', 26, 12, (142, 158, 172), (232, 238, 242), (110, 124, 138), white, .2, .18, .38)
+    fish('fish_burbot', 42, 15, (128, 104, 68), (214, 196, 150), (92, 74, 50), burb, .22, .1, .34)
+    fish('fish_trout', 38, 17, (88, 104, 106), (232, 196, 160), (150, 92, 76), trout)
+    fish('fish_old_pike', 84, 25, (62, 82, 58), (190, 188, 148), (112, 84, 56), pikes((112, 84, 56)), .3, .14, .34)
+    fish('fish_moonfish', 34, 28, (176, 190, 246), (228, 232, 255), (132, 120, 214), moonf, .25, .2, .4)
+    i = Image.open(os.path.join(OUT, 'fish_moonfish.png')).convert('RGBA'); s = Image.new('RGBA', (128, 128)); s.alpha_composite(i.resize((120, 99), Image.NEAREST).rotate(30, Image.NEAREST, True).resize((124, 124), Image.NEAREST), (2, 2)); save(s, 'moonfish')
+
+
 if __name__ == '__main__':
-    old(); buildings(); things(); vehicles(); beasts(); items()
+    old(); buildings(); things(); vehicles(); beasts(); fishes(); items()
     fs = os.listdir(OUT); print(len(fs), 'pictures,', sum(os.path.getsize(os.path.join(OUT, f)) for f in fs) // 1024, 'kB')

@@ -8,14 +8,13 @@ const Menu = {
         volume: { name: 'SOUND', all: [[0, 'OFF'], [0.2, '20%'], [0.4, '40%'], [0.6, '60%'], [0.8, '80%'], [1, '100%']], first: 0.8 },
         vibration: { name: 'VIBRATION', all: [[0, 'OFF'], [0.5, 'LIGHT'], [1, 'STRONG']], first: 0 },
         shake: { name: 'SCREEN SHAKE', all: [[0, 'OFF'], [0.4, 'LITTLE'], [1, 'FULL']], first: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 1 },
-        hard: { name: 'DIFFICULTY', all: [[0, 'RELAXED'], [1, 'NORMAL'], [2, 'HARD']], first: 1 },
         graphics: { name: 'LIGHTING', all: [['auto', 'AUTOMATIC'], [0, 'BEST'], [1, 'GOOD'], [2, 'SIMPLE'], [3, 'FASTEST']], first: 'auto' },
         hud: { name: 'TEXT SIZE', all: [[0.8, 'SMALL'], [1, 'NORMAL'], [1.25, 'LARGE']], first: 1 },
         hints: { name: 'HINTS AND GOALS', all: [[true, 'ON'], [false, 'OFF']], first: true },
         fps: { name: 'SHOW FPS', all: [[true, 'ON'], [false, 'OFF']], first: true },
         wide: { name: 'TWO PLAYERS', all: [[true, 'BESIDE'], [false, 'STACKED']], first: true }
     },
-    OVER: ['pause', 'help', 'settings', 'online', 'invite', 'gone'],
+    OVER: ['pause', 'help', 'settings', 'world', 'online', 'invite', 'gone'],
     _nav: {},
 
     init() {
@@ -24,6 +23,9 @@ const Menu = {
         delete this.set.sound; delete this.set.rumble;
         for (const k in this.OPTIONS) if (!this.OPTIONS[k].all.some(([v]) => v === this.set[k])) this.set[k] = this.OPTIONS[k].first;
         document.getElementById('options').innerHTML = Object.keys(this.OPTIONS).map(k => `<button data-do="set" data-set="${k}"><span>${this.OPTIONS[k].name}</span><b></b></button>`).join('');
+        delete this.set.hard;
+        this.set.world = Difficulty.clean(this.set.world || Difficulty.PRESETS.NORMAL);
+        document.getElementById('values').innerHTML = [['preset', { name: 'PRESET' }], ...Object.entries(Difficulty.VALUES)].map(([k, v]) => `<button data-do="value" data-value="${k}" title="${v.about || ''}"><span>${v.name}</span><b></b></button>`).join('');
         this.set.name = Guard.text(this.set.name, 12);
         const name = document.getElementById('name');
         name.value = this.set.name;
@@ -31,7 +33,8 @@ const Menu = {
         document.getElementById('join-id').addEventListener('keydown', e => { if (e.key === 'Enter') this.act('join'); });
         document.addEventListener('keydown', e => {
             if (e.code === 'Escape' && !Game.running) this.back();
-            const d = { ArrowLeft: -1, ArrowRight: 1 }[e.code], k = document.activeElement?.dataset?.set;
+            const d = { ArrowLeft: -1, ArrowRight: 1 }[e.code], k = document.activeElement?.dataset?.set, v = document.activeElement?.dataset?.value;
+            if (d && v && this.open === 'world') { e.preventDefault(); this.value(v, d); }
             if (d && k && this.open === 'settings') { e.preventDefault(); this.step(k, d); }
         });
         this.set.players = Math.max(1, Math.min(Seats.MAX, this.set.players | 0 || 1));
@@ -77,7 +80,7 @@ const Menu = {
         if (!Touch.likely) this.focus(document.querySelector(`#${what === 'title' ? 'title-screen' : what} button:not([hidden]):not(:disabled)`));
     },
     back() {
-        if (this.open === 'help' || this.open === 'settings') { this.show(this.from || 'title'); return; }
+        if (this.open === 'help' || this.open === 'settings' || this.open === 'world') { this.show(this.from || 'title'); return; }
         if (this.open === 'online') { Network.cancel(); this.show('title'); return; }
         if (this.open === 'pause' || this.open === 'invite') this.close();
     },
@@ -120,9 +123,10 @@ const Menu = {
             else s.players = Math.max(1, Math.min(Seats.MAX, s.players + (what === 'more' ? 1 : -1)));
         } else if (what === 'split') this.step('wide', 1);
         else if (what === 'set') this.step(b.dataset.set, 1);
+        else if (what === 'value') { this.value(b.dataset.value, 1); return; }
         else if (what === 'defaults') { for (const k in this.OPTIONS) s[k] = this.OPTIONS[k].first; this.apply(); }
         else if (what === 'resume') this.close();
-        else if (what === 'help' || what === 'settings') { this.from = this.open; this.show(what); return; }
+        else if (what === 'help' || what === 'settings' || what === 'world') { this.from = this.open; this.show(what); return; }
         else if (what === 'back') this.back();
         else if (what === 'full') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => { }); }
         else if (what === 'copy' || what === 'share') {
@@ -154,6 +158,16 @@ const Menu = {
         // One feels at once what it is like
         if (k === 'vibration') for (const p of Pads.all()) Pads.buzz(p, 0.7, 200);
     },
+    // The same for how hard the world is
+    value(k, by) {
+        const now = Difficulty.now(), turn = (l, v) => l[(l.indexOf(v) + by + l.length) % l.length];
+        if (!Difficulty.may()) return;
+        if (k === 'preset') { const l = Object.keys(Difficulty.PRESETS), p = Difficulty.preset(); Difficulty.change(Difficulty.PRESETS[l.includes(p) ? turn(l, p) : 'NORMAL']); }
+        else Difficulty.change({ [k]: k === 'safe' ? !now.safe : turn(Difficulty.STEPS, now[k]) });
+        this.keep();
+        this.write();
+        Sound.play('tick');
+    },
     // Settings that something has to be told about
     apply() {
         Seats.wide = this.set.wide;
@@ -173,6 +187,10 @@ const Menu = {
         put('players', `${n} PLAYER${n > 1 ? 'S' : ''}`);
         put('split', `SPLIT: ${s.wide ? 'BESIDE' : 'STACKED'}`);
         document.querySelectorAll('[data-set]').forEach(e => { const o = this.OPTIONS[e.dataset.set]; e.lastElementChild.textContent = `◂ ${o.all.find(([v]) => v === s[e.dataset.set])[1]} ▸`; });
+        const world = Difficulty.now(), preset = Difficulty.preset();
+        put('preset', `DIFFICULTY: ${preset}`);
+        document.querySelectorAll('[data-value]').forEach(e => { const k = e.dataset.value, v = k === 'preset' ? preset : k === 'safe' ? world.safe ? 'ON' : 'OFF' : world[k] + '%'; e.lastElementChild.textContent = Difficulty.may() ? `◂ ${v} ▸` : v; e.disabled = !Difficulty.may(); });
+        document.getElementById('world-about').textContent = Difficulty.may() ? `${Difficulty.FOR[preset]}.` : 'The host chooses this.';
         const pads = Pads.all().length;
         put('pads', n > 1 || pads ? `${pads} controller${pads === 1 ? '' : 's'} found.${n > 1 && pads < n - 1 ? ' Player 1 can use the keyboard, the others need a controller.' : ''}` : '');
         document.querySelectorAll('[data-show="split"]').forEach(e => { e.hidden = n !== 2; });
@@ -216,6 +234,7 @@ const Menu = {
             if (dir && now >= n.next) {
                 n.next = now + (n.first ? 320 : 130); n.first = false;
                 if (!y && at?.e.dataset.set) { this.step(at.e.dataset.set, x); continue; }
+                if (!y && at?.e.dataset.value) { this.value(at.e.dataset.value, x); continue; }
                 const to = at ? Pads.nearest(at, list, ...dir) : list[0];
                 if (to) { at = to; this.focus(to.e); Sound.play('tick'); }
             }

@@ -40,16 +40,21 @@ const Survival = {
     },
 
     nightAt(t) { return t < 0.2 || t > 0.8; },
+    // In the endless night the clock goes on, and its nights are the worse part
+    get isDark() { return this.isNight || Story.endless; },
+    // The hour as the sky shows it
+    get sky() { return Story.endless ? (0.8 + (this.timeOfDay + 0.5) % 1 * 0.4) % 1 : this.timeOfDay; },
     update(dt) {
         this.time += dt;
         // The night is short when everyone sleeps
         const all = SpatialSyncDB.players.filter(p => !p.dead && !p.away);
-        this.fast = all.length > 0 && all.every(p => p.state === 'sleeping');
+        // But not while someone has to look after the gates
+        this.fast = all.length > 0 && all.every(p => p.state === 'sleeping') && !Town.watch();
         this.timeOfDay += dt / this.dayLength * (this.fast ? 9 : 1);
         if (this.timeOfDay >= 1) {
             this.timeOfDay -= 1;
             this.dayCount++;
-            if (Network.isHost) this.midnight();
+            if (Network.isHost) this.midnight(); else Lake.midnight();
         }
         // Each of these once, even if the clock is set back a little
         if (this.dayCount > (this._told || 1)) { this._told = this.dayCount; Seats.each(() => Game.showMessage(`Day ${this.dayCount}`, 3)); }
@@ -57,6 +62,8 @@ const Survival = {
         this.isNight = this._night = this.nightAt(this.timeOfDay);
         this._moon = Moons.now();
         if (this._moon && !moon && this._rose !== Moons.evening()) { this._rose = Moons.evening(); Moons.rise(this._moon); }
+        // The endless night has waves too
+        if (Story.endless && wasNight !== this.isNight && !this._moon && !moon) Seats.each(() => Game.showMessage(this.isNight ? 'They stir in the dark. Stay near a fire, or below.' : 'It grows quiet above. A good time to go up.', 5));
         if (wasNight && !this.isNight && this._dawned !== this.dayCount) { this._dawned = this.dayCount; if (moon) Moons.set(moon); this.dawn(); }
 
         if (Network.isHost) {
@@ -94,7 +101,7 @@ const Survival = {
 
     temperature() {
         // From -15 at night to +5 at noon, and colder the farther out
-        const day = -5 - Math.cos(this.timeOfDay * Math.PI * 2) * 10, level = Difficulty.getLevel(Player.x);
+        const day = -5 - Math.cos(this.sky * Math.PI * 2) * 10, level = Difficulty.getLevel(Player.x);
         if (Player.under) {
             // Below it is always the same, and there is no wind
             const d = Player.dungeon;
@@ -109,6 +116,7 @@ const Survival = {
 
     midnight() {
         const nearSomeone = (x, r) => SpatialSyncDB.players.some(p => Math.abs(p.x - x) < r);
+        Shop.restock();
         // Holes far away freeze over
         for (const h of [...World.fishingHoles]) if (!nearSomeone(h.x, 800)) World.fishingHoles.remove(h);
         const some = (col, f) => { for (const e of [...col]) if (Math.random() < 0.4) { f(e); col.remove(e); } };
@@ -175,7 +183,7 @@ const Survival = {
 
     renderOverlays(ctx, view) {
         const { width: w, height: h } = view, under = Player.under;
-        const night = this.isNight ? 0.4 + 0.2 * (1 - Math.abs(this.timeOfDay - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.timeOfDay * Math.PI) * 0.4);
+        const night = this.isDark ? 0.4 + 0.2 * (1 - Math.abs(this.sky - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.timeOfDay * Math.PI) * 0.4);
         if (night > 0.05 && !under) {
             ctx.fillStyle = Moons.now() ? `rgba(${Moons.now().tint},${night * 0.45})` : `rgba(5,5,25,${night * 0.45})`;
             ctx.fillRect(0, 0, w, h);
@@ -190,7 +198,7 @@ const Survival = {
             ctx.globalCompositeOperation = 'source-over';
         }
         if (under) return;
-        if (this.stormActive) { ctx.fillStyle = `rgba(200,210,220,${this.stormIntensity * (this.isNight ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
+        if (this.stormActive) { ctx.fillStyle = `rgba(200,210,220,${this.stormIntensity * (this.isDark ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
         this.renderSnow(ctx, view);
     }
 };

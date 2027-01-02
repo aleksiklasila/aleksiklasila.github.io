@@ -41,6 +41,7 @@ let Inventory = {
         torch: { id: 'torch', name: 'Torch', stackable: false, maxStack: 1, usable: true, category: 'tool', cost: { money: 15 }, maxDurability: 100, lit: false },
         shovel: { id: 'shovel', name: 'Shovel', stackable: false, maxStack: 1, usable: true, category: 'tool', cost: { money: 50 }, maxDurability: 50 },
         simple_bridge: { id: 'simple_bridge', name: 'Simple Bridge', stackable: true, maxStack: 10, usable: true, category: 'building', cost: { money: 20 } },
+        moonfish: { id: 'moonfish', name: 'Moonfish', stackable: true, maxStack: 5, usable: true, category: 'food', cost: { money: 140 } },
         fish_egg: { id: 'fish_egg', name: 'Fish Egg', stackable: true, maxStack: 10, usable: false, category: 'material', cost: { money: 10 } },
         tree_egg: { id: 'tree_egg', name: 'Tree Sapling', stackable: true, maxStack: 10, usable: false, category: 'material', cost: { money: 5 } },
         polar_bear_egg: { id: 'polar_bear_egg', name: 'Polar Bear Egg', stackable: true, maxStack: 10, usable: false, category: 'material', cost: { money: 100 } },
@@ -71,7 +72,7 @@ let Inventory = {
         firewood: 'Builds things and feeds fires.', raw_fish: 'Hold it near a fire to cook it.', raw_fish_large: 'Hold it near a fire to cook it.', cooked_fish: 'Fills 30 hunger.', cooked_fish_large: 'Fills 50 hunger.', smoked_fish: 'Fills 40 hunger and 10 health. Sells well.',
         torch: 'Light in the hand or on the ground.', shovel: 'Digs up bait. Under the ground it digs tunnels.', simple_bridge: 'Walk over water.', rock: 'Builds things.', pickaxe: 'Mines rocks, ore and tunnels.',
         anvil: 'Repairs tools with wood and rock.', chest: 'Keeps 40 stacks.', shotgun: 'Strong when close. Wears out.', hide: 'Wear it: warm down to -25.', coat: 'Wear it: warm down to -32.',
-        sword: 'The best thing against what lives below.', bandage: 'Heals 40 health.', fuel: 'Fills the tank of a vehicle.', iron: 'From ore below. For better tools and lamps.', gem: 'Worth a lot in a shop.', key: 'Opens an iron door below.', relic: 'For the Beacon. Bosses below keep them.', moon_shard: 'Fell from a moon. For the Beacon and the best gear.',
+        sword: 'The best thing against what lives below.', bandage: 'Heals 40 health.', moonfish: 'Eaten raw it heals 80 health.', fuel: 'Fills the tank of a vehicle.', iron: 'From ore below. For better tools and lamps.', gem: 'Worth a lot in a shop.', key: 'Opens an iron door below.', relic: 'For the Beacon. Bosses below keep them.', moon_shard: 'Fell from a moon. For the Beacon and the best gear.',
         moon_blade: 'Cuts all in reach, and chills them.', king_coat: 'Wear it: warm down to -45. Stops half of each blow.',
         fish_egg: 'Hatches in water.', tree_egg: 'Grows into a tree.', polar_bear_egg: 'Better leave it alone.', money: 'Buys things.'
     },

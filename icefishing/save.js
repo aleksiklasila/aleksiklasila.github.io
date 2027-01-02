@@ -1,7 +1,7 @@
 // save.js — Keeps the game in the browser: at each dawn, when pausing and when leaving
 const Save = {
     KEY: 'icefishing.save',
-    VERSION: 1,
+    VERSION: 2,
     others: [], // Those who played before and do not now
 
     // Only what is one's own: a world of someone else is saved there

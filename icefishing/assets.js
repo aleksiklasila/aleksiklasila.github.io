@@ -20,6 +20,7 @@ const Assets = {
         'mine_entrance', 'crypt_entrance', 'scaffold', 'plot',
         'wall_wood', 'wall_stone', 'door_closed', 'door_open', 'stakes', 'cabin', 'ice_hut', 'rack', 'lamp', 'ladder',
         'iron_door', 'portcullis', 'lever_on', 'lever_off', 'trap_spikes', 'icicle', 'barrel', 'crystals', 'bones',
+        'moonfish', 'fish_small_perch', 'fish_pike', 'fish_whitefish', 'fish_burbot', 'fish_trout', 'fish_old_pike', 'fish_moonfish',
         'kicksled', 'snowmobile', 'snowcat',
         'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait', 'moon_shard', 'moon_blade', 'king_coat', 'wall_iron', 'moon_lamp', 'post',
         ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
@@ -51,8 +52,21 @@ const Assets = {
     // Draws a picture, or one frame of a sheet. What is drawn often is kept in
     // the size it is needed, which is much quicker than shrinking it each time.
     _sized: new Map(),
+    // 'inn~bare' is the inn without snow, for where none falls: what is white becomes wood
+    thaw(g, w, h) {
+        try {
+            const d = g.getImageData(0, 0, w, h), p = d.data;
+            for (let i = 0; i < p.length; i += 4) {
+                const low = Math.min(p[i], p[i + 1], p[i + 2]), high = Math.max(p[i], p[i + 1], p[i + 2]);
+                if (low < 105 || high - low > 70 || p[i] > p[i + 2] + 12) continue;
+                const v = (low - 60) / 195, grain = (i / 4 / w | 0) % 4 ? 1 : 0.8;
+                p[i] = 128 * v * grain; p[i + 1] = 88 * v * grain; p[i + 2] = 56 * v * grain;
+            }
+            g.putImageData(d, 0, 0);
+        } catch { } // Opened as a file the picture may not be read: then it keeps its snow
+    },
     draw(ctx, name, x, y, w, h, frame = 0) {
-        const img = this.images[name];
+        const bare = name.endsWith('~bare'), img = this.images[bare ? name.slice(0, -5) : name];
         if (!img) return false;
         const sheet = this.SHEETS.test(name);
         const k = this.sharp || 1;
@@ -69,6 +83,7 @@ const Assets = {
             g.imageSmoothingEnabled = pw < fw;
             g.imageSmoothingQuality = 'high';
             g.drawImage(img, (f % 3) * fw, Math.floor(f / 3) * fh, fw, fh, 0, 0, pw, ph);
+            if (bare) this.thaw(g, pw, ph);
             this._sized.set(key, c);
         }
         ctx.drawImage(c, x, y, w, h);

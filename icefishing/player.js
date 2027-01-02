@@ -225,6 +225,7 @@ let Player = {
     },
 
     updateStats(dt) {
+        const body = Difficulty.of('body'), need = 1 / body;
         const s = this.stats, col = World.getColumnAt(this.x);
         const cabin = this.ride && Vehicles.KINDS[this.ride.kind].cabin;
         const shelter = cabin ? { cold: 0.2 } : World.shelterAt(this.x, this.y), heat = World.heatAt(this.x, this.y);
@@ -239,23 +240,22 @@ let Player = {
             if (!this.under && (col?.type === 'ice' || col?.type === 'water')) k *= 1.1;
             if (shelter) k *= shelter.cold;
             if (this.running) k *= 0.7;
-            s.warmth -= this.drainRates.warmth * k * dt;
+            s.warmth -= this.drainRates.warmth * k * need * dt;
         } else if (shelter) s.warmth += dt * 1.2;
         s.warmth += heat * dt;
 
-        const need = [0.6, 1, 1.25][Menu.set.hard];
         s.hunger -= this.drainRates.hunger * dt * (this.running ? 1.8 : 1) * need;
         s.thirst -= this.drainRates.thirst * dt * (this.running ? 1.8 : 1) * need;
-        if (asleep) s.sleep += dt * (shelter ? 9 : 5);
+        if (asleep) s.sleep += dt * (shelter ? 9 : 5) * body;
         else if (shelter && !cabin) s.sleep += dt * 1.5;
-        else s.sleep -= this.drainRates.sleep * dt * (this.running ? 2 : 1);
+        else s.sleep -= this.drainRates.sleep * dt * (this.running ? 2 : 1) * need;
         if (asleep && s.sleep >= 100) { this.state = 'idle'; Game.showMessage('You feel rested.', 1.5); }
 
         // Wounds heal while one is well. What is at zero eats the health.
         let cause = null, loss = 0;
         for (const [k, why] of [['warmth', 'Froze to death'], ['hunger', 'Starved to death'], ['thirst', 'Died of dehydration']]) if (s[k] <= 0) { cause ||= why; loss += k === 'warmth' ? 4 : 2; }
         if (cause) s.health -= loss * dt;
-        else if (s.hunger > 30 && s.thirst > 30 && s.warmth > 20) s.health += dt * (asleep ? 3 : 0.7);
+        else if (s.hunger > 30 && s.thirst > 30 && s.warmth > 20) s.health += dt * (asleep ? 3 : 0.7) * body;
 
         if (this.godMode) for (const k in s) s[k] = 100;
         for (const k in s) s[k] = Math.max(0, Math.min(100, s[k]));
@@ -265,7 +265,7 @@ let Player = {
     hurt(much, cause, fromX = null, safe = 0.35) {
         if (this.isDead || this.safe > 0 || this.godMode) return false;
         if (this.ride && Vehicles.KINDS[this.ride.kind].cabin) much *= 0.3;
-        much *= Inventory.guard() * [0.6, 1, 1.35][Menu.set.hard];
+        much *= Inventory.guard();
         if (Inventory.clothing) { Inventory.clothing.durability -= much * 0.12; if (Inventory.clothing.durability <= 0) { Inventory.clothing = null; Game.showMessage('Your clothing was destroyed!', 2); } }
         this.stats.health -= much;
         this.lastCause = cause;
