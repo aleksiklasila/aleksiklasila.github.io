@@ -670,9 +670,11 @@ const Game = {
         const n = NPCs.bossNear();
         if (n) {
             const w = Math.min(420, s.uiW * 0.5), top = s.small ? s.below + 44 : 62;
-            this.label(ctx, NPCs.KINDS[n.type].name.toUpperCase(), mid - 42, top, 'bold 14px monospace', n.mood === 'stun' ? '#ffe070' : '#a8e4ff');
+            const name = (n.name || NPCs.KINDS[n.type].name).toUpperCase();
+            ctx.font = 'bold 14px monospace';
+            this.label(ctx, name, mid - ctx.measureText(name).width / 2, top, 'bold 14px monospace', n.mood === 'stun' ? '#ffe070' : '#a8e4ff');
             ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(mid - w / 2 - 2, top + 8, w + 4, 14);
-            ctx.fillStyle = '#58b8ff'; ctx.fillRect(mid - w / 2, top + 10, w * Math.max(0, n.hp / n.maxHp), 10);
+            ctx.fillStyle = n.big ? '#e05040' : '#58b8ff'; ctx.fillRect(mid - w / 2, top + 10, w * Math.max(0, n.hp / n.maxHp), 10);
         }
         this.renderArrows(ctx, s);
         if (Network.online) this.renderFriends(ctx, s);
@@ -685,6 +687,8 @@ const Game = {
         if (Math.abs(Player.x - home.x) >= 50 * T) list.push([home.x, '#ffcc44', home.name]);
         if (Story.phase === 'ruin' && Math.abs(Player.x - this.originX) > 300) list.push([this.originX, '#ff9050', 'OLD MINE']);
         if (s.grave && World.tombstones.near(s.grave.x - 2, s.grave.x + 2).length) { if (Math.abs(Player.x - s.grave.x) > 200) list.push([s.grave.x, '#ff8888', 'YOUR THINGS']); } else s.grave = null;
+        const beast = !Player.under && NPCs.entities.find(n => n.big && n.moon);
+        if (beast && Math.abs(Player.x - beast.x) > s.width / 2) list.push([beast.x, '#ff5050', 'THE BEAST']);
         let up = 0;
         // Above the thumbs, where there are some
         const low = s.pointer === 'touch' ? s.uiH * (s.tall ? 0.5 : 0.45) : s.uiH - 60;

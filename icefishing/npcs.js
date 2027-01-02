@@ -26,7 +26,7 @@ const NPCs = {
 
     spawn(type, x, y, more = {}) {
         const k = this.KINDS[type], level = (more.level ?? (Difficulty.getLevel(x) || 0)) + Moons.extra();
-        const hp = Math.round((more.big || k.boss ? Difficulty.of('boss') : Difficulty.of('foe')) * (more.big ? k.boss ? 1.5 : 5 : 1) * k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
+        const hp = Math.round((more.big || k.boss ? Difficulty.of('boss') : Difficulty.of('foe')) * (more.tough || 1) * k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
         return this.entities.push({ type, x, y, vx: 0, vy: 0, w: k.w, h: k.h, hp, maxHp: hp, facing: Math.random() < 0.5 ? 1 : -1, strike: 0, wind: 0, push: 0, aggro: false, ...more, level });
     },
 
@@ -74,7 +74,7 @@ const NPCs = {
         let x = Math.max(200, Math.min((World.WORLD_WIDTH - 5) * World.TILE_SIZE, p.x + side * (780 + Math.random() * 260)));
         // Not out of the ground within the gates
         const gate = (World.TOWN + 4) * World.TILE_SIZE, mid = World.originX();
-        if (Story.phase === 'town' && Math.abs(x - mid) < gate) x = mid + side * (gate + Math.random() * 300);
+        if (Story.phase === 'town' && Math.abs(x - mid) < gate) x = mid + (Math.abs(p.x - mid) > 300 ? Math.sign(p.x - mid) : side) * (gate + Math.random() * 300);
         const lull = Story.endless && !Survival.isNight, many = 0.5 + 0.5 * Difficulty.of('foe');
         const walkers = () => { let c = 0; for (const n of this.entities) if ((n.type === 'zombie' || n.moon) && !n.under && !n.raid) c++; return c; };
         if (Survival.isDark && !World.isOpenWater(x) && walkers() < Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) * many * (moon ? 1.6 : lull ? 0.3 : 1)) {
@@ -86,7 +86,7 @@ const NPCs = {
         if (moon && !World.isOpenWater(x) && Story.s.champ !== Moons.evening() && (Survival.timeOfDay > 0.84 || Survival.timeOfDay < 0.14)) {
             Story.s.champ = Moons.evening();
             const c = moon.champion;
-            this.spawn(c, x, World.getSurfaceY(x) + (this.KINDS[c].fly ? 90 : 0), { moon: true, big: true, immuneToBlue: true, aggro: true, raid: Story.phase === 'town' && Math.abs(p.x - mid) < gate + 900 });
+            this.spawn(c, x, World.getSurfaceY(x) + (this.KINDS[c].fly ? 90 : 0), { moon: true, big: true, tough: moon.tough, name: `Beast of the ${moon.name}`, immuneToBlue: true, aggro: true, raid: Story.phase === 'town' && Math.abs(p.x - mid) < gate + 900 });
             World.fx('howl', x, 0);
             World.tell(`The beast of the ${moon.name} is here! Kill it before dawn.`, 5);
         }
@@ -126,7 +126,7 @@ const NPCs = {
                 if (Math.abs(fish.x - n.x) < 30) { World.groundItems.remove(fish); n.hp = Math.min(n.maxHp, n.hp + 20); n._rest = 6; go = 0; }
             } else if (n._rest > 0 && !n.aggro) n._rest -= dt;
             else if (n.aggro || dist < 330) target = p;
-            if (n.aggro && dist > 1300) n.aggro = false;
+            if (n.aggro && dist > 1300 && !n.big) n.aggro = false;
         } else if (n.under) {
             // Down there they see one from the same room, or when hurt
             if (p && (n.aggro || dist < 420 && Math.abs(p.y - n.y) < 90 || n._seen > 0)) { target = p; if (dist < 420) n._seen = 4; }
@@ -143,6 +143,8 @@ const NPCs = {
         if (target) {
             const dx = target.x - n.x, dy = target.y - n.y;
             if (k.boss && this.boss(n, k, target, dist, dt)) return;
+            // Hurt, the beast calls two of those that came with it
+            if (n.big && !k.boss) this.call(n, n.type === 'polar_bear' ? 'wolf' : n.type, `The ${n.name} calls for help!`);
             const high = Math.abs(dy + (k.fly ? 14 : 0)) < (k.fly ? 36 : 54);
             if (Math.abs(dx) < k.at + (n.big ? 14 : 0) && high) {
                 if (n._cool <= 0) { n.wind = k.boss ? 0.55 : n.type === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
@@ -320,7 +322,7 @@ const NPCs = {
             if (Player.isDead || Player.under !== !!n.under) return;
             const dx = Player.x - n.x, cabin = Player.ride && Vehicles.KINDS[Player.ride.kind].cabin;
             if (Math.abs(dx) > k.at + 16 + (n.big ? 14 : 0) || Math.abs(Player.y - n.y) > (k.fly ? 50 : 62) || !k.fly && dx * n.facing < -18 || cabin && !k.boss && n.type !== 'polar_bear') return;
-            if (Player.hurt(Math.round(k.dmg * this.power(k.boss || n.big) * (1 + n.level * 0.08) * (n.big ? 1.4 : 1) * (n.moon && Moons.has('rage') ? 1.4 : 1)), k.cause, n.x)) Player.stats.warmth = Math.max(0, Player.stats.warmth - (k.cold || 0) - (n.moon && Moons.has('cold') ? 6 : 0));
+            if (Player.hurt(Math.round((n.big ? Math.max(12, k.dmg) : k.dmg) * this.power(k.boss || n.big) * (1 + n.level * 0.08) * (n.big ? 1.4 : 1) * (n.moon && Moons.has('rage') ? 1.4 : 1)), k.cause, n.x)) Player.stats.warmth = Math.max(0, Player.stats.warmth - (k.cold || 0) - (n.moon && Moons.has('cold') ? 6 : 0));
         });
         if (n.type === 'polar_bear' || n.type === 'wolf') Sound.play('growl', n.x);
     },
@@ -332,7 +334,7 @@ const NPCs = {
         if (n.mood === 'stun') { much *= 1.6; crit = true; }
         n.hp = n.hp - much;
         n.aggro = true;
-        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.type === 'polar_bear' ? 120 : 260);
+        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'polar_bear' ? 120 : 260);
         n._flash = Survival.time + 0.12;
         World.fx('blood', n.x, n.y + this.KINDS[n.type].h * 0.6, { n: Math.round(much), crit, color: this.KINDS[n.type].blood });
     },
@@ -406,7 +408,7 @@ const NPCs = {
 
     // A large bar for a boss who is near
     bossNear() {
-        if (!Player.under) return null;
+        if (!Player.under) return this.entities.find(n => n.big && !n.under && Math.abs(n.x - Player.x) < 700) || null;
         for (const n of this.entities) if (this.KINDS[n.type].boss && Math.abs(n.x - Player.x) < 330 && Math.abs(n.y - Player.y) < 130) return n;
         return null;
     }
