@@ -15,7 +15,7 @@ let Shop = {
     make() {
         const add = (key, kind) => { const e = { id: 'st_' + key, kind }; for (const [id, n] of this.KINDS[kind].items) e['c_' + id] = n; World.stock.push(e); };
         for (const kind in this.KINDS) if (kind !== 'trader') add(kind, kind);
-        for (const b of World.buildings) if (b.kind === 'trader') add('trader' + Math.round(b.x), 'trader');
+        for (const b of World.buildings) if (Town.role(b) === 'trader') add('trader' + Math.round(b.x), 'trader');
     },
     // Each midnight, on the host
     restock() { for (const e of World.stock) for (const [id, n] of this.KINDS[e.kind].items) e['c_' + id] = n; },

@@ -87,7 +87,7 @@ let Build = {
         if (under) {
             if (Voxels.solidAt(x, out.y + 12) || !Voxels.solidAt(x, out.y - 3)) no('It does not fit here.');
             if (kind && (kind.shelter || /lamp|post/.test(id)) && Voxels.solidAt(x, out.y + h - 6)) no('There is no room for it.');
-            if (kind && Story.phase === 'mine' && Town.taken(x, w, true) && Math.abs(out.y - Story.s.mineY) < 60) no('The people here need this place.');
+            if (kind && Story.phase === 'mine' && Town.taken(x, w, out.y)) no('The people here need this place.');
             if (Dungeons.at(x, out.y) && World.props.near(x - 24, x + 24).some(p => p.kind === 'door' && Math.abs(p.y - out.y) < 20)) no('Not in a doorway.');
         } else {
             if (id === 'ice_hut' && col?.type !== 'ice') no('An ice hut stands on ice.');

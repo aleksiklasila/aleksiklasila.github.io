@@ -40,16 +40,16 @@ const Survival = {
     },
 
     nightAt(t) { return t < 0.2 || t > 0.8; },
-    // In the endless night the clock goes on, and its nights are the worse part
-    get isDark() { return this.isNight || Story.endless; },
-    // The hour as the sky shows it
-    get sky() { return Story.endless ? (0.8 + (this.timeOfDay + 0.5) % 1 * 0.4) % 1 : this.timeOfDay; },
+    // The clock is the same everywhere, but the nights are longer the farther east one is
+    darkAt(x) { return Climate.dark(this.timeOfDay, x); },
+    get isDark() { return this.darkAt(Player.x); },
+    // The hour as the sky shows it to who plays
+    get sky() { return Climate.sky(this.timeOfDay, Player.x); },
     update(dt) {
         this.time += dt;
         // The night is short when everyone sleeps
         const all = SpatialSyncDB.players.filter(p => !p.dead && !p.away);
-        // But not while someone has to look after the gates
-        this.fast = all.length > 0 && all.every(p => p.state === 'sleeping') && !Town.watch();
+        this.fast = all.length > 0 && all.every(p => p.state === 'sleeping');
         this.timeOfDay += dt / this.dayLength * (this.fast ? 9 : 1);
         if (this.timeOfDay >= 1) {
             this.timeOfDay -= 1;
@@ -62,8 +62,6 @@ const Survival = {
         this.isNight = this._night = this.nightAt(this.timeOfDay);
         this._moon = Moons.now();
         if (this._moon && !moon && this._rose !== Moons.evening()) { this._rose = Moons.evening(); Moons.rise(this._moon); }
-        // The endless night has waves too
-        if (Story.endless && wasNight !== this.isNight && !this._moon && !moon) Seats.each(() => Game.showMessage(this.isNight ? 'They stir in the dark. Stay near a fire, or below.' : 'It grows quiet above. A good time to go up.', 5));
         if (wasNight && !this.isNight && this._dawned !== this.dayCount) { this._dawned = this.dayCount; if (moon) Moons.set(moon); this.dawn(); }
 
         if (Network.isHost) {
@@ -88,11 +86,11 @@ const Survival = {
     seat(dt) {
         this.temperature();
         // Clothes wear out slowly
-        if (Inventory.clothing && !Player.isDead) Inventory.wear(Inventory.clothing, dt * 0.06, () => { Inventory.clothing = null; });
+        if (Inventory.clothing && !Player.isDead && !Creative.endless) Inventory.wear(Inventory.clothing, dt * 0.06, () => { Inventory.clothing = null; });
         // Drain ANY lit torch in the inventory
         const burn = (item, gone) => {
             if (item?.id !== 'torch' || !item.lit) return;
-            item.durability -= dt * 0.55;
+            if (!Creative.endless) item.durability -= dt * 0.55;
             if (item.durability <= 0) { gone(); Game.showMessage('A lit torch burned out!', 2); }
         };
         for (const l of [Inventory.hotbar, Inventory.bag]) for (let i = 0; i < l.length; i++) burn(l[i], () => { l[i] = null; });
@@ -100,15 +98,15 @@ const Survival = {
     },
 
     temperature() {
-        // From -15 at night to +5 at noon, and colder the farther out
-        const day = -5 - Math.cos(this.sky * Math.PI * 2) * 10, level = Difficulty.getLevel(Player.x);
+        // From -15 at night to +5 at noon in the town. In the desert it changes the most.
+        const warm = Climate.warm(Player.x), day = -5 - Math.cos(this.sky * Math.PI * 2) * (warm > 25 ? 15 : 10), worse = Math.min(6, Moons.stage());
         if (Player.under) {
             // Below it is always the same, and there is no wind
             const d = Player.dungeon;
-            Player.currentTemp = Player.feelsLikeTemp = -6 - level * 1.5 - Math.min(8, Moons.stage()) - (d?.theme === 'ice' ? 4 : 0);
+            Player.currentTemp = Player.feelsLikeTemp = -6 + warm * 0.6 - worse * 0.6 - (d?.theme === 'ice' ? 4 : 0);
         } else {
-            Player.currentTemp = day - level * 3 - Math.min(8, Moons.stage()) * 1.5 - (Moons.has('cold') ? 12 : 0);
-            Player.feelsLikeTemp = Player.currentTemp - (this.stormActive ? this.stormIntensity * 15 : 0);
+            Player.currentTemp = day + warm - worse - (Moons.has('cold') ? 12 : 0);
+            Player.feelsLikeTemp = Player.currentTemp - (this.stormActive ? this.stormIntensity * (4 + 11 * Climate.snow(Player.x)) : 0);
         }
     },
 
@@ -119,7 +117,8 @@ const Survival = {
         Shop.restock();
         // Holes far away freeze over
         for (const h of [...World.fishingHoles]) if (!nearSomeone(h.x, 800)) World.fishingHoles.remove(h);
-        const some = (col, f) => { for (const e of [...col]) if (Math.random() < 0.4) { f(e); col.remove(e); } };
+        // Within the shield there is only what there is
+        const some = (col, f) => { for (const e of [...col]) if (Math.random() < 0.4 && !Story.within(e.x)) { f(e); col.remove(e); } };
         some(World.treeEggs, e => {
             const old = World.trees.near(e.x - 1, e.x + 1).find(t => !t.alive);
             if (old) { old.alive = true; old.felled = -99; } else World.trees.push({ x: e.x, groundCol: Math.round(e.x / World.TILE_SIZE), type: e.type || 0, alive: true });
@@ -128,11 +127,11 @@ const Survival = {
             const old = World.rocks.near(e.x - 1, e.x + 1).find(r => !r.alive);
             if (old) old.alive = true; else World.rocks.push({ x: e.x, groundCol: Math.round(e.x / World.TILE_SIZE), alive: true });
         });
-        some(World.polarBearEggs, e => NPCs.spawn('polar_bear', e.x, World.getSurfaceY(e.x)));
+        some(World.polarBearEggs, e => NPCs.spawn(NPCs.local('polar_bear', e.x), e.x, World.getSurfaceY(e.x)));
         some(World.fishEggs, e => Lake.hatch(e.x));
         // What lay on the ground for days is under the snow
         for (const g of [...World.groundItems]) if (g.day === undefined) g.day = this.dayCount; else if (this.dayCount - g.day > 3) World.groundItems.remove(g);
-        NPCs.entities.filter(n => n.type === 'wolf' && !nearSomeone(n.x, 1500)).forEach(n => NPCs.entities.remove(n));
+        NPCs.entities.filter(n => NPCs.kin(n) === 'wolf' && !nearSomeone(n.x, 1500)).forEach(n => NPCs.entities.remove(n));
     },
 
     // The farthest of the players has the worst weather
@@ -142,7 +141,7 @@ const Survival = {
         this.stormTimer = 15 + level * 5 + Math.random() * (25 + level * 5);
         if (long) this.stormTimer = long;
         this.stormIntensity = Math.min(1, Math.min(1, 0.4 + level * 0.1) + Math.random() * Math.max(0.1, 0.6 - level * 0.05));
-        World.tell('A snowstorm is coming!', 3);
+        World.tell('A storm is coming!', 3);
         Network.tell({ t: 'time', time: this.clock() });
     },
     endStorm() {
@@ -166,8 +165,11 @@ const Survival = {
         for (const p of this.snow) { p.x += (p.sx + wind) * fast * 60 * dt / 1300; p.y += p.sy * fast * 60 * dt / 800; }
     },
     renderSnow(ctx, view) {
-        const n = this.stormActive ? this.SNOW : this.SNOW * 0.28 | 0, W = 1300, H = 800, base = view.height * 0.6 + view.camera.y;
-        ctx.fillStyle = '#fff';
+        // Snow, and in the warmth rain or sand, but only in a storm
+        const snow = Climate.snow(view.camera.x), sand = Climate.col(view.camera.x) < Climate.SEA[1], white = snow > 0.3;
+        if (!white && !this.stormActive) return;
+        const n = this.stormActive ? this.SNOW : this.SNOW * 0.28 * snow | 0, W = 1300, H = 800, base = view.height * 0.6 + view.camera.y;
+        ctx.fillStyle = white ? '#fff' : sand ? '#e8c684' : '#9fc4e6';
         const mod = (a, b) => ((a % b) + b) % b;
         for (let i = 0; i < n; i++) {
             // It stays where it is in the world when the view moves
@@ -175,7 +177,7 @@ const Survival = {
             for (let X = x; X < view.width; X += W) for (let Y = y; Y < view.height; Y += H) {
                 if (Y > base - World.groundY(view.camera.x + X - view.width / 2)) continue;
                 ctx.globalAlpha = p.o * (this.stormActive ? 1 : 0.5);
-                ctx.fillRect(X, Y, p.size, p.size);
+                if (white) ctx.fillRect(X, Y, p.size, p.size); else if (sand) ctx.fillRect(X, Y, p.size * 5, p.size * 0.7); else ctx.fillRect(X, Y, 1.2, 9 + p.size * 3);
             }
         }
         ctx.globalAlpha = 1;
@@ -183,7 +185,7 @@ const Survival = {
 
     renderOverlays(ctx, view) {
         const { width: w, height: h } = view, under = Player.under;
-        const night = this.isDark ? 0.4 + 0.2 * (1 - Math.abs(this.sky - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.timeOfDay * Math.PI) * 0.4);
+        const night = this.isDark ? 0.4 + 0.2 * (1 - Math.abs(this.sky - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.sky * Math.PI) * 0.4);
         if (night > 0.05 && !under) {
             ctx.fillStyle = Moons.now() ? `rgba(${Moons.now().tint},${night * 0.45})` : `rgba(5,5,25,${night * 0.45})`;
             ctx.fillRect(0, 0, w, h);
@@ -198,7 +200,7 @@ const Survival = {
             ctx.globalCompositeOperation = 'source-over';
         }
         if (under) return;
-        if (this.stormActive) { ctx.fillStyle = `rgba(200,210,220,${this.stormIntensity * (this.isDark ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
+        if (this.stormActive) { ctx.fillStyle = `rgba(${Climate.col(view.camera.x) < Climate.SEA[1] ? '214,176,110' : '200,210,220'},${this.stormIntensity * (this.isDark ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
         this.renderSnow(ctx, view);
     }
 };

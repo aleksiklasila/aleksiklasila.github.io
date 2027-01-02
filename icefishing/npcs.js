@@ -1,4 +1,4 @@
-// npcs.js - Zombies, polar bears, wolves and what lives below.
+// npcs.js - Zombies and animals above the ground, and what lives below it.
 //
 // The host moves them. When one of them strikes it counts up npc.strike, and
 // each screen looks whether that hits someone who plays there.
@@ -16,17 +16,45 @@ const NPCs = {
         frost_slime: { name: 'Frost Slime', w: 32, h: 26, hp: 38, speed: 120, at: 26, dmg: 8, cool: 1, pic: [40, 32], hop: 270, cold: 8, cause: 'Frozen by a slime', blood: '#80d0f0' },
         frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true, shine: [0.4, 0.75, 1], glow: '90,190,255' },
         bone_lord: { name: 'Bone Lord', w: 44, h: 84, hp: 380, speed: 58, at: 58, dmg: 17, cool: 1.5, pic: [80, 112], jump: 420, cause: 'Slain by the Bone Lord', blood: '#e8e0c0', boss: true, shine: [1, 0.85, 0.5], glow: '240,210,130' },
-        pit_brute: { name: 'Pit Brute', w: 50, h: 82, hp: 500, speed: 52, at: 60, dmg: 22, cool: 1.8, pic: [88, 112], jump: 420, cause: 'Trampled by the Pit Brute', blood: '#d08050', boss: true, shine: [1, 0.5, 0.3], glow: '255,110,60' }
+        pit_brute: { name: 'Pit Brute', w: 50, h: 82, hp: 500, speed: 52, at: 60, dmg: 22, cool: 1.8, pic: [88, 112], jump: 420, cause: 'Trampled by the Pit Brute', blood: '#d08050', boss: true, shine: [1, 0.5, 0.3], glow: '255,110,60' },
+        sand_dragon: { name: 'Sand Dragon', w: 80, h: 74, hp: 360, speed: 66, at: 72, dmg: 17, cool: 1.6, pic: [150, 100], jump: 420, cause: 'Burnt by the Sand Dragon', blood: '#e0a040', boss: true, breath: 'sand', shine: [1, 0.75, 0.35], glow: '255,180,80' },
+        snow_dragon: { name: 'Snow Dragon', w: 80, h: 74, hp: 460, speed: 70, at: 72, dmg: 19, cool: 1.6, pic: [150, 100], jump: 420, cold: 8, cause: 'Frozen by the Snow Dragon', blood: '#e8f0ff', boss: true, breath: 'snow', shine: [0.8, 0.9, 1], glow: '220,235,255' },
+        ice_dragon: { name: 'Ice Dragon', w: 86, h: 78, hp: 620, speed: 78, at: 76, dmg: 23, cool: 1.5, pic: [164, 108], jump: 420, cold: 12, cause: 'Frozen by the Ice Dragon', blood: '#70d0ff', boss: true, breath: 'ice', shine: [0.35, 0.7, 1], glow: '70,170,255' }
+    },
+
+    // The same kinds elsewhere. kin: what they behave like.
+    OTHERS: {
+        zombie_desert: ['zombie', { name: 'Dried One', hp: 62, speed: 46, blood: '#b09a60' }],
+        zombie_frozen: ['zombie', { name: 'Frozen One', hp: 120, speed: 38, dmg: 12, cold: 6, blood: '#90b8c8' }],
+        brown_bear: ['polar_bear', { name: 'Brown Bear', hp: 105, speed: 104, dmg: 16, cause: 'Mauled by a bear' }],
+        jackal: ['wolf', { name: 'Jackal', w: 42, h: 30, hp: 26, speed: 170, dmg: 6, pic: [56, 32], cause: 'Torn apart by jackals' }],
+        mummy: ['skeleton', { name: 'Mummy', hp: 64, speed: 54, dmg: 10, cause: 'Strangled by a mummy', blood: '#d8c898' }],
+        skeleton_frozen: ['skeleton', { name: 'Frozen Guard', hp: 84, dmg: 14, cold: 5, blood: '#c8e8f4' }],
+        sand_slime: ['frost_slime', { name: 'Sand Slime', hp: 34, cold: 0, cause: 'Swallowed by a slime', blood: '#d8b070' }],
+        moss_slime: ['frost_slime', { name: 'Moss Slime', hp: 30, speed: 96, dmg: 6, cold: 0, cause: 'Swallowed by a slime', blood: '#80b050' }],
+        sand_whelp: ['zombie_bat', { name: 'Sand Whelp', w: 38, h: 30, hp: 58, speed: 104, dmg: 10, pic: [56, 44], breath: 'sand', cause: 'Burnt by a whelp', blood: '#e0a040' }],
+        snow_whelp: ['zombie_bat', { name: 'Snow Whelp', w: 38, h: 30, hp: 66, speed: 108, dmg: 11, pic: [56, 44], breath: 'snow', cold: 5, cause: 'Frozen by a whelp', blood: '#e8f0ff' }],
+        ice_whelp: ['zombie_bat', { name: 'Ice Whelp', w: 38, h: 30, hp: 80, speed: 112, dmg: 13, pic: [56, 44], breath: 'ice', cold: 8, cause: 'Frozen by a whelp', blood: '#70d0ff' }]
+    },
+    // Dragons: they breathe, they charge, and they call their young
+    BREATH: { sand: '#ffb040', snow: '#f0f8ff', ice: '#60d0ff' },
+    kin(n) { return this.KINDS[n.type].kin || n.type; },
+    // The one of a kind that lives there
+    local(type, x) {
+        const z = Climate.zone(x);
+        return type === 'zombie' ? { desert: 'zombie_desert', deep: 'zombie_frozen' }[z] || type : type === 'polar_bear' ? z === 'winter' || z === 'deep' ? type : 'brown_bear' : type === 'wolf' && z === 'desert' ? 'jackal' : type;
     },
 
     init() {
+        for (const t in this.OTHERS) { const [kin, more] = this.OTHERS[t]; this.KINDS[t] ||= { ...this.KINDS[kin], kin, ...more }; }
         this.entities = SpatialSyncDB.createCollection('npcs', []);
         this.spawnWait = 5;
     },
 
     spawn(type, x, y, more = {}) {
+        type = more.under || more.exact ? type : this.local(type, x);
         const k = this.KINDS[type], level = (more.level ?? (Difficulty.getLevel(x) || 0)) + Moons.extra();
-        const hp = Math.round((more.big || k.boss ? Difficulty.of('boss') : Difficulty.of('foe')) * (more.tough || 1) * k.hp * (1 + level * 0.14) * (type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
+        const hp = Math.round((more.big || k.boss ? Difficulty.of('boss') : Difficulty.of('foe')) * (more.tough || 1) * k.hp * Math.max(0.5, 1 + level * 0.14) * (k.kin === 'zombie' || type === 'zombie' ? 1 + Math.min(1, (Survival.dayCount - 1) * 0.04) : 1));
         return this.entities.push({ type, x, y, vx: 0, vy: 0, w: k.w, h: k.h, hp, maxHp: hp, facing: Math.random() < 0.5 ? 1 : -1, strike: 0, wind: 0, push: 0, aggro: false, ...more, level });
     },
 
@@ -55,7 +83,7 @@ const NPCs = {
                 if (d < dist) { dist = d; near = p; }
             }
             if (dist > 1800 && !n.raid) {
-                if (n.type === 'zombie' || n.type === 'wolf' || n.moon && !n.big) { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
+                if (['zombie', 'wolf'].includes(this.kin(n)) || n.moon && !n.big) { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
                 continue;
             }
             n._lost = 0;
@@ -70,27 +98,27 @@ const NPCs = {
         const above = all.filter(p => !p.under);
         if (this.spawnWait > 0 || !above.length) return;
         this.spawnWait = (1.2 + Math.random() * 1.5) / (1 + Math.min(1, stage * 0.1));
-        const p = above[Math.floor(Math.random() * above.length)], side = Math.random() < 0.5 ? 1 : -1, count = t => { let c = 0; for (const n of this.entities) if (n.type === t && !n.under) c++; return c; };
+        const p = above[Math.floor(Math.random() * above.length)], side = Math.random() < 0.5 ? 1 : -1, count = t => { let c = 0; for (const n of this.entities) if (this.kin(n) === t && !n.under) c++; return c; };
         let x = Math.max(200, Math.min((World.WORLD_WIDTH - 5) * World.TILE_SIZE, p.x + side * (780 + Math.random() * 260)));
-        // Not out of the ground within the gates
-        const gate = (World.TOWN + 4) * World.TILE_SIZE, mid = World.originX();
+        // Not within the shield
+        const gate = Story.edge() + 60, mid = World.originX();
         if (Story.phase === 'town' && Math.abs(x - mid) < gate) x = mid + (Math.abs(p.x - mid) > 300 ? Math.sign(p.x - mid) : side) * (gate + Math.random() * 300);
-        const lull = Story.endless && !Survival.isNight, many = 0.5 + 0.5 * Difficulty.of('foe');
-        const walkers = () => { let c = 0; for (const n of this.entities) if ((n.type === 'zombie' || n.moon) && !n.under && !n.raid) c++; return c; };
-        if (Survival.isDark && !World.isOpenWater(x) && walkers() < (moon ? 1.2 * Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) : lull ? 2 : Math.min(12, 2 + Survival.dayCount)) * many) {
-            // What lives below only comes up under its own moon
+        const many = Creative.peace ? 0 : 0.5 + 0.5 * Difficulty.of('foe');
+        const walkers = () => { let c = 0; for (const n of this.entities) if ((this.kin(n) === 'zombie' || n.moon) && !n.under && !n.raid) c++; return c; };
+        // In the warm land fewer of them walk
+        if (Survival.darkAt(x) && !World.isOpenWater(x) && walkers() < (moon ? 1.2 * Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) : Math.min(12, 2 + Survival.dayCount) * Math.max(0.35, Math.min(1, 1 + Climate.danger(x) * 0.25))) * many) {
             const l = moon ? moon.comes : ['zombie'], type = l[Math.floor(Math.random() * l.length)];
-            this.spawn(type, x, World.getSurfaceY(x) + (this.KINDS[type].fly ? 90 : 0), { moon: type !== 'zombie' || !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount), aggro: type !== 'zombie', lull });
+            this.spawn(type, x, World.getSurfaceY(x) + (this.KINDS[type].fly ? 90 : 0), { moon: type !== 'zombie' || !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount), aggro: type !== 'zombie' });
         }
-        // Soon the big one comes, near someone who is up here. Without it dead the Beacon does not burn.
-        if (moon && !World.isOpenWater(x) && Story.s.champ !== Moons.evening() && (Survival.timeOfDay > 0.84 || Survival.timeOfDay < 0.14)) {
+        // Soon the big one comes, near someone who is up here
+        if (moon && many && !World.isOpenWater(x) && Story.s.champ !== Moons.evening() && (Survival.timeOfDay > 0.84 || Survival.timeOfDay < 0.14)) {
             Story.s.champ = Moons.evening();
             const c = moon.champion;
             this.spawn(c, x, World.getSurfaceY(x) + (this.KINDS[c].fly ? 90 : 0), { moon: true, big: true, tough: moon.tough, name: `Beast of the ${moon.name}`, immuneToBlue: true, aggro: true, raid: Story.phase === 'town' && Math.abs(p.x - mid) < gate + 900 });
             World.fx('howl', x, 0);
             World.tell(`The beast of the ${moon.name} is here! Kill it before dawn.`, 5);
         }
-        if (Difficulty.getDistance(x) > 90 && count('wolf') < 4 * many && Math.random() < (Survival.isDark ? 0.12 : 0.025) && !World.isOpenWater(x)) {
+        if (Difficulty.getDistance(x) > World.WALL + 20 && count('wolf') < 4 * many && Math.random() < (Survival.darkAt(x) ? 0.12 : 0.025) && !World.isOpenWater(x)) {
             for (let i = 0; i < 2 + Math.random() * 2; i++) this.spawn('wolf', x + i * 40 * side, World.getSurfaceY(x), {});
             World.fx('howl', x, 0);
         }
@@ -102,9 +130,9 @@ const NPCs = {
         n._turn = (n._turn || 0) - dt;
         if (n.push) { n._kick = n.push; n.push = 0; }
         if (Math.abs(n._kick || 0) > 12) { n._kick *= Math.exp(-dt * 8); } else n._kick = 0;
-        const moon = Moons.now(), blood = !!moon, rage = n.moon && Moons.has('rage'), speed = (n.chill > Survival.time ? 0.45 : 1) * k.speed * (rage && n.type !== 'zombie' ? 1.2 : 1) * (n.type === 'zombie' ? (1 + Math.min(1.5, (Survival.dayCount - 1) * 0.1)) * (rage ? 1.5 : 1) : 1 + Math.min(0.5, n.level * 0.05));
+        const moon = Moons.now(), blood = !!moon, kin = this.kin(n), night = Survival.darkAt(n.x), rage = n.moon && Moons.has('rage'), speed = (n.chill > Survival.time ? 0.45 : 1) * k.speed * (rage && kin !== 'zombie' ? 1.2 : 1) * (kin === 'zombie' ? (1 + Math.min(1.5, (Survival.dayCount - 1) * 0.1)) * (rage ? 1.5 : 1) : 1 + Math.min(0.5, n.level * 0.05));
         let go = 0, target = null;
-        if (n.moon && !n.lull && !Survival.isNight && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
+        if (n.moon && !Survival.isNight && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
         // A blow takes a moment, so that one can step back
         if (n.wind > 0) {
             n.wind -= dt;
@@ -112,14 +140,14 @@ const NPCs = {
             this.move(n, k, 0, dt);
             return;
         }
-        if (n.type === 'zombie') {
-            if (!Survival.isNight && !n.lull && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
-            const dark = this.fear(n, blood, p, dist);
-            if (dark) go = dark; else if (dist < (n.raid ? 320 : 900)) target = p;
+        if (kin === 'zombie') {
+            if (!night && !n.horde && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
+            const dark = n.horde ? 0 : this.fear(n, blood, p, dist);
+            if (dark) go = dark; else if (dist < (n.horde ? 2500 : n.raid ? 320 : 900)) target = p;
         } else if (n.moon) {
             const dark = n.big ? 0 : this.fear(n, blood, p, dist);
             if (dark) go = dark; else if (dist < (n.big ? 900 : n.raid ? 320 : 1500)) target = p;
-        } else if (n.type === 'polar_bear') {
+        } else if (kin === 'polar_bear') {
             const fish = !n.aggro && World.groundItems.near(n.x - 600, n.x + 600).filter(g => /fish/.test(g.item.id) && Math.abs(g.y - World.getSurfaceY(g.x)) < 30).sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x))[0];
             if (fish) {
                 go = Math.sign(fish.x - n.x);
@@ -133,23 +161,23 @@ const NPCs = {
             n._seen = (n._seen || 0) - dt;
         } else if (dist < 620 || n.aggro) target = p;
 
-        // Who came for the town goes on to its hall
+        // Who came for the town goes on to the Beacon
         if (n.raid && !target && !go) {
-            const hall = Town.get('town_hall');
-            go = Math.sign(hall.x - n.x) || 1;
-            if (Math.abs(hall.x - n.x) < 45) { Town.breached(n); return; }
+            go = Math.sign(World.originX() - n.x) || 1;
+            if (Story.phase !== 'town') { n.raid = false; return; }
         }
 
         if (target) {
             const dx = target.x - n.x, dy = target.y - n.y;
             if (k.boss && this.boss(n, k, target, dist, dt)) return;
             // Hurt, the beast calls two of those that came with it
-            if (n.big && !k.boss) this.call(n, n.type === 'polar_bear' ? 'wolf' : n.type, `The ${n.name} calls for help!`);
+            if (n.big && !k.boss) this.call(n, kin === 'polar_bear' ? 'wolf' : n.type, `The ${n.name} calls for help!`);
             const high = Math.abs(dy + (k.fly ? 14 : 0)) < (k.fly ? 36 : 54);
             if (Math.abs(dx) < k.at + (n.big ? 14 : 0) && high) {
-                if (n._cool <= 0) { n.wind = k.boss ? 0.55 : n.type === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
+                if (n._cool <= 0) { n.wind = k.boss ? 0.55 : kin === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
                 if (Math.abs(dx) > k.w / 2) n.facing = Math.sign(dx);
             } else go = Math.sign(dx);
+            if (k.breath && !k.boss && (n._spit = (n._spit ?? 2) - dt) <= 0 && dist > 70 && dist < 260) { n._spit = 3 + Math.random() * 2; this.breathe(n, k, target, 1); }
             if (k.fly) { this.fly(n, k, target, speed, dt); return; }
         } else if (!go) {
             n._wander = (n._wander || 0) - dt;
@@ -161,7 +189,7 @@ const NPCs = {
         // It does not turn around at once
         // (by the way it walked itself: who is thrown back comes on again)
         if (go && n._way && Math.sign(go) !== n._way && n._turn > 0) go = n._way * Math.abs(go);
-        else if (go && Math.sign(go) !== n._way) n._turn = n.type === 'wolf' ? 0.25 : 0.5;
+        else if (go && Math.sign(go) !== n._way) n._turn = kin === 'wolf' ? 0.25 : 0.5;
         n._way = Math.sign(go);
         this.move(n, k, go * speed, dt, target);
     },
@@ -182,6 +210,14 @@ const NPCs = {
         return from ? Math.sign(n.x - from.x) || 1 : 0;
     },
 
+    // The shield lets nothing of this kind through. What came for the town beats against it.
+    stopped(n, nx) {
+        const o = World.originX();
+        if (!Story.within(nx) || Story.within(n.x)) return false;
+        if ((n.raid || n.big) && !(n._beat > Survival.time)) { n._beat = Survival.time + 1.1; Story.hit(n, o + Math.sign(n.x - o) * (Story.edge() + 8)); n._hitAt = Survival.time; }
+        return true;
+    },
+
     move(n, k, vx, dt, target = null) {
         const kick = n._kick || 0;
         if (n.under) {
@@ -195,12 +231,13 @@ const NPCs = {
             if (n._leap && met.ground) { n._leap = false; this.pound(n); }
         } else {
             n.vx = kick || vx;
+            if (this.stopped(n, n.x + n.vx * dt)) n.vx = 0;
             const nx = n.x + n.vx * dt, wall = World.blockAt(nx + Math.sign(n.vx) * k.w / 4);
             if (n.vx && wall && Math.abs(wall.x - nx) < Math.abs(wall.x - n.x) + 1 && Math.abs(wall.x - n.x) > 4) {
                 n.vx = 0;
                 if ((target || n.aggro || n.raid) && n._cool <= 0 && !wall.shut) {
                     n._cool = 1; n.wind = 0;
-                    const much = (n.type === 'polar_bear' || n.big ? 14 : 6) * (1 + 0.15 * Moons.stage()) * (n.moon && Moons.has('siege') ? 2 : 1);
+                    const much = (this.kin(n) === 'polar_bear' || n.big ? 14 : 6) * (1 + 0.15 * Moons.stage()) * (n.moon && Moons.has('siege') ? 2 : 1);
                     if (wall.kind) Build.hit(wall, much);
                     else {
                         wall.durability = Math.max(0, wall.durability - much);
@@ -231,7 +268,7 @@ const NPCs = {
         if (!n.under) {
             // In the open they come over every wall
             const nx = Math.max(80, Math.min((World.WORLD_WIDTH - 3) * World.TILE_SIZE, n.x + n.vx * dt));
-            n.x = nx;
+            if (!this.stopped(n, nx)) n.x = nx;
             n.y = Math.max(World.getSurfaceY(nx) + 12, Math.min(World.getSurfaceY(nx) + 170, n.y + n.vy * dt));
             if (Math.abs(vx) > 8) n.facing = vx > 0 ? 1 : -1;
             return;
@@ -245,6 +282,7 @@ const NPCs = {
     // Each boss has a way of its own. True: it is busy with that.
     boss(n, k, target, dist, dt) {
         if (n.type === 'bone_lord') return this.lord(n, k, target, dist, dt);
+        if (k.breath) return this.dragon(n, k, target, dist, dt);
         if (n.type === 'pit_brute') return this.brute(n, k, target, dist, dt);
         return this.king(n, k, target, dist, dt);
     },
@@ -272,6 +310,35 @@ const NPCs = {
         }
         if (n._mood <= 0 && dist > 70 && dist < 420 && Math.abs(target.y - n.y) < 70) { this.mood(n, 'aim', 0.6); n.facing = Math.sign(target.x - n.x) || 1; return true; }
         return false;
+    },
+
+    // A dragon draws breath and lets go of it in a fan: get behind it, or far away.
+    // In between it charges like the Brute, and the wall dazes it.
+    dragon(n, k, target, dist, dt) {
+        this.call(n, k.breath + '_whelp', `The ${n.name || k.name} calls its young!`);
+        if (n.mood === 'breath') {
+            n._mood -= dt;
+            this.move(n, k, 0, dt);
+            if (n._mood > 0) return true;
+            this.breathe(n, k, target, n.hp < n.maxHp * 0.5 ? 9 : 6);
+            this.mood(n, '', n.hp < n.maxHp * 0.5 ? 1.8 : 2.8);
+            n._next = 'run';
+            return true;
+        }
+        if (!n.mood && (n._mood ?? 2) <= dt && n._next !== 'run' && dist > 40 && dist < 420 && Math.abs(target.y - n.y) < 90) {
+            this.mood(n, 'breath', 0.85); n.facing = Math.sign(target.x - n.x) || 1; World.fx('growl', n.x, n.y);
+            return true;
+        }
+        const was = n.mood, out = this.brute(n, k, target, dist, dt);
+        if (was === 'run' && n.mood !== 'run') n._next = 'breath';
+        return out;
+    },
+    breathe(n, k, target, many) {
+        const y = n.y + k.h * 0.62, x = n.x + n.facing * k.w * 0.5, a0 = Math.atan2(target.y + 26 - y, target.x - x);
+        for (let i = 0; i < many; i++) {
+            const a = a0 + (many > 1 ? (i / (many - 1) - 0.5) * 0.7 : 0), v = 300 + (i % 3) * 50;
+            World.fx('breath', x, y, { vx: Math.cos(a) * v, vy: Math.sin(a) * v, color: this.BREATH[k.breath], cold: k.cold || 0, dmg: Math.round((k.boss ? 11 : 7) * Math.max(0.6, 1 + n.level * 0.08) * this.power(k.boss)) });
+        }
     },
 
     // The Pit Brute runs at one. Against the wall it is dazed for a while.
@@ -325,10 +392,10 @@ const NPCs = {
         Seats.each(() => {
             if (Player.isDead || Player.under !== !!n.under) return;
             const dx = Player.x - n.x, cabin = Player.ride && Vehicles.KINDS[Player.ride.kind].cabin;
-            if (Math.abs(dx) > k.at + 16 + (n.big ? 14 : 0) || Math.abs(Player.y - n.y) > (k.fly ? 50 : 62) || !k.fly && dx * n.facing < -18 || cabin && !k.boss && n.type !== 'polar_bear') return;
+            if (Math.abs(dx) > k.at + 16 + (n.big ? 14 : 0) || Math.abs(Player.y - n.y) > (k.fly ? 50 : 62) || !k.fly && dx * n.facing < -18 || cabin && !k.boss && this.kin(n) !== 'polar_bear') return;
             if (Player.hurt(Math.round((n.big ? Math.max(12, k.dmg) : k.dmg) * this.power(k.boss || n.big) * (1 + n.level * 0.08) * (n.big ? 1.4 : 1) * (n.moon && Moons.has('rage') ? 1.4 : 1)), k.cause, n.x)) Player.stats.warmth = Math.max(0, Player.stats.warmth - (k.cold || 0) - (n.moon && Moons.has('cold') ? 6 : 0));
         });
-        if (n.type === 'polar_bear' || n.type === 'wolf') Sound.play('growl', n.x);
+        if (['polar_bear', 'wolf'].includes(this.kin(n))) Sound.play('growl', n.x);
     },
 
     // From a blow, a shot, a trap
@@ -338,7 +405,7 @@ const NPCs = {
         if (n.mood === 'stun') { much *= 1.6; crit = true; }
         n.hp = n.hp - much;
         n.aggro = true;
-        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'polar_bear' ? 120 : 260);
+        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : this.kin(n) === 'polar_bear' ? 120 : 260);
         n._flash = Survival.time + 0.12;
         World.fx('blood', n.x, n.y + this.KINDS[n.type].h * 0.6, { n: Math.round(much), crit, color: this.KINDS[n.type].blood });
     },
@@ -363,19 +430,21 @@ const NPCs = {
         World.fx('poof', n.x, n.y + 10);
         if (n.big) { drop('moon_shard', 2 + Math.floor(Moons.stage() / 2)); drop('gem', 1 + Math.floor(Moons.stage() / 3), 14); Moons.slain(n); }
         else if (n.moon && Moons.now() && Math.random() < 0.26) drop('moon_shard', 1, -12);
-        if (n.type === 'zombie') { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
-        else if (n.type === 'zombie_bat') { if (r < 0.35) drop(r < 0.2 ? 'bait' : 'money', rnd(1, 5)); }
-        else if (n.type === 'skeleton') { if (r < 0.5) drop(r < 0.3 ? 'money' : r < 0.42 ? 'iron' : 'bandage', r < 0.3 ? rnd(5, 15) : 1); }
-        else if (n.type === 'frost_slime') { if (r < 0.35) drop(r < 0.28 ? 'bait' : 'gem', 1); }
-        else if (n.type === 'wolf') { if (r < 0.3) drop('hide'); }
-        else if (n.type === 'polar_bear') {
+        const kin = this.kin(n), k = this.KINDS[n.type];
+        if (k.breath) { if (k.boss) drop('dragon_scale', 2 + World.plus); else if (r < 0.25) drop('dragon_scale'); }
+        else if (kin === 'zombie') { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
+        else if (kin === 'zombie_bat') { if (r < 0.35) drop(r < 0.2 ? 'bait' : 'money', rnd(1, 5)); }
+        else if (kin === 'skeleton') { if (r < 0.5) drop(r < 0.3 ? 'money' : r < 0.42 ? 'iron' : 'bandage', r < 0.3 ? rnd(5, 15) : 1); }
+        else if (kin === 'frost_slime') { if (r < 0.35) drop(r < 0.28 ? 'bait' : 'gem', 1); }
+        else if (kin === 'wolf') { if (r < 0.3) drop('hide'); }
+        else if (kin === 'polar_bear') {
             drop('hide');
             // Far away a new one grows up
-            const x = Math.random() * (World.WORLD_WIDTH - 10) * World.TILE_SIZE;
-            if (Difficulty.getDistance(x) > 90) World.polarBearEggs.push({ x, y: World.getSurfaceY(x) });
+            const x = (Climate.SEA[1] + 60 + Math.random() * (World.WORLD_WIDTH - Climate.SEA[1] - 70)) * World.TILE_SIZE;
+            if (Difficulty.getDistance(x) > World.WALL + 30) World.polarBearEggs.push({ x, y: World.getSurfaceY(x) });
         }
         if (n.dun) Dungeons.slain(n);
-        Quests.note('kill', n.type, 1);
+        Quests.note('kill', kin, 1);
         if (this.KINDS[n.type].boss) Quests.note('kill', 'boss', 1);
     },
 
@@ -387,14 +456,15 @@ const NPCs = {
             const { x: sx, y: sy } = Game.worldToScreen(Smooth.x(n), Smooth.y(n));
             if (sx < -100 || sx > view.width + 100 || sy < -60 || sy > view.height + 140) continue;
             const k = this.KINDS[n.type], [w, h] = k.pic.map(v => n.big ? v * (k.boss ? 1.2 : 1.6) : v), moving = Math.abs(n.vx) > 3 || k.fly;
-            const frame = moving ? Math.floor(now / (n.type === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;
+            const frame = moving ? Math.floor(now / (this.kin(n) === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;
             ctx.save();
             ctx.translate(sx, sy);
-            if (k.boss) World.glow(ctx, 0, -50, n.mood === 'aim' ? 120 : 90, n.mood === 'aim' ? '255,40,30' : k.glow);
+            if (k.boss) World.glow(ctx, 0, -50, n.mood === 'aim' || n.mood === 'breath' ? 120 : 90, n.mood === 'breath' ? '255,200,80' : n.mood === 'aim' ? '255,40,30' : k.glow);
             else if (n.moon && Moons.now()) World.glow(ctx, 0, -h * 0.6, n.big ? 80 : 34, Moons.now().glow);
             ctx.scale(n.facing || 1, 1);
             // Leans back before a blow, then forward
             if (n.mood === 'aim') { ctx.rotate(-0.2); ctx.translate(Math.sin(now / 25) * 1.5, 0); }
+            else if (n.mood === 'breath') ctx.translate(Math.sin(now / 25) * 1.5, 0);
             else if (n.mood === 'run') ctx.rotate(0.28);
             else if (n.mood === 'stun') ctx.rotate(Math.sin(now / 130) * 0.1);
             if (n.wind > 0) ctx.rotate(-0.16);

@@ -81,7 +81,7 @@ const Vehicles = {
         if (Math.abs(axis) > 0.1 && Math.abs(v.vx) > 8) v.facing = Math.sign(v.vx);
         const speed = Math.abs(v.vx);
         if (k.tank && axis && !empty) {
-            v.fuel = Math.max(0, v.fuel - k.use * dt * (0.4 + speed / k.speed));
+            if (!Creative.endless) v.fuel = Math.max(0, v.fuel - k.use * dt * (0.4 + speed / k.speed));
             if (v.fuel <= 0) Game.showMessage('Out of fuel! A can of fuel fills it.', 4);
         }
         if (!k.tank && axis) Player.stats.sleep = Math.max(0, Player.stats.sleep - dt * 0.5);

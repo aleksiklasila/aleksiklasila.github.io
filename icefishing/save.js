@@ -1,7 +1,8 @@
 // save.js — Keeps the game in the browser: at each dawn, when pausing and when leaving
 const Save = {
-    KEY: 'icefishing.save',
-    VERSION: 2,
+    // Another key than before: in the new lands an old save has no place, but it is kept
+    KEY: 'icefishing.save3',
+    VERSION: 3,
     others: [], // Those who played before and do not now
 
     // Only what is one's own: a world of someone else is saved there
@@ -12,10 +13,10 @@ const Save = {
         try {
             const world = SpatialSyncDB.snapshot();
             // Monsters come again by themselves
-            world.npcs = world.npcs.filter(n => n.type === 'polar_bear');
+            world.npcs = world.npcs.filter(n => NPCs.KINDS[n.type]?.kin === 'polar_bear' || n.type === 'polar_bear' && !n.big);
             for (const v of world.vehicles) v.riders = [];
             const seats = this.seats();
-            localStorage.setItem(this.KEY, JSON.stringify({ v: this.VERSION, seed: World.seed, clock: Survival.clock(), world, seats }));
+            localStorage.setItem(this.KEY, JSON.stringify({ v: this.VERSION, seed: World.seed, plus: World.plus, clock: Survival.clock(), world, seats }));
             return true;
         } catch (e) { console.warn('Could not save', e); return false; }
     },

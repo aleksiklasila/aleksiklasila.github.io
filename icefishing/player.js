@@ -115,7 +115,7 @@ let Player = {
         let v = this.pace(keys);
         // Steep land and the far wilderness slow one down
         const slope = Math.abs(World.getSurfaceY(this.x + 10) - World.getSurfaceY(this.x - 10)) / 20;
-        v *= Math.max(0.3, 1 - slope * 0.25) * Math.max(0.6, 1 - Difficulty.getLevel(this.x) * 0.03);
+        v *= Math.max(0.3, 1 - slope * 0.25) * Math.max(0.6, 1 - Math.max(0, Difficulty.getLevel(this.x)) * 0.03);
         this.steer(v, dt);
         const nextX = this.x + this.vx * dt, checkX = nextX + Math.sign(this.vx) * 12, wall = World.blockAt(checkX);
         // One can always walk out of a wall one stands in
@@ -142,12 +142,13 @@ let Player = {
         this.vy -= Caves.GRAVITY * dt;
         this.y += this.vy * dt;
         if (this.y <= floor) {
-            if (this.vy < -250) Effects.burst(this.x, floor + 2, '#ffffff', 5, 60);
+            if (this.vy < -250) Effects.burst(this.x, floor + 2, Climate.dust(this.x), 5, 60);
             this.y = floor; this.vy = 0; this.grounded = true;
         }
     },
 
     enter(d) {
+        if (Dungeons.shut(d)) { Game.showMessage(`A seal of moonlight lies on ${d.name}. It breaks when ${d.hold ? `the keeper of stronghold ${d.hold} is dead` : 'the first moon is gone'}.`, 4); return; }
         this.under = true; this.climbing = true; this.grounded = false;
         this.x = d.worldX; this.y = d.surfaceY - 24;
         this.vx = this.vy = 0;
@@ -245,7 +246,8 @@ let Player = {
         s.warmth += heat * dt;
 
         s.hunger -= this.drainRates.hunger * dt * (this.running ? 1.8 : 1) * need;
-        s.thirst -= this.drainRates.thirst * dt * (this.running ? 1.8 : 1) * need;
+        // Heat makes thirsty
+        s.thirst -= this.drainRates.thirst * dt * (cold > 24 ? 1.7 : 1) * (this.running ? 1.8 : 1) * need;
         if (asleep) s.sleep += dt * (shelter ? 9 : 5) * body;
         else if (shelter && !cabin) s.sleep += dt * 1.5;
         else s.sleep -= this.drainRates.sleep * dt * (this.running ? 2 : 1) * need;
@@ -266,7 +268,7 @@ let Player = {
         if (this.isDead || this.safe > 0 || this.godMode) return false;
         if (this.ride && Vehicles.KINDS[this.ride.kind].cabin) much *= 0.3;
         much *= Inventory.guard();
-        if (Inventory.clothing) { Inventory.clothing.durability -= much * 0.12; if (Inventory.clothing.durability <= 0) { Inventory.clothing = null; Game.showMessage('Your clothing was destroyed!', 2); } }
+        if (Inventory.clothing && !Creative.endless) { Inventory.clothing.durability -= much * 0.12; if (Inventory.clothing.durability <= 0) { Inventory.clothing = null; Game.showMessage('Your clothing was destroyed!', 2); } }
         this.stats.health -= much;
         this.lastCause = cause;
         this.safe = safe;

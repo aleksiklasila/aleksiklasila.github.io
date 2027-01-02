@@ -276,7 +276,7 @@ const SpatialSyncDB = {
         } else if (m.t === 'remove' && e) {
             if (Object.hasOwn(Guard.ADD, m.c) && !e.permanent || m.c === 'props' && e.kind === 'barrel') col.remove(e); else undo(m.c, m.id, e);
         } else if (m.t === 'take') {
-            const ok = !!e && ['groundItems', 'torches', 'tents'].includes(m.c) && !e.permanent;
+            const ok = !!e && ['groundItems', 'torches', 'tents', 'people'].includes(m.c) && !e.permanent;
             if (ok) col.remove(e);
             link.send({ t: 'took', id: m.id, ok });
         }

@@ -25,11 +25,20 @@ const Assets = {
         'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait', 'moon_shard', 'moon_blade', 'king_coat', 'wall_iron', 'moon_lamp', 'post',
         ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
 
+    // Not painted yet: TEXTURES.md tells what each should be. Until its file is
+    // in assets/baked, a plain block with its name is drawn there.
+    WANTED: ['tree_summer', 'tree_autumn', 'tree_deep', 'cactus', 'palm',
+        'zombie_desert', 'zombie_frozen', 'jackal', 'brown_bear',
+        'mummy', 'skeleton_frozen', 'sand_slime', 'moss_slime', 'sand_whelp', 'snow_whelp', 'ice_whelp',
+        'sand_dragon', 'snow_dragon', 'ice_dragon',
+        'fort', 'market', 'portal', 'sand_entrance', 'grove_entrance', 'hold_entrance',
+        'dragon_scale', 'dragon_blade', 'dragon_coat'],
+
     // Pictures of 6 frames in a 3x2 grid
-    SHEETS: /^(player_|zombie|polar_bear|skeleton|frost_|bone_lord|pit_brute|wolf|campfire_(blue_)?anim)/,
+    SHEETS: /^(player_|zombie|polar_bear|brown_bear|skeleton|mummy|frost_|\w+_(slime|whelp|dragon)$|bone_lord|pit_brute|wolf|jackal|campfire_(blue_)?anim)/,
 
     init(onComplete) {
-        const list = [...Object.keys(this.FILES), ...this.PLAIN];
+        const list = [...Object.keys(this.FILES), ...this.PLAIN, ...this.WANTED];
         const byFile = {};
         for (const name of list) (byFile[this.FILES[name] || name] ||= []).push(name);
         const files = Object.keys(byFile);
@@ -40,7 +49,7 @@ const Assets = {
                 for (const name of byFile[file]) this.images[name] = img;
                 done();
             };
-            img.onerror = () => { console.error('Failed to load asset: ' + file); done(); };
+            img.onerror = () => { if (!this.WANTED.includes(file)) console.error('Failed to load asset: ' + file); done(); };
             img.src = `assets/baked/${file}.png`;
         }
     },
@@ -65,9 +74,22 @@ const Assets = {
             g.putImageData(d, 0, 0);
         } catch { } // Opened as a file the picture may not be read: then it keeps its snow
     },
+    // The block for what has no picture
+    missing(ctx, name, x, y, w, h) {
+        if (!this.WANTED.includes(name)) return false;
+        const n = Math.max(2, Math.round(h / 16)), m = Math.max(2, Math.round(w / 16)), alpha = ctx.globalAlpha;
+        ctx.fillStyle = '#101010'; ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = '#e020d0';
+        for (let i = 0; i < m; i++) for (let j = 0; j < n; j++) if ((i + j) % 2) ctx.fillRect(x + i * w / m, y + j * h / n, w / m, h / n);
+        if (w < 36) return true;
+        ctx.globalAlpha = alpha; ctx.fillStyle = '#fff'; ctx.font = '9px monospace'; ctx.textAlign = 'center';
+        name.split('_').forEach((t, i) => { ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeText(t, x + w / 2, y + h / 2 + i * 10); ctx.fillText(t, x + w / 2, y + h / 2 + i * 10); });
+        ctx.textAlign = 'left';
+        return true;
+    },
     draw(ctx, name, x, y, w, h, frame = 0) {
         const bare = name.endsWith('~bare'), img = this.images[bare ? name.slice(0, -5) : name];
-        if (!img) return false;
+        if (!img) return this.missing(ctx, bare ? name.slice(0, -5) : name, x, y, w, h);
         const sheet = this.SHEETS.test(name);
         const k = this.sharp || 1;
         const pw = Math.max(1, Math.round(w * k)), ph = Math.max(1, Math.round(h * k));

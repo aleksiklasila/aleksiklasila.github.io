@@ -28,6 +28,7 @@
                     <button data-do="more" aria-label="More players">+</button>
                 </div>
                 <button class="small-btn" data-do="split" data-show="split" hidden>SPLIT</button>
+                <button class="small-btn" data-do="mode" data-show="mode" title="Creative: a new world with cheats in the pause menu">MODE</button>
                 <button class="small-btn" data-do="world" data-show="preset">DIFFICULTY</button>
                 <button id="host-btn" data-do="online">PLAY ONLINE</button>
                 <button class="small-btn" data-do="settings">SETTINGS</button>
@@ -41,6 +42,7 @@
         <div class="card" role="dialog" aria-label="Pause">
             <h2>PAUSED</h2>
             <button data-do="resume">RESUME</button>
+            <button data-do="cheats" id="cheats-btn" hidden>CHEATS</button>
             <div class="stepper">
                 <button data-do="less" aria-label="Fewer players">−</button>
                 <span data-show="players">1 PLAYER</span>
@@ -105,6 +107,16 @@
         </div>
     </div>
 
+    <div id="cheats" class="over" hidden>
+        <div class="card cheats" role="dialog" aria-label="Cheats">
+            <h2>CHEATS</h2>
+            <p class="pads" id="cheat-said" role="status"></p>
+            <div id="cheat-list"></div>
+            <button data-do="back">BACK</button>
+            <button data-do="resume">PLAY</button>
+        </div>
+    </div>
+
     <div id="world" class="over" hidden>
         <div class="card mid" role="dialog" aria-label="Difficulty">
             <h2>DIFFICULTY</h2>
@@ -147,6 +159,7 @@
     <script src="network.js"></script>
     <script src="spatial_db.js"></script>
     <script src="perlin.js"></script>
+    <script src="climate.js"></script>
     <script src="difficulty.js"></script>
     <script src="sound.js"></script>
     <script src="effects.js"></script>
@@ -177,6 +190,7 @@
     <script src="touch.js"></script>
     <script src="controls.js"></script>
     <script src="save.js"></script>
+    <script src="creative.js"></script>
     <script src="menu.js"></script>
     <script src="game.js"></script>
 </body>

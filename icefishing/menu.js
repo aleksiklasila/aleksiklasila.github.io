@@ -14,7 +14,7 @@ const Menu = {
         fps: { name: 'SHOW FPS', all: [[true, 'ON'], [false, 'OFF']], first: true },
         wide: { name: 'TWO PLAYERS', all: [[true, 'BESIDE'], [false, 'STACKED']], first: true }
     },
-    OVER: ['pause', 'help', 'settings', 'world', 'online', 'invite', 'gone'],
+    OVER: ['pause', 'help', 'settings', 'world', 'online', 'invite', 'gone', 'cheats'],
     _nav: {},
 
     init() {
@@ -80,7 +80,7 @@ const Menu = {
         if (!Touch.likely) this.focus(document.querySelector(`#${what === 'title' ? 'title-screen' : what} button:not([hidden]):not(:disabled)`));
     },
     back() {
-        if (this.open === 'help' || this.open === 'settings' || this.open === 'world') { this.show(this.from || 'title'); return; }
+        if (this.open === 'help' || this.open === 'settings' || this.open === 'cheats' || this.open === 'world') { this.show(this.from || 'title'); return; }
         if (this.open === 'online') { Network.cancel(); this.show('title'); return; }
         if (this.open === 'pause' || this.open === 'invite') this.close();
     },
@@ -125,6 +125,9 @@ const Menu = {
         else if (what === 'set') this.step(b.dataset.set, 1);
         else if (what === 'value') { this.value(b.dataset.value, 1); return; }
         else if (what === 'defaults') { for (const k in this.OPTIONS) s[k] = this.OPTIONS[k].first; this.apply(); }
+        else if (what === 'mode') s.creative = !s.creative;
+        else if (what === 'cheats') { this.from = 'pause'; Creative.build(); this.show(what); return; }
+        else if (what === 'cheat') { Creative.act(b.dataset.cheat, b.dataset.arg); return; }
         else if (what === 'resume') this.close();
         else if (what === 'help' || what === 'settings' || what === 'world') { this.from = this.open; this.show(what); return; }
         else if (what === 'back') this.back();
@@ -188,6 +191,8 @@ const Menu = {
         put('split', `SPLIT: ${s.wide ? 'BESIDE' : 'STACKED'}`);
         document.querySelectorAll('[data-set]').forEach(e => { const o = this.OPTIONS[e.dataset.set]; e.lastElementChild.textContent = `◂ ${o.all.find(([v]) => v === s[e.dataset.set])[1]} ▸`; });
         const world = Difficulty.now(), preset = Difficulty.preset();
+        put('mode', `MODE: ${s.creative ? 'CREATIVE' : 'SURVIVAL'}`);
+        document.getElementById('cheats-btn').hidden = !(Game.running && Creative.on);
         put('preset', `DIFFICULTY: ${preset}`);
         document.querySelectorAll('[data-value]').forEach(e => { const k = e.dataset.value, v = k === 'preset' ? preset : k === 'safe' ? world.safe ? 'ON' : 'OFF' : world[k] + '%'; e.lastElementChild.textContent = Difficulty.may() ? `◂ ${v} ▸` : v; e.disabled = !Difficulty.may(); });
         document.getElementById('world-about').textContent = Difficulty.may() ? `${Difficulty.FOR[preset]}.` : 'The host chooses this.';
