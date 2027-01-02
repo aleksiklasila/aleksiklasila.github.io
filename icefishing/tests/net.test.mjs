@@ -168,6 +168,21 @@ test('who gets out of a tunnel by any way can use what is above, guest and host'
     }
 });
 
+test('on the way down and up again the weather and the cold change little by little', () => {
+    const g = h, { Player, Survival, Seats } = g, d = g.Dungeons.dungeons.find(d => d.home), s = Seats.cur, was = Survival.clock();
+    Survival.setClock({ timeOfDay: .5, stormActive: true, stormIntensity: 1, stormTimer: 99 }, true);
+    Player.init(d.worldX + 30); Player.godMode = true;
+    const step = keys => { s.keys = keys; s.axis = 0; g.Game.updateSeat(s, 1 / 60); Survival.air(s, 1 / 60); return [s.open, Player.feelsLikeTemp, Player.x + (s.slide || 0)]; };
+    let last = null, low = 1;
+    const all = (keys, n, until) => { for (let i = 0; i < n && !until(); i++) { const now = step(keys); if (last) { assert.ok(Math.abs(now[0] - last[0]) < .08, 'open'); assert.ok(Math.abs(now[1] - last[1]) < 2, 'cold'); } last = now; low = Math.min(low, now[0]); } };
+    all({}, 60, () => false); assert.equal(Math.round(s.open * 100), 100);
+    const x = Player.x; Player.enter(d); assert.ok(Math.abs(Player.x + s.slide - x) < 1);
+    all({ KeyS: true }, 400, () => Player.grounded && !Player.climbing); all({}, 90, () => false); assert.ok(low < .01);
+    all({ KeyW: true }, 600, () => !Player.under); all({}, 90, () => false);
+    assert.ok(!Player.under && s.open > .98);
+    s.keys = {}; s.slide = 0; Player.godMode = false; Survival.setClock(was, true);
+});
+
 test('who is far away hears what is built in the town', () => {
     const x = a.Player.x;
     a.Player.x += 9000; beat(h, a, b);

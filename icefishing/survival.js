@@ -72,7 +72,7 @@ const Survival = {
             if (this.syncTimer > 5) { this.syncTimer = 0; Network.tell({ t: 'time', time: this.clock() }); }
         }
         this.updateSnow(dt);
-        Sound.hold('wind', Seats.list.every(s => s.player.under) ? 0 : this.stormActive ? 0.05 + this.stormIntensity * 0.12 : 0.02, this.stormActive ? 420 + Math.sin(this.time) * 160 : 260 + Math.sin(this.time * 0.4) * 60);
+        Sound.hold('wind', Math.max(...Seats.list.map(s => s.open ?? 1)) * (this.stormActive ? 0.05 + this.stormIntensity * 0.12 : 0.02), this.stormActive ? 420 + Math.sin(this.time) * 160 : 260 + Math.sin(this.time * 0.4) * 60);
     },
 
     dawn() {
@@ -82,6 +82,16 @@ const Survival = {
     },
 
     // ---- one who plays
+
+    // How far one is out in the open: 1 above, 0 from some steps down the ladder
+    // on. It never jumps, so that one does not step into another world at once.
+    DEEP: 140,
+    openTo(x, y, under) { return under ? Math.max(0, Math.min(1, 1 - (World.getSurfaceY(x) - y) / this.DEEP)) : 1; },
+    air(s, dt) {
+        const to = this.openTo(Player.x, Player.y, Player.under), far = s._air && Math.hypot(Player.x - s._air.x, Player.y - s._air.y) > 400;
+        s.open = s.open === undefined || !s._air || far ? to : s.open + (to - s.open) * (1 - Math.exp(-dt * 5));
+        s._air = { x: Player.x, y: Player.y };
+    },
 
     seat(dt) {
         this.temperature();
@@ -100,14 +110,11 @@ const Survival = {
     temperature() {
         // From -15 at night to +5 at noon in the town. In the desert it changes the most.
         const warm = Climate.warm(Player.x), day = -5 - Math.cos(this.sky * Math.PI * 2) * (warm > 25 ? 15 : 10), worse = Math.min(6, Moons.stage());
-        if (Player.under) {
-            // Below it is always the same, and there is no wind
-            const d = Player.dungeon;
-            Player.currentTemp = Player.feelsLikeTemp = -6 + warm * 0.6 - worse * 0.6 - (d?.theme === 'ice' ? 4 : 0);
-        } else {
-            Player.currentTemp = day + warm - worse - (Moons.has('cold') ? 12 : 0);
-            Player.feelsLikeTemp = Player.currentTemp - (this.stormActive ? this.stormIntensity * (4 + 11 * Climate.snow(Player.x)) : 0);
-        }
+        // Below it is always the same, and there is no wind. On the way down the one goes over into the other.
+        const below = -6 + warm * 0.6 - worse * 0.6 - (Player.dungeon?.theme === 'ice' ? 4 : 0), above = day + warm - worse - (Moons.has('cold') ? 12 : 0);
+        const open = Seats.cur.open ?? this.openTo(Player.x, Player.y, Player.under);
+        Player.currentTemp = below + (above - below) * open;
+        Player.feelsLikeTemp = Player.currentTemp - (this.stormActive ? this.stormIntensity * (4 + 11 * Climate.snow(Player.x)) * open : 0);
     },
 
     // ---- on the host
@@ -184,23 +191,37 @@ const Survival = {
     },
 
     renderOverlays(ctx, view) {
-        const { width: w, height: h } = view, under = Player.under;
+        const { width: w, height: h } = view, land = this.skyline(view);
+        // What is in the air ends at the surface, from wherever one looks: the
+        // sky and the ground each stay what they are on the way
+        const veil = (color, a) => { if (land) { ctx.fillStyle = `rgba(${color},${a})`; ctx.fill(land); } };
         const night = this.isDark ? 0.4 + 0.2 * (1 - Math.abs(this.sky - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.sky * Math.PI) * 0.4);
-        if (night > 0.05 && !under) {
-            ctx.fillStyle = Moons.now() ? `rgba(${Moons.now().tint},${night * 0.45})` : `rgba(5,5,25,${night * 0.45})`;
-            ctx.fillRect(0, 0, w, h);
+        if (night > 0.05) veil(Moons.now() ? Moons.now().tint : '5,5,25', night * 0.45);
+        // Fires glow through the dark: those above by night, those below near the floor one is on
+        ctx.globalCompositeOperation = 'lighter';
+        const x0 = view.camera.x - w / 2 - 100, x1 = view.camera.x + w / 2 + 100;
+        for (const [col, r, up] of [[World.campfires, 100, 15], [World.torches, 60, 20]]) for (const f of col.near(x0, x1)) {
+            const a = !f.lit ? 0 : f.y > World.groundY(f.x) - 30 ? night > 0.05 ? 1 : 0 : Math.max(0, Math.min(1, (150 - Math.abs(f.y - Player.y)) / 75)), s = a && Game.worldToScreen(f.x, f.y + up);
+            if (!a || s.y < -r || s.y > h + r) continue;
+            ctx.globalAlpha = 0.4 * a;
+            World.glow(ctx, s.x, s.y, r, f.isBlue ? '60,150,255' : '255,150,50');
         }
-        // Fires glow through the dark
-        if (night > 0.05 || under) {
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = 0.4;
-            const x0 = view.camera.x - w / 2 - 100, x1 = view.camera.x + w / 2 + 100;
-            for (const [col, r, up] of [[World.campfires, 100, 15], [World.torches, 60, 20]]) for (const f of col.near(x0, x1)) if (f.lit && (under ? Math.abs(f.y - Player.y) < 75 : f.y > World.groundY(f.x) - 30)) { const s = Game.worldToScreen(f.x, f.y + up); if (s.y > -r && s.y < h + r) World.glow(ctx, s.x, s.y, r, f.isBlue ? '60,150,255' : '255,150,50'); }
-            ctx.globalAlpha = 1;
-            ctx.globalCompositeOperation = 'source-over';
-        }
-        if (under) return;
-        if (this.stormActive) { ctx.fillStyle = `rgba(${Climate.col(view.camera.x) < Climate.SEA[1] ? '214,176,110' : '200,210,220'},${this.stormIntensity * (this.isDark ? 0.12 : 0.3)})`; ctx.fillRect(0, 0, w, h); }
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        if (this.stormActive) veil(Climate.col(view.camera.x) < Climate.SEA[1] ? '214,176,110' : '200,210,220', this.stormIntensity * (this.isDark ? 0.12 : 0.3));
+        if (!land) return;
         this.renderSnow(ctx, view);
+        if (this.stormActive) { ctx.save(); ctx.clip(land); Game.edges(ctx, view, 'white', (0.25 + this.stormIntensity * 0.4) * (this.isDark ? 0.4 : 1)); ctx.restore(); }
+    },
+
+    // The part of the view over the surface, or null if it is out of sight
+    skyline(view) {
+        const { width: w, height: h, camera: c } = view, base = h * 0.6 + c.y, line = [];
+        for (let x = 0; x < w + 20; x += 20) line.push([x, base - World.getSurfaceY(c.x + x - w / 2)]);
+        if (line.every(([, y]) => y < 0)) return null;
+        const top = Math.min(0, ...line.map(p => p[1])), sky = new Path2D();
+        for (const [x, y] of [[0, top], ...line, [line[line.length - 1][0], top]]) sky.lineTo(x, y);
+        sky.closePath();
+        return sky;
     }
 };

@@ -268,7 +268,12 @@ const Town = {
     // People walk about by day. Where they are only depends on the time.
     folk(ctx, x0, x1) {
         const below = Story.phase === 'mine', lost = Story.phase === 'road' || Story.phase === 'fall';
-        if (lost || below !== Player.under || !below && (Survival.isNight || Survival.stormActive)) return;
+        // They go in for the night and from a storm, one after the other, wherever one looks from
+        const to = below || !Survival.isNight && !Survival.stormActive ? 1 : 0, dt = Survival.time - (this._outAt ?? -99), step = dt / 5;
+        this._outAt = Survival.time;
+        this._out = dt < 0 || dt > 2 || this._below !== below ? to : this._out + Math.max(-step, Math.min(step, to - this._out));
+        this._below = below;
+        if (lost || !this._out) return;
         const o = World.originX(), says = this.SAYS[below ? 2 : Story.s.power < 35 ? 1 : 0];
         if (x1 < o - 1600 || x0 > o + 1600) return;
         const d = below && Dungeons.dungeons.find(d => d.home), floors = d && d.floors.filter(f => f.part === d.parts[0]), rnd = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
@@ -277,12 +282,14 @@ const Town = {
             const fl = d && floors[i % floors.length], mid = d ? d.worldX + (fl.lo + fl.hi) / 2 * Dungeons.ROOM_W : o, wide = d ? (fl.hi - fl.lo) / 2 * Dungeons.ROOM_W + 70 : 1000;
             const t = Survival.time / 16 + i * 0.37, k = Math.floor(t), a = (rnd(i, k) * 2 - 1) * wide, b = (rnd(i, k + 1) * 2 - 1) * wide, need = Math.min(0.95, Math.abs(b - a) / (62 * 16)), f = t - k, walks = f < need;
             const x = mid + a + (b - a) * Math.min(1, f / need);
-            if (x < x0 || x > x1) continue;
+            const seen = Math.max(0, Math.min(1, this._out * 4 - i % 4));
+            if (x < x0 || x > x1 || !seen) continue;
             const s = Game.worldToScreen(x, d ? fl.y : World.getSurfaceY(x)), frame = walks ? Math.floor(Survival.time * 7 + i) % 6 : 0;
-            ctx.save(); ctx.translate(s.x, s.y); ctx.scale(b > a ? 1 : -1, 1);
+            if (s.y < 0 || s.y > Game.height + 60) continue;
+            ctx.save(); ctx.globalAlpha = seen; ctx.translate(s.x, s.y); ctx.scale(b > a ? 1 : -1, 1);
             Assets.draw(ctx, (walks ? 'player_walk_' : 'player_idle_') + (4 + i % 3), -19, -54, 38, 54, frame);
             ctx.restore();
-            if (!walks && Math.abs(Player.x - x) < 70 && (!d || Math.abs(Player.y - fl.y) < 40)) {
+            if (!walks && seen === 1 && Player.under === below && Math.abs(Player.x - x) < 70 && (!d || Math.abs(Player.y - fl.y) < 40)) {
                 const text = says[(i * 3 + k) % says.length];
                 ctx.font = '11px monospace';
                 const w = ctx.measureText(text).width + 14;

@@ -150,6 +150,7 @@ let Player = {
     enter(d) {
         if (Dungeons.shut(d)) { Game.showMessage(`A seal of moonlight lies on ${d.name}. It breaks when ${d.hold ? `the keeper of stronghold ${d.hold} is dead` : 'the first moon is gone'}.`, 4); return; }
         this.under = true; this.climbing = true; this.grounded = false;
+        Seats.cur.slide = this.x - d.worldX;
         this.x = d.worldX; this.y = d.surfaceY - 24;
         this.vx = this.vy = 0;
         Game.showMessage(d.level ? `${d.name} — danger ${'☠'.repeat(1 + Math.min(4, Math.floor(d.level / 1.6)))}` : d.name, 3);

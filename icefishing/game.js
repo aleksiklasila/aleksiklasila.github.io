@@ -216,6 +216,7 @@ const Game = {
 
         Smooth.update(this.lastTime);
         Seats.each(s => {
+            Survival.air(s, dt);
             this.follow(s, dt);
             if (Player.isDead && !s.gameOver) { this.drop(); s.gameOver = true; }
             if (s.messageTimer > 0) s.messageTimer -= dt;
@@ -272,7 +273,9 @@ const Game = {
         // Deep water is looked into while fishing
         const y = Fishing.active ? Player.y - Math.min(140, Fishing.baitDepth / 100 * World.getWaterDepth(Fishing.hole.x) * 0.5) : Player.y;
         if (Math.abs(Player.x - c.x) > s.width || Math.abs(Player.y - c.y) > 900) { c.x = Player.x; c.y = Player.y; s._ahead = 0; }
-        c.x = Player.x + s._ahead;
+        // Onto a ladder one glides, and is not there at once
+        s.slide = Math.abs(s.slide || 0) > 0.3 ? s.slide * Math.exp(-dt * 9) : 0;
+        c.x = Player.x + s._ahead + s.slide;
         c.y += (y - c.y) * k;
     },
 
@@ -361,7 +364,7 @@ const Game = {
         NPCs.render(ctx, s);
         const me = Seats.idOf(s);
         for (const p of SpatialSyncDB.players) if (p.id !== me) Player.draw(ctx, p);
-        Player.draw(ctx, SpatialSyncDB.player(me));
+        ctx.save(); ctx.translate(s.slide || 0, 0); Player.draw(ctx, SpatialSyncDB.player(me)); ctx.restore();
         Vehicles.render(ctx, s);
         Fishing.render(ctx);
         Effects.render(ctx, s, false);
@@ -380,7 +383,6 @@ const Game = {
         // Hurt: the edges turn red. Cold: they turn white.
         const cold = Math.max(0, 1 - Player.stats.warmth / 25), low = Math.max(0, 1 - Player.stats.health / 35), a = Math.max(Player.flash * 0.5, low * (0.3 + Math.sin(Survival.time * 5) * 0.12));
         if (a > 0.02) this.edges(ctx, s, 'red', a);
-        if (Survival.stormActive && !Player.under) this.edges(ctx, s, 'white', (0.25 + Survival.stormIntensity * 0.4) * (Survival.isDark ? 0.4 : 1));
         if (cold > 0.02) this.edges(ctx, s, 'white', cold * 0.55);
     },
 
@@ -461,7 +463,8 @@ const Game = {
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(Smooth.x(p), Smooth.y(p) + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { const x = Smooth.x(v), y = Smooth.y(v); put(x + v.facing * 120, y + 40, 260, 1, 0.95, 0.8, 0.7); put(x + v.facing * 40, y + 30, 150, 1, 0.95, 0.8, 0.6); }
         for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
-        if (Player.under) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35); }
+        const deep = 1 - (s.open ?? 1);
+        if (deep > 0.02) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35 * deep); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35 * deep); }
     },
 
     renderUI(ctx, s) {

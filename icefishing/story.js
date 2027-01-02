@@ -275,7 +275,7 @@ const Story = {
 
     // Two curtains of light, where the shield meets the ground
     renderShield(ctx, view) {
-        if (this.phase !== 'town' || Player.under) return;
+        if (this.phase !== 'town') return;
         const k = Math.max(0, this.s.power) / 100;
         for (const side of [-1, 1]) {
             const x = World.originX() + side * (this.edge() + 10), s = Game.worldToScreen(x, World.groundY(x));
