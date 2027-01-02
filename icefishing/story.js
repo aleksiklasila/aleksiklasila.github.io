@@ -61,14 +61,18 @@ const Story = {
 
     // ---- on the host: thrown out
 
-    // Firm and even ground outside of the gate
+    // Some 60 m outside of the gate, where the ground is firm and most even
     spot(side) {
-        const mid = Math.floor(World.WORLD_WIDTH / 2), ok = c => {
-            for (let i = -4; i <= 4; i++) if (World.columns[c + i]?.type !== 'ground') return false;
-            return Math.abs(World.columns[c - 3].surfaceY - World.columns[c + 3].surfaceY) < 30 && Dungeons.dungeons.every(d => Math.abs(d.worldX / World.TILE_SIZE - c) > 12);
-        };
-        for (let i = World.TOWN + 58; i < 170; i++) if (ok(mid + side * i)) return (mid + side * i) * World.TILE_SIZE;
-        for (let i = World.TOWN + 20; i < 300; i++) if (World.columns[mid + side * i].type !== 'water') return (mid + side * i) * World.TILE_SIZE;
+        const mid = Math.floor(World.WORLD_WIDTH / 2), want = World.TOWN + 60;
+        let best = want, least = Infinity;
+        for (let i = World.TOWN + 35; i < World.TOWN + 130; i++) {
+            const c = mid + side * i, y = World.columns[c].surfaceY;
+            if (Dungeons.dungeons.some(d => Math.abs(d.worldX / World.TILE_SIZE - c) < 9)) continue;
+            let bad = Math.abs(i - want) * 0.7;
+            for (let j = -4; j <= 5; j++) { const o = World.columns[c + j]; bad += Math.abs(o.surfaceY - y) * 0.3 + (o.type === 'ground' ? 0 : j < -2 || j > 4 ? 15 : 200); }
+            if (bad < least) { least = bad; best = i; }
+        }
+        return (mid + side * best) * World.TILE_SIZE;
     },
     exile() {
         const s = this.s, side = Math.random() < 0.5 ? 1 : -1, x = this.spot(side), y = x => World.getSurfaceY(x);

@@ -231,3 +231,18 @@ test('light does not scare through the ground', () => {
     assert.equal(h.NPCs.fear(n, false, null, 999), -1);
     assert.equal(h.NPCs.fear({ ...n, y: y - 150, under: true }, false, null, 999), -1);
 });
+
+test('a bold one fears blue fire only, and the camp is on firm ground outside', () => {
+    const x = h.World.originX() + 12000, y = h.World.groundY(x), n = { x, y, type: 'zombie', under: false, bold: true };
+    for (const f of h.World.campfires.near(x - 300, x + 300)) h.World.campfires.remove(f);
+    h.World.campfires.push({ id: 'plain', x: x + 20, y, lit: true, fuel: 9 });
+    assert.equal(h.NPCs.fear({ ...n, bold: false }, false, null, 999), -1);
+    assert.equal(h.NPCs.fear(n, false, null, 999), 0);
+    h.World.campfires.byId('plain').isBlue = true;
+    assert.equal(h.NPCs.fear(n, false, null, 999), -1);
+    for (const side of [1, -1]) {
+        const c = Math.round(h.Story.spot(side) / 40);
+        assert.equal(h.World.columns[c].type, 'ground');
+        assert.ok(Math.abs(c * 40 - h.World.originX()) > (h.World.TOWN + 30) * 40);
+    }
+});
