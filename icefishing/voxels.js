@@ -21,7 +21,7 @@ const Voxels = {
     BLUE_ICE: 12,
 
     grid: null,       // Uint8Array
-    solidity: null,   // Uint8Array for fast lighting checks (0=pass, 255=solid)
+    solidity: null,   // Uint8Array for fast checks (0=pass, 255=solid, 1=solid, but light goes through: the ice of a lake)
 
     // Color palette [r, g, b] for each tile type
     COLORS: [
@@ -75,7 +75,7 @@ const Voxels = {
                 if (third[i] && t === this.ICE && vy >= iceEnd) t = this.WATER;
                 const at = off + i * per;
                 this.grid.fill(t, at, at + per);
-                if (this.SOLID[t]) this.solidity.fill(255, at, at + per);
+                if (this.SOLID[t]) this.solidity.fill(t === this.ICE ? 1 : 255, at, at + per);
             }
         }
 
@@ -115,7 +115,7 @@ const Voxels = {
         if (vx < 0 || vx >= this.GRID_W || vy < 0 || vy >= this.GRID_H) return;
         const idx = vy * this.GRID_W + vx;
         this.grid[idx] = type;
-        this.solidity[idx] = this.SOLID[type] ? 255 : 0;
+        this.solidity[idx] = this.SOLID[type] ? type === this.ICE ? 1 : 255 : 0;
     },
 
     set(vx, vy, type) {

@@ -237,7 +237,7 @@ let Actions = {
     },
 
     FOOD: { // hunger, thirst, warmth, health
-        cooked_fish: [30, 5, 0, 0], cooked_fish_large: [50, 10, 0, 4], smoked_fish: [40, 0, 0, 10], raw_fish: [10, 0, -5, 0], raw_fish_large: [20, 0, -5, 0]
+        cooked_fish: [30, 5, 0, 0], cooked_fish_large: [50, 10, 0, 4], smoked_fish: [40, 0, 0, 10], raw_fish: [10, 0, -5, 0], raw_fish_large: [20, 0, -5, 0], moonfish: [45, 20, 20, 80]
     },
     eat(item, isSecondHand) {
         const p = Player.stats, add = (k, n) => { p[k] = Math.max(0, Math.min(100, p[k] + n)); };
@@ -253,7 +253,7 @@ let Actions = {
         Inventory.consumeHandItem(isSecondHand, 1);
         this.ready = Survival.time + 0.4;
         Sound.play('eat', Player.x);
-        Game.showMessage(`Ate ${item.name.toLowerCase()}${warmth ? '... (-5 warmth)' : `! (+${hunger} hunger)`}`, 1.5);
+        Game.showMessage(`Ate ${item.name.toLowerCase()}${warmth < 0 ? '... (-5 warmth)' : item.id === 'moonfish' ? '. It is warm, and your wounds close.' : `! (+${hunger} hunger)`}`, 1.5);
         return true;
     },
 

@@ -20,6 +20,7 @@ const Assets = {
         'mine_entrance', 'crypt_entrance', 'scaffold', 'plot',
         'wall_wood', 'wall_stone', 'door_closed', 'door_open', 'stakes', 'cabin', 'ice_hut', 'rack', 'lamp', 'ladder',
         'iron_door', 'portcullis', 'lever_on', 'lever_off', 'trap_spikes', 'icicle', 'barrel', 'crystals', 'bones',
+        'moonfish', 'fish_small_perch', 'fish_pike', 'fish_whitefish', 'fish_burbot', 'fish_trout', 'fish_old_pike', 'fish_moonfish',
         'kicksled', 'snowmobile', 'snowcat',
         'bandage', 'fuel', 'key', 'iron', 'gem', 'sword', 'coat', 'relic', 'bait', 'moon_shard', 'moon_blade', 'king_coat', 'wall_iron', 'moon_lamp', 'post',
         ...[1, 2, 3, 4, 5, 6].flatMap(i => ['player_idle_' + i, 'player_walk_' + i])],
