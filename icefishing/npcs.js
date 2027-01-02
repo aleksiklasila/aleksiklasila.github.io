@@ -114,10 +114,10 @@ const NPCs = {
         }
         if (n.type === 'zombie') {
             if (!Survival.isNight && !n.lull && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
-            const dark = this.fear(n, blood || n.raid, p, dist);
+            const dark = this.fear(n, blood, p, dist);
             if (dark) go = dark; else if (dist < (n.raid ? 320 : 900)) target = p;
         } else if (n.moon) {
-            const dark = n.big ? 0 : this.fear(n, blood || n.raid, p, dist);
+            const dark = n.big ? 0 : this.fear(n, blood, p, dist);
             if (dark) go = dark; else if (dist < (n.big ? 900 : n.raid ? 320 : 1500)) target = p;
         } else if (n.type === 'polar_bear') {
             const fish = !n.aggro && World.groundItems.near(n.x - 600, n.x + 600).filter(g => /fish/.test(g.item.id) && Math.abs(g.y - World.getSurfaceY(g.x)) < 30).sort((a, b) => Math.abs(a.x - n.x) - Math.abs(b.x - n.x))[0];
@@ -168,8 +168,9 @@ const NPCs = {
     fear(n, blood, p, dist) {
         // Light does not shine through the ground
         let from = null, near = 300;
-        const shy = !blood && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200 && o.y < World.groundY(o.x) - 40 === !!n.under) { near = d; from = o; } };
-        for (const f of World.campfires.near(n.x - 300, n.x + 300)) see(f, f.lit && (shy || f.isBlue && !n.immuneToBlue));
+        // Who comes for the town passes lamps and torches, but no fire, unless there is a moon
+        const shy = !blood && !n.raid && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200 && o.y < World.groundY(o.x) - 40 === !!n.under) { near = d; from = o; } };
+        for (const f of World.campfires.near(n.x - 300, n.x + 300)) see(f, f.lit && (shy || n.raid && !blood || f.isBlue && !n.immuneToBlue));
         for (const s of World.structures.near(n.x - 300, n.x + 300)) see(s, s.kind === 'moon_lamp' && !n.immuneToBlue);
         if (shy) {
             for (const t of World.torches.near(n.x - 300, n.x + 300)) see(t, t.lit);

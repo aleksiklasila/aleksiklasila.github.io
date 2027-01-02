@@ -469,6 +469,8 @@ const World = {
             for (let i = col.length - 1; i >= 0; i--) {
                 const f = col[i];
                 if (!f.lit || f.permanent) continue;
+                // Those at the gates last for three common nights
+                if (f.gate && !Moons.now()) { if (!Survival.isNight) continue; f.fuel += dt * 0.53; }
                 f.fuel -= dt * (Moons.has('cold') && f.y > this.groundY(f.x) - 30 ? 1.8 : 0.8);
                 if (f.fuel > 0) continue;
                 this.fx('poof', f.x, f.y + 8);

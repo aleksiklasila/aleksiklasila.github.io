@@ -256,3 +256,13 @@ test('work that can not be done makes room, and the mine has work of its own', (
     for (let i = 0; i < 40; i++) { h.World.quests.remove(h.World.quests.byId([...h.World.quests].find(q => q.i === 0).id)); Q.add(0, i); const q = [...h.World.quests].find(q => q.i === 0); assert.ok(Q.possible(Q.LIST[q.n])); }
     for (let i = 0; i < 60; i++) h.Town.rumour();
 });
+
+test('who comes for the town fears any fire on a common night, but no lamp', () => {
+    const x = h.World.originX() + 14000, y = h.World.groundY(x), n = { x, y, type: 'zombie', under: false, raid: true };
+    for (const f of h.World.campfires.near(x - 300, x + 300)) h.World.campfires.remove(f);
+    h.World.torches.push({ id: 'gt', x: x + 20, y: y + 30, lit: true, fuel: 9 });
+    assert.equal(h.NPCs.fear(n, false, null, 999), 0);
+    h.World.campfires.push({ id: 'gf', x: x + 20, y, lit: true, fuel: 9 });
+    assert.equal(h.NPCs.fear(n, false, null, 999), -1);
+    assert.equal(h.NPCs.fear(n, true, null, 999), 0);
+});

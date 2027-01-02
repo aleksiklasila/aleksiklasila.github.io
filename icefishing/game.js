@@ -279,8 +279,8 @@ const Game = {
         if (Player.stats.thirst < 40) tell('thirsty', `Thirsty! ${key('KeyF')} eats snow (costs warmth). A hole in the ice has more.`);
         if (Player.stats.sleep < 30) tell('sleepy', 'Tired! Sleep in a tent or a cabin.');
         if (Survival.time > 9 && Player.ride === null) tell('town', `Walk through the town: ${key('KeyF')} at the Town Hall gives you work.`);
-        if (Story.phase === 'town' && !Story.s.help && !Difficulty.safe && Survival.timeOfDay > 0.68 && Survival.timeOfDay < 0.8 && Moons.stage() < 2) tell('gates', 'Monsters come for the town each night. Close the gates and light the blue fires, or pay helpers at the Town Hall.', 8);
-        if (Survival.time > 30 && Survival.isNight && !Player.under) tell('night', 'Night! Zombies avoid the light of fires and torches. Those who come for the town only fear blue fire.', 6);
+        if (Story.phase === 'town' && !Story.s.help && !Difficulty.safe && Survival.timeOfDay > 0.68 && Survival.timeOfDay < 0.8 && Moons.stage() < 2) tell('gates', 'Monsters come for the town at night. A fire at each gate keeps them out, for three nights. Under a moon that is not enough! The Town Hall has helpers.', 8);
+        if (Survival.time > 30 && Survival.isNight && !Player.under) tell('night', 'Night! Zombies avoid the light of fires and torches. Only under a moon they do not care.', 6);
         if (Player.under) tell('under', `Climb with ${key('KeyW')}/${key('KeyS')}, jump with ${key('Space')}. A pickaxe digs, also with ${key('KeyW')}/${key('KeyS')}.`, 6);
     },
 

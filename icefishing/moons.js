@@ -117,7 +117,7 @@ const Moons = {
     // The menu at the Beacon
     open(b) {
         Board.open('The Beacon', this.stage() ? `Lit ${this.stage()} time${this.stage() > 1 ? 's' : ''}. Each fire breaks a moon, and wakes the next.` : 'Its fire breaks the moon that haunts the town.', b.x, () => {
-            const s = this.stage(), cost = this.cost(), paid = Inventory.canAfford(cost), m = this.at(s), who = this.people(b), beaten = this.beaten(), can = paid && beaten && who.here >= who.all && !this.now();
+            const s = this.stage(), cost = this.cost(), paid = Inventory.canAfford(cost), m = this.at(s), who = this.people(b), beaten = this.beaten(), can = paid && beaten && who.here >= who.all && !this.now() && Story.phase !== 'ruin';
             const need = (...ids) => ids.filter(id => cost[id]), some = ids => ({ icon: ids[0], info: true, good: ids.every(id => Inventory.countItem(id) >= cost[id]), title: ids.map(id => id === 'money' ? `$${Inventory.countItem(id)}/${cost[id]}` : `${({ moon_shard: 'Shards', relic: 'Relics', iron: 'Iron', firewood: 'Wood', rock: 'Rock' })[id]} ${Inventory.countItem(id)}/${cost[id]}`).join('  ') });
             return [
                 { icon: 'moon_shard', title: `${m.name}: every third night`, detail: m.about, info: true, good: true },
@@ -126,7 +126,7 @@ const Moons = {
                 { ...some(need('iron', 'firewood', 'rock', 'money')), detail: 'One of you has to carry it all.' },
                 { icon: 'campfire_on', title: who.all > 1 ? `Everyone has to be here: ${who.here}/${who.all}` : 'You are here', detail: this.WARN[s] || 'A worse moon will follow.', info: true, good: who.here >= who.all && !this.WARN[s] },
                 { icon: 'gem', title: `Brings: ${[this.NEW[s + 1], `tempering to +${2 * (s + 2)}`].filter(Boolean).join(', ')}`.replace('the ', ''), detail: [this.seals(s + 1).trim(), s < 1 ? 'The rent grows.' : ''].filter(Boolean).join(' ') || 'Monsters grow stronger, and so can you.', info: true, good: true },
-                { icon: 'torch', title: `BREAK THE ${m.name.toUpperCase()}`, detail: can ? s === 1 || s === 2 ? 'You keep only what you carry and drive. What is in chests is lost. Ready?' : 'Are you ready?' : this.now() ? 'Not while it shines.' : !beaten ? 'Kill its beast first.' : paid ? 'Call the others.' : 'Something is missing.', can, act: () => {
+                { icon: 'torch', title: `BREAK THE ${m.name.toUpperCase()}`, detail: can ? s === 1 || s === 2 ? 'You keep only what you carry and drive. What is in chests is lost. Ready?' : 'Are you ready?' : Story.phase === 'ruin' ? 'First find those who are left, below the town.' : this.now() ? 'Not while it shines.' : !beaten ? 'Kill its beast first.' : paid ? 'Call the others.' : 'Something is missing.', can, act: () => {
                     if (b.state === 'work' || !Inventory.payCost(cost)) return;
                     b.ready = Survival.time + Town.WORK;
                     b.state = 'work';

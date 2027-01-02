@@ -133,7 +133,7 @@ const Town = {
     helpers() {
         const s = Story.s, stage = Moons.stage(), set = on => { s.help = on; Sound.play('coin'); Game.showMessage(on ? 'They begin at dusk.' : 'They stay at home.', 2); };
         if (stage > 1) return [{ icon: 'torch', title: 'No one helps you any more', detail: '"Look after your own gates!"', info: true }];
-        return [{ icon: 'torch', title: s.help ? 'Send the helpers home' : 'Hire helpers for the nights', detail: `Half of the rent ($${this.fee()}). ${stage ? 'They only keep the blue fires burning.' : 'They close the gates and shoot.'}`, can: true, act: () => set(!s.help) }];
+        return [{ icon: 'torch', title: s.help ? 'Send the helpers home' : 'Hire helpers for the nights', detail: `Half of the rent ($${this.fee()}). ${stage ? 'They only keep the fires burning: no help under a moon.' : 'They keep the fires, close the gates and shoot.'}`, can: true, act: () => set(!s.help) }];
     },
     // Who lives in the mine eats
     eats() { return 1 + this.homes(); },
@@ -158,7 +158,9 @@ const Town = {
     // ---- what comes for the town each night
 
     // Nobody guards it, so that someone has to
-    watch() { return Story.phase === 'town' && Survival.isNight && !Difficulty.safe && !(Story.s.help && !Moons.stage()) && Story.s.breach !== Moons.evening(); },
+    watch() { return Story.phase === 'town' && Survival.isNight && !Difficulty.safe && !this.warded() && !(Story.s.help && !Moons.stage()) && Story.s.breach !== Moons.evening(); },
+    // On a common night a fire at each gate is enough
+    warded() { return !Moons.now() && World.campfires.filter(f => f.gate && f.lit).length > 1; },
     breached(n) {
         const s = Story.s;
         World.fx('poof', n.x, n.y + 10);
@@ -180,14 +182,14 @@ const Town = {
         }
         if (Survival.fast || s.breach === Moons.evening() || t > 0.11 && t < 0.5) return;
         if ((this._raid -= dt) > 0 || NPCs.entities.filter(n => n.raid).length >= 20) return;
-        const many = (3 + Math.min(12, Survival.dayCount) * 0.7 + stage * 3) * (0.5 + 0.5 * Difficulty.of('foe')) * (moon ? 1.5 : 1);
+        const many = (3 + Math.min(12, Survival.dayCount) * 0.7 + stage * 3) * (0.5 + 0.5 * Difficulty.of('foe')) * (moon ? 1.5 : 0.5);
         this._raid = 90 / many * (0.6 + Math.random() * 0.8);
         // As far out as there is no open water between
         const side = Math.random() < 0.5 ? 1 : -1, from = World.originX() + side * (World.TOWN - 1) * World.TILE_SIZE;
         let far = 0;
         while (far < 560 && !World.isOpenWater(from + side * (far + 80))) far += 40;
         const kinds = moon ? moon.comes : ['zombie'], type = kinds[Math.floor(Math.random() * kinds.length)], x = from + side * far;
-        NPCs.spawn(type, x, World.getSurfaceY(x), { raid: true, moon: !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount) });
+        NPCs.spawn(type, x, World.getSurfaceY(x), { raid: true, moon: !!moon, immuneToBlue: !!moon && Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount) });
     },
     update(dt) {
         if (!Network.isHost) return;
