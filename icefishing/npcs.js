@@ -77,7 +77,7 @@ const NPCs = {
         if (Story.phase === 'town' && Math.abs(x - mid) < gate) x = mid + (Math.abs(p.x - mid) > 300 ? Math.sign(p.x - mid) : side) * (gate + Math.random() * 300);
         const lull = Story.endless && !Survival.isNight, many = 0.5 + 0.5 * Difficulty.of('foe');
         const walkers = () => { let c = 0; for (const n of this.entities) if ((n.type === 'zombie' || n.moon) && !n.under && !n.raid) c++; return c; };
-        if (Survival.isDark && !World.isOpenWater(x) && walkers() < Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) * many * (moon ? 1.6 : lull ? 0.3 : 1)) {
+        if (Survival.isDark && !World.isOpenWater(x) && walkers() < Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) * many * (moon ? 1.6 : lull ? 0.15 : 1)) {
             // What came with a broken moon stays about on other nights
             const l = moon ? moon.comes : stage && Math.random() < 0.3 ? Moons.at(Math.floor(Math.random() * Math.min(stage, 5))).comes : ['zombie'], type = l[Math.floor(Math.random() * l.length)];
             this.spawn(type, x, World.getSurfaceY(x) + (this.KINDS[type].fly ? 90 : 0), { moon: type !== 'zombie' || !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount), aggro: type !== 'zombie', lull });
@@ -166,8 +166,9 @@ const NPCs = {
 
     // Light keeps them away. Under a moon only a blue fire or a moon lamp does.
     fear(n, blood, p, dist) {
+        // Light does not shine through the ground
         let from = null, near = 300;
-        const shy = !blood && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200) { near = d; from = o; } };
+        const shy = !blood && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200 && o.y < World.groundY(o.x) - 40 === !!n.under) { near = d; from = o; } };
         for (const f of World.campfires.near(n.x - 300, n.x + 300)) see(f, f.lit && (shy || f.isBlue && !n.immuneToBlue));
         for (const s of World.structures.near(n.x - 300, n.x + 300)) see(s, s.kind === 'moon_lamp' && !n.immuneToBlue);
         if (shy) {

@@ -221,3 +221,13 @@ test('who joins late begins where the others live', () => {
     assert.equal(c.Story.phase, 'mine');
     assert.ok(c.Player.under && Math.abs(c.Player.x - h.Story.s.mineX) < 100);
 });
+
+test('light does not scare through the ground', () => {
+    const x = h.World.originX() + 9000, y = h.World.groundY(x), n = { x, y, type: 'zombie', under: false };
+    h.World.torches.push({ id: 'deep', x: x + 20, y: y - 130, lit: true, fuel: 9 });
+    const was = h.World.campfires.near(x - 300, x + 300); for (const f of was) h.World.campfires.remove(f);
+    assert.equal(h.NPCs.fear(n, false, null, 999), 0);
+    h.World.torches.push({ id: 'high', x: x + 20, y: y + 30, lit: true, fuel: 9 });
+    assert.equal(h.NPCs.fear(n, false, null, 999), -1);
+    assert.equal(h.NPCs.fear({ ...n, y: y - 150, under: true }, false, null, 999), -1);
+});

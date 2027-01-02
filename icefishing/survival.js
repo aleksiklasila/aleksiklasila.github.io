@@ -62,6 +62,8 @@ const Survival = {
         this.isNight = this._night = this.nightAt(this.timeOfDay);
         this._moon = Moons.now();
         if (this._moon && !moon && this._rose !== Moons.evening()) { this._rose = Moons.evening(); Moons.rise(this._moon); }
+        // The endless night has waves too
+        if (Story.endless && wasNight !== this.isNight && !this._moon && !moon) Seats.each(() => Game.showMessage(this.isNight ? 'They stir in the dark. More of them come now.' : 'It grows quiet above. A good time to go up.', 5));
         if (wasNight && !this.isNight && this._dawned !== this.dayCount) { this._dawned = this.dayCount; if (moon) Moons.set(moon); this.dawn(); }
 
         if (Network.isHost) {

@@ -395,6 +395,7 @@ const Dungeons = {
         for (const d of this.dungeons) {
             if (d.x1 < x0 || d.x0 > x1) continue;
             for (const o of d.decor) {
+                if (o.what === 'bones' && this.lived(d, o.part)) continue;
                 if (o.x < x0 || o.x > x1) continue;
                 const s = Game.worldToScreen(o.x, o.y);
                 if (o.what === 'beam') {

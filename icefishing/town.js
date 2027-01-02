@@ -221,7 +221,7 @@ const Town = {
     render(ctx, x0, x1) {
         const night = Survival.isDark;
         for (const b of World.buildings.near(x0 - 60, x1 + 60)) {
-            const k = this.KINDS[b.kind], { x, y } = Game.worldToScreen(b.x, b.y), [w, h] = this.size(b), pic = k.pic || b.kind;
+            const k = this.KINDS[b.kind], { x, y } = Game.worldToScreen(b.x, b.y), [w, h] = this.size(b), pic = (k.pic || b.kind) + (b.under ? '~bare' : '');
             if (b.under && Math.abs(b.y - Game.viewY()) > 900) continue;
             if (b.state === 'ruin') { this.renderRuin(ctx, b, x, y, w, h, pic); continue; }
             if (b.state === 'plot') {
