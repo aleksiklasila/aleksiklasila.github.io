@@ -17,7 +17,7 @@ function game(seed, guest = false) {
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {}; Menu.write = () => {};
     Network.setStatus = t => { Network.status = t; };
     Network.isHost = ${!guest}; Network.isClient = ${guest}; Network.myId = 'solo';
-    this.api = { Climate, Creative, Assets, Build, Crafting, Quests, Story, Town, Moons, Shop, Difficulty, Dungeons, NPCs, Player_: null, Game, World, Vehicles, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; }, get Board() { return Board; } };`, ctx, { filename: 'game' });
+    this.api = { Climate, Creative, Lighting, Assets, Build, Crafting, Quests, Story, Town, Moons, Shop, Difficulty, Dungeons, NPCs, Player_: null, Game, World, Vehicles, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; }, get Board() { return Board; } };`, ctx, { filename: 'game' });
     const g = ctx.api;
     if (!guest) { g.World.generate_ = g.World.generate; g.World.generate = s => g.World.generate_(s || seed); g.Network.room = { tell() { } }; g.Network.pids = new Map(); g.Game.startNewGame(); }
     return g;
@@ -181,6 +181,18 @@ test('on the way down and up again the weather and the cold change little by lit
     all({ KeyW: true }, 600, () => !Player.under); all({}, 90, () => false);
     assert.ok(!Player.under && s.open > .98);
     s.keys = {}; s.slide = 0; Player.godMode = false; Survival.setClock(was, true);
+});
+
+test('the ray traced light can be turned off in creative mode only', () => {
+    const { Creative, Lighting, World, Game } = h, s = World.story[0], was = [s.creative, Lighting.gl, Lighting._fallback, Lighting.level];
+    Lighting.gl = {}; s.creative = false; Creative.init();
+    Creative.act('rays'); for (let i = 0; i < 9; i++) Lighting.slower();
+    assert.ok(!Lighting._fallback && Creative.draws('rays'));
+    s.creative = true;
+    Creative.act('rays'); assert.ok(Lighting._fallback);
+    Creative.act('rays'); assert.ok(!Lighting._fallback);
+    Creative.act('rays'); s.creative = false; Creative.init(); assert.ok(!Lighting._fallback);
+    [s.creative, Lighting.gl, Lighting._fallback, Lighting.level] = was;
 });
 
 test('who is far away hears what is built in the town', () => {
@@ -379,6 +391,10 @@ test('creative: things without end, and cheats for the world only from the host'
     a.Creative.act('endless'); a.Inventory.init();
     assert.ok(a.Inventory.payCost({ gem: 500 }) && a.Inventory.hasItem('hammer'));
     a.Creative.act('endless'); assert.ok(!a.Inventory.hasItem('gem'));
+    for (const k in h.Creative.LAYERS) { h.Creative.act(k); assert.ok(!h.Creative.draws(k), k); h.Creative.act(k); assert.ok(h.Creative.draws(k), k); }
+    h.Creative.act('weather', '1'); beat(h, a, b); assert.ok(a.Survival.stormActive && a.Survival.stormIntensity === 1);
+    h.Creative.act('weather', '0'); beat(h, a, b); assert.ok(!a.Survival.stormActive);
+    h.Creative.act('falls', 'sand'); assert.equal(h.Survival.falls(h.Player.x), 'sand'); h.Creative.act('falls', '');
     const { stage } = a.Story.s;
     a.Creative.act('stage'); a.Creative.act('time', .5); beat(h, a, b); assert.equal(h.Story.s.stage, stage);
     for (const [, l] of Object.entries(h.Creative.groups())) for (const [what, arg] of l) if (what !== 'plus') { h.Creative.act(what, String(arg)); h.Game.update(.03); }

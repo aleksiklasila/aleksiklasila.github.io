@@ -350,7 +350,7 @@ const World = {
     // night, so they come on top of it, wherever no land is in front
     renderNightSky(ctx, view) {
         const t = Survival.sky, dark = Math.max(0, Math.min(1, (Math.abs(t - 0.5) - 0.27) * 9)) * (Survival.stormActive ? 0.15 : 1);
-        if (dark < 0.05) return;
+        if (dark < 0.05 || !Creative.draws('stars')) return;
         const { camera, width, height } = view, base = height * 0.6 + camera.y;
         const land = x => base - this.groundY(camera.x - width / 2 + x);
         const moon = Moons.now();

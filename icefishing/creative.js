@@ -3,6 +3,7 @@
 // the world and its story only the host.
 const Creative = {
     flags: {},
+    falls: '',     // What comes down everywhere, or nothing for what the place has
     who: 0,        // Whom it is for, if more play at one screen
 
     get on() { return !!World.story?.[0]?.creative; },
@@ -11,8 +12,11 @@ const Creative = {
     get quick() { return this.on && !!this.flags.quick; },
 
     FLAGS: { endless: 'INFINITE RESOURCES', god: 'GOD MODE', speed: 'FAST WALKING', bright: 'FULL BRIGHTNESS', peace: 'NO NEW MONSTERS', quick: 'INSTANT BUILDING' },
+    // What is drawn of the weather and the light. On at first.
+    LAYERS: { rays: 'RAY TRACED LIGHTING', snow: 'SNOW, RAIN AND SAND', fog: 'STORM FOG', edges: 'WHITE EDGES', dark: 'NIGHT TINT', stars: 'STARS AND MOON', glow: 'GLOW OF FIRES' },
+    draws(what) { return !this.on || this.flags[what] !== false; },
     // For the host
-    HOST: ['peace', 'time', 'day', 'moon', 'storm', 'power', 'drain', 'fall', 'road', 'mine', 'stage', 'plus', 'kill', 'spawn', 'finish', 'folk'],
+    HOST: ['peace', 'time', 'day', 'moon', 'weather', 'power', 'drain', 'fall', 'road', 'mine', 'stage', 'plus', 'kill', 'spawn', 'finish', 'folk'],
 
     // Title of a group -> its buttons: [what it does, with what, text]
     groups() {
@@ -20,7 +24,8 @@ const Creative = {
         return {
             ME: [['heal', '', 'HEAL'], ['money', '', '$1000'], ['kit', '', 'BEST GEAR'], ['resources', '', 'RESOURCES']],
             'GO TO': [...places.map(([name, c]) => ['go', c, name]), ['deep', '', 'BOSS OF THE NEAREST DUNGEON']],
-            TIME: [['time', 0.3, 'MORNING'], ['time', 0.5, 'NOON'], ['time', 0.79, 'DUSK'], ['time', 0.95, 'NIGHT'], ['day', 1, 'NEXT DAY'], ['moon', '', 'MOON TONIGHT'], ['storm', '', 'STORM']],
+            TIME: [['time', 0.3, 'MORNING'], ['time', 0.5, 'NOON'], ['time', 0.79, 'DUSK'], ['time', 0.95, 'NIGHT'], ['day', 1, 'NEXT DAY'], ['moon', '', 'MOON TONIGHT']],
+            WEATHER: [['weather', 0, 'CALM'], ['weather', 0.3, 'LIGHT STORM'], ['weather', 0.65, 'STORM'], ['weather', 1, 'HARDEST STORM'], ['falls', '', 'AS THE PLACE HAS IT'], ['falls', 'snow', 'SNOW'], ['falls', 'rain', 'RAIN'], ['falls', 'sand', 'SAND']],
             STORY: [['power', '', 'FILL THE BEACON'], ['drain', '', 'BEACON TO 5%'], ['fall', '', 'THE TOWN FALLS'], ['road', '', 'ALL ARE ON THE ROAD'], ['mine', '', 'SETTLE IN THE MINE'], ['folk', '', '+2 PEOPLE'], ['finish', '', 'BUILD ALL HOUSES'], ['stage', '', 'NEXT STAGE, NEXT MOON'], ['plus', '', 'NEW GAME +']],
             MONSTERS: [['kill', '', 'REMOVE ALL'], ...Object.keys(NPCs.KINDS).map(t => ['spawn', t, NPCs.KINDS[t].name.toUpperCase()])],
             VEHICLES: Object.keys(Vehicles.KINDS).map(k => ['ride', k, Vehicles.KINDS[k].name.toUpperCase()]),
@@ -28,26 +33,28 @@ const Creative = {
         };
     },
 
-    // A new world begins without any
-    init() { this.flags = {}; this.who = 0; },
+    // A new world begins without any, and with its light
+    init() { this.flags = {}; this.falls = ''; this.who = 0; Lighting.choose(Menu.set.graphics); },
 
     build() {
         const button = (what, arg, text, flag = false) => `<button data-do="cheat" data-cheat="${what}" data-arg="${arg}"${flag ? ' data-flag' : ''}${Network.isClient && this.HOST.includes(what) ? ' disabled' : ''}>${text}</button>`;
+        const flags = list => Object.entries(list).map(([k, t]) => button(k, '', t, true)).join('');
         document.getElementById('cheat-list').innerHTML = (Seats.list.length > 1 ? `<div>${button('who', '', `FOR PLAYER ${this.who + 1}`)}</div>` : '')
-            + `<div>${Object.entries(this.FLAGS).map(([k, t]) => button(k, '', t, true)).join('')}</div>`
-            + Object.entries(this.groups()).map(([t, l]) => `<h3>${t}</h3><div>${l.map(a => button(...a)).join('')}</div>`).join('');
+            + `<div>${flags(this.FLAGS)}</div>`
+            + Object.entries(this.groups()).map(([t, l]) => `<h3>${t}</h3><div>${l.map(a => button(...a)).join('')}</div>${t === 'WEATHER' ? `<div>${flags(this.LAYERS)}</div>` : ''}`).join('');
         this.say('');
         this.mark();
     },
-    mark() { document.querySelectorAll('[data-flag]').forEach(e => { e.textContent = `${this.FLAGS[e.dataset.cheat]}: ${this.flags[e.dataset.cheat] ? 'ON' : 'OFF'}`; }); },
+    mark() { document.querySelectorAll('[data-flag]').forEach(e => { const k = e.dataset.cheat; e.textContent = `${this.FLAGS[k] || this.LAYERS[k]}: ${(this.LAYERS[k] ? this.draws(k) : this.flags[k]) ? 'ON' : 'OFF'}`; }); },
     say(text) { document.getElementById('cheat-said').textContent = text || (Network.isClient ? 'The world itself only the host can change.' : 'The game waits while this is open.'); },
 
     // One button
     act(what, arg = '') {
         if (!this.on || Network.isClient && this.HOST.includes(what)) return;
         this.who = Math.min(this.who, Seats.list.length - 1);
-        if (this.FLAGS[what]) {
-            this.flags[what] = !this.flags[what];
+        if (this.FLAGS[what] || this.LAYERS[what]) {
+            this.flags[what] = this.LAYERS[what] ? !this.draws(what) : !this.flags[what];
+            if (what === 'rays') Lighting.choose(Menu.set.graphics);
             if (what === 'bright') Game.renderMode = this.flags.bright ? 1 : 0;
             Seats.each(() => { Player.godMode = !!this.flags.god; Player.debugSpeed = !!this.flags.speed; });
             this.mark();
@@ -75,7 +82,8 @@ const Creative = {
             case 'time': clock({ timeOfDay: +arg }); return `It is ${Math.floor(arg * 24)} o'clock.`;
             case 'day': clock({ dayCount: Survival.dayCount + 1, timeOfDay: 0.3 }); return `Day ${Survival.dayCount}`;
             case 'moon': clock({ dayCount: Math.ceil(Survival.dayCount / 3) * 3, timeOfDay: 0.795 }); return `The ${Moons.at(Moons.stage()).name} rises in a moment.`;
-            case 'storm': if (Survival.stormActive) { Survival.endStorm(); return 'It is calm.'; } Survival.startStorm(); return 'Here it comes.';
+            case 'weather': clock({ stormActive: +arg > 0, stormIntensity: +arg, stormTimer: 600, stormCooldown: 600 }); return `${+arg ? 'A storm' : 'It is calm'} for 10 minutes.`;
+            case 'falls': this.falls = arg; return arg ? `Only ${arg} comes down now, for you to see.` : 'As it was.';
             case 'power': if (s.phase !== 'town') return 'It is gone.'; s.power = 100; return 'It burns.';
             case 'drain': if (s.phase !== 'town') return 'It is gone.'; s.power = 5; return 'Not for long.';
             case 'fall': if (s.phase !== 'town') return 'It has fallen already.'; Story.fall(); return 'Run west!';

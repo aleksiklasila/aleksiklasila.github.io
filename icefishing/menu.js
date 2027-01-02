@@ -8,7 +8,7 @@ const Menu = {
         volume: { name: 'SOUND', all: [[0, 'OFF'], [0.2, '20%'], [0.4, '40%'], [0.6, '60%'], [0.8, '80%'], [1, '100%']], first: 0.8 },
         vibration: { name: 'VIBRATION', all: [[0, 'OFF'], [0.5, 'LIGHT'], [1, 'STRONG']], first: 0 },
         shake: { name: 'SCREEN SHAKE', all: [[0, 'OFF'], [0.4, 'LITTLE'], [1, 'FULL']], first: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 1 },
-        graphics: { name: 'LIGHTING', all: [['auto', 'AUTOMATIC'], [0, 'BEST'], [1, 'GOOD'], [2, 'SIMPLE'], [3, 'FASTEST']], first: 'auto' },
+        graphics: { name: 'LIGHTING', all: [['auto', 'AUTOMATIC'], [0, 'BEST'], [1, 'GOOD'], [2, 'FASTEST']], first: 'auto' },
         hud: { name: 'TEXT SIZE', all: [[0.8, 'SMALL'], [1, 'NORMAL'], [1.25, 'LARGE']], first: 1 },
         hints: { name: 'HINTS AND GOALS', all: [[true, 'ON'], [false, 'OFF']], first: true },
         fps: { name: 'SHOW FPS', all: [[true, 'ON'], [false, 'OFF']], first: true },

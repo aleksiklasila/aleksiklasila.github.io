@@ -249,7 +249,7 @@ const Game = {
         }
 
         // For testing, only alone
-        if (solo && just.KeyY) { this.renderMode ^= 1; this.showMessage(this.renderMode ? 'Full Brightness ON' : 'Full Brightness OFF', 1.5); }
+        if (solo && Creative.on && just.KeyY) { Creative.act('bright'); this.showMessage(this.renderMode ? 'Full Brightness ON' : 'Full Brightness OFF', 1.5); }
         if (solo && just.KeyU) { Player.debugSpeed = !Player.debugSpeed; this.showMessage(Player.debugSpeed ? 'Speed Boost ON' : 'Speed Boost OFF', 1.5); }
         if (solo && just.KeyI) { Player.godMode = !Player.godMode; this.showMessage(Player.godMode ? 'God Mode ON' : 'God Mode OFF', 1.5); }
 

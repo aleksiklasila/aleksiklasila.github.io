@@ -171,10 +171,12 @@ const Survival = {
         const wind = this.stormActive ? -3 * this.stormIntensity : -0.3, fast = this.stormActive ? 2 + this.stormIntensity * 3 : 1;
         for (const p of this.snow) { p.x += (p.sx + wind) * fast * 60 * dt / 1300; p.y += p.sy * fast * 60 * dt / 800; }
     },
+    // Snow, and in the warmth rain or sand
+    falls(x) { return Creative.on && Creative.falls || (Climate.snow(x) > 0.3 ? 'snow' : Climate.col(x) < Climate.SEA[1] ? 'sand' : 'rain'); },
     renderSnow(ctx, view) {
-        // Snow, and in the warmth rain or sand, but only in a storm
-        const snow = Climate.snow(view.camera.x), sand = Climate.col(view.camera.x) < Climate.SEA[1], white = snow > 0.3;
-        if (!white && !this.stormActive) return;
+        // In the warmth only in a storm
+        const kind = this.falls(view.camera.x), white = kind === 'snow', sand = kind === 'sand', set = Creative.on && Creative.falls, snow = set ? 1 : Climate.snow(view.camera.x);
+        if (!white && !this.stormActive && !set || !Creative.draws('snow')) return;
         const n = this.stormActive ? this.SNOW : this.SNOW * 0.28 * snow | 0, W = 1300, H = 800, base = view.height * 0.6 + view.camera.y;
         ctx.fillStyle = white ? '#fff' : sand ? '#e8c684' : '#9fc4e6';
         const mod = (a, b) => ((a % b) + b) % b;
@@ -196,22 +198,22 @@ const Survival = {
         // sky and the ground each stay what they are on the way
         const veil = (color, a) => { if (land) { ctx.fillStyle = `rgba(${color},${a})`; ctx.fill(land); } };
         const night = this.isDark ? 0.4 + 0.2 * (1 - Math.abs(this.sky - 0.5) * 2) : Math.max(0, 0.3 - Math.sin(this.sky * Math.PI) * 0.4);
-        if (night > 0.05) veil(Moons.now() ? Moons.now().tint : '5,5,25', night * 0.45);
+        if (night > 0.05 && Creative.draws('dark')) veil(Moons.now() ? Moons.now().tint : '5,5,25', night * 0.45);
         // Fires glow through the dark: those above by night, those below near the floor one is on
         ctx.globalCompositeOperation = 'lighter';
         const x0 = view.camera.x - w / 2 - 100, x1 = view.camera.x + w / 2 + 100;
         for (const [col, r, up] of [[World.campfires, 100, 15], [World.torches, 60, 20]]) for (const f of col.near(x0, x1)) {
             const a = !f.lit ? 0 : f.y > World.groundY(f.x) - 30 ? night > 0.05 ? 1 : 0 : Math.max(0, Math.min(1, (150 - Math.abs(f.y - Player.y)) / 75)), s = a && Game.worldToScreen(f.x, f.y + up);
             if (!a || s.y < -r || s.y > h + r) continue;
-            ctx.globalAlpha = 0.4 * a;
+            ctx.globalAlpha = Creative.draws('glow') ? 0.4 * a : 0;
             World.glow(ctx, s.x, s.y, r, f.isBlue ? '60,150,255' : '255,150,50');
         }
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
-        if (this.stormActive) veil(Climate.col(view.camera.x) < Climate.SEA[1] ? '214,176,110' : '200,210,220', this.stormIntensity * (this.isDark ? 0.12 : 0.3));
+        if (this.stormActive && Creative.draws('fog')) veil(this.falls(view.camera.x) === 'sand' ? '214,176,110' : '200,210,220', this.stormIntensity * (this.isDark ? 0.12 : 0.3));
         if (!land) return;
         this.renderSnow(ctx, view);
-        if (this.stormActive) { ctx.save(); ctx.clip(land); Game.edges(ctx, view, 'white', (0.25 + this.stormIntensity * 0.4) * (this.isDark ? 0.4 : 1)); ctx.restore(); }
+        if (this.stormActive && Creative.draws('edges')) { ctx.save(); ctx.clip(land); Game.edges(ctx, view, 'white', (0.25 + this.stormIntensity * 0.4) * (this.isDark ? 0.4 : 1)); ctx.restore(); }
     },
 
     // The part of the view over the surface, or null if it is out of sight
