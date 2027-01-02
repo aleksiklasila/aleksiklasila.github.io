@@ -63,7 +63,7 @@ const Lake = {
 
     // Only those that someone could see
     update(dt) {
-        // What only comes up under a moon, and goes with it. It glows, so one sees it through the ice.
+        // What only comes up under a moon, and goes with it.
         const moon = !!Moons.now();
         if (moon !== this._moon) {
             this._moon = moon; this._near = null;

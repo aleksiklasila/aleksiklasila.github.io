@@ -38,7 +38,6 @@ const Effects = {
             case 'build': this.burst(x, y, '#e8d8b0', 10, 110); this.puff(x - 12, y, -30); this.puff(x + 12, y, 30); Sound.play('built', x); break;
             case 'blood': this.burst(x, y, d.color || '#b02020', 7, 130); if (d.n) this.number(x, y + 26, d.n, d.crit ? '#ffd040' : '#ffffff'); Sound.play('hit', x); break;
             case 'pound': NPCs.quake(x, y); this.burst(x, y + 3, '#bfe6ff', 26, 230); this.shake(x, y, 1); Sound.play('pound', x); break;
-            case 'shatter': Seats.each(() => { if (!Player.isDead && !!Player.under === !!d.under && Math.hypot(Player.x - x, Player.y - y + 20) < 72) Player.stats.warmth = Math.max(0, Player.stats.warmth - 9); }); this.burst(x, y, '#cdf0ff', 20, 210); Sound.play('mine', x); break;
             case 'gold': this.burst(x, y, '#ffd84a', 18, 160); Sound.play('coin', x); break;
             case 'snow': this.burst(x, y, '#ffffff', 14, 150); break;
             case 'splash': this.burst(x, y, '#7ab8e8', 16, 190); Sound.play('splash', x); break;

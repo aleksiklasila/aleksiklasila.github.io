@@ -9,19 +9,11 @@ const NPCs = {
     // w h: size, at: how near it has to be, dmg, cool: seconds between blows
     KINDS: {
         zombie: { name: 'Zombie', w: 24, h: 50, hp: 80, speed: 42, at: 34, dmg: 9, cool: 1.1, pic: [40, 56], cause: 'Eaten by a zombie', blood: '#5a8a4a' },
-        // Other zombies, who come with the moons. plate: so much of a blow from the front goes through
-        ironclad: { name: 'Ironclad', w: 26, h: 52, hp: 90, speed: 36, at: 34, dmg: 13, cool: 1.3, pic: [42, 59], cause: 'Beaten down by an ironclad', blood: '#8a8078', plate: 0.35, dead: true },
-        frozen_zombie: { name: 'Frozen Zombie', w: 24, h: 50, hp: 74, speed: 34, at: 36, dmg: 8, cool: 1.2, pic: [40, 56], cold: 9, cause: 'Frozen by the dead', blood: '#a8e0ff', dead: true },
         polar_bear: { name: 'Polar Bear', w: 64, h: 54, hp: 130, speed: 112, at: 46, dmg: 20, cool: 1.3, pic: [80, 60], cause: 'Mauled by a polar bear' },
         wolf: { name: 'Wolf', w: 50, h: 34, hp: 42, speed: 185, at: 40, dmg: 9, cool: 1, pic: [66, 37], cause: 'Torn apart by wolves' },
         zombie_bat: { name: 'Zombie Bat', w: 30, h: 24, hp: 28, speed: 96, at: 26, dmg: 6, cool: 0.9, pic: [42, 34], fly: true, cause: 'Drained by a zombie bat', blood: '#8050a0' },
         skeleton: { name: 'Skeleton', w: 22, h: 48, hp: 52, speed: 68, at: 36, dmg: 11, cool: 1.2, pic: [40, 56], jump: 330, cause: 'Slain by a skeleton', blood: '#e0dcc8' },
         frost_slime: { name: 'Frost Slime', w: 32, h: 26, hp: 38, speed: 120, at: 26, dmg: 8, cool: 1, pic: [40, 32], hop: 270, cold: 8, cause: 'Frozen by a slime', blood: '#80d0f0' },
-        cave_spider: { name: 'Cave Spider', w: 36, h: 24, hp: 34, speed: 128, at: 30, dmg: 8, cool: 0.9, pic: [48, 31], jump: 380, cause: 'Bitten by a cave spider', blood: '#a0b050' },
-        // The rare ones
-        lost_miner: { name: 'Lost Miner', w: 24, h: 50, hp: 66, speed: 54, at: 30, dmg: 7, cool: 1.4, pic: [42, 60], fly: true, cold: 14, cause: 'Taken by the lost miner', blood: '#b0e8f8' },
-        ore_golem: { name: 'Ore Golem', w: 52, h: 70, hp: 210, speed: 30, at: 54, dmg: 24, cool: 2, pic: [72, 78], cause: 'Crushed by an ore golem', blood: '#b08a6a' },
-        mimic: { name: 'Mimic', w: 36, h: 30, hp: 120, speed: 105, at: 36, dmg: 19, cool: 0.9, pic: [50, 47], jump: 350, cause: 'Eaten by a chest', blood: '#c04060' },
         frost_king: { name: 'Frost King', w: 48, h: 86, hp: 420, speed: 62, at: 62, dmg: 20, cool: 1.7, pic: [80, 112], jump: 420, cold: 10, cause: 'Crushed by the Frost King', blood: '#a0e0ff', boss: true, shine: [0.4, 0.75, 1], glow: '90,190,255' },
         bone_lord: { name: 'Bone Lord', w: 44, h: 84, hp: 380, speed: 58, at: 58, dmg: 17, cool: 1.5, pic: [80, 112], jump: 420, cause: 'Slain by the Bone Lord', blood: '#e8e0c0', boss: true, shine: [1, 0.85, 0.5], glow: '240,210,130' },
         pit_brute: { name: 'Pit Brute', w: 50, h: 82, hp: 500, speed: 52, at: 60, dmg: 22, cool: 1.8, pic: [88, 112], jump: 420, cause: 'Trampled by the Pit Brute', blood: '#d08050', boss: true, shine: [1, 0.5, 0.3], glow: '255,110,60' }
@@ -63,7 +55,7 @@ const NPCs = {
                 if (d < dist) { dist = d; near = p; }
             }
             if (dist > 1800 && !n.raid) {
-                if (n.type === 'zombie' || n.type === 'wolf' || n.moon && !n.big) { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
+                if (n.type === 'zombie' || n.type === 'wolf') { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
                 continue;
             }
             n._lost = 0;
@@ -113,7 +105,6 @@ const NPCs = {
         const moon = Moons.now(), blood = !!moon, rage = n.moon && Moons.has('rage'), speed = (n.chill > Survival.time ? 0.45 : 1) * k.speed * (rage && n.type !== 'zombie' ? 1.2 : 1) * (n.type === 'zombie' ? (1 + Math.min(1.5, (Survival.dayCount - 1) * 0.1)) * (rage ? 1.5 : 1) : 1 + Math.min(0.5, n.level * 0.05));
         let go = 0, target = null;
         if (n.moon && !n.lull && !Survival.isNight && !n.under) { World.fx('poof', n.x, n.y + 10); this.entities.remove(n); return; }
-        if (this.odd(n, k, p, dist, dt)) return;
         // A blow takes a moment, so that one can step back
         if (n.wind > 0) {
             n.wind -= dt;
@@ -156,7 +147,7 @@ const NPCs = {
             if (n.big && !k.boss) this.call(n, n.type === 'polar_bear' ? 'wolf' : n.type, `The ${n.name} calls for help!`);
             const high = Math.abs(dy + (k.fly ? 14 : 0)) < (k.fly ? 36 : 54);
             if (Math.abs(dx) < k.at + (n.big ? 14 : 0) && high) {
-                if (n._cool <= 0) { n.wind = k.boss || n.type === 'ore_golem' ? 0.55 : n.type === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
+                if (n._cool <= 0) { n.wind = k.boss ? 0.55 : n.type === 'zombie_bat' ? 0.16 : 0.3; n.facing = Math.sign(dx) || 1; }
                 if (Math.abs(dx) > k.w / 2) n.facing = Math.sign(dx);
             } else go = Math.sign(dx);
             if (k.fly) { this.fly(n, k, target, speed, dt); return; }
@@ -173,81 +164,6 @@ const NPCs = {
         else if (go && Math.sign(go) !== n._way) n._turn = n.type === 'wolf' ? 0.25 : 0.5;
         n._way = Math.sign(go);
         this.move(n, k, go * speed, dt, target);
-    },
-
-    // What the strange ones below do before all else. True: nothing more this time.
-    odd(n, k, p, dist, dt) {
-        const near = p && dist < 420 && Math.abs(p.y - n.y) < 90;
-        if (n.mood === 'hang') {
-            // On the roof, until someone is below it
-            if (!n.aggro && !(near && Math.abs(p.x - n.x) < 46 && p.y < n.y)) return true;
-            this.mood(n, '', 0); n.aggro = true; n._cool = 0.5;
-            World.fx('growl', n.x, n.y);
-        } else if (n.mood === 'rest') {
-            if (!n.aggro && !(near && Math.abs(p.x - n.x) < 84)) { this.move(n, k, 0, dt); return true; }
-            this.mood(n, '', 0); n.aggro = true; n._cool = 1;
-            World.fx('stone', n.x, n.y + 40); World.fx('slam', n.x, n.y);
-        } else if (n.mood === 'chest') {
-            if (!n.aggro) { this.move(n, k, 0, dt); return true; }
-            this.mood(n, '', 0); n._cool = 0; n.wind = 0.28;
-            if (p) n.facing = Math.sign(p.x - n.x) || 1;
-            World.fx('slam', n.x, n.y); World.fx('growl', n.x, n.y);
-        } else if (n.type === 'cave_spider' && near && !n._air && dist > 60 && dist < 150 && (n._leapAt || 0) < Survival.time) {
-            n._leapAt = Survival.time + 1.6 + Math.random(); n.vy = 235; n.y += 2;
-        } else if (n.type === 'lost_miner') {
-            n._home ??= n.y;
-            if (dist > 480) n.aggro = false;
-            // Struck, it is gone, and stands behind one
-            if (n._kick && p) {
-                n._kick = 0; n.wind = 0; n._cool = 0.45;
-                World.fx('poof', n.x, n.y + 10);
-                n.x = p.x + (Math.sign(p.x - n.x) || 1) * 62;
-                n.facing = Math.sign(p.x - n.x) || 1;
-                return true;
-            }
-            if (n.wind > 0) return false;
-            // No wall stops it, but it stays on its floor
-            const go = (n.aggro || near) && Math.abs(p.y - n._home) < 90, dx = go ? p.x - n.x : 0;
-            n.vx = go && Math.abs(dx) > k.at - 8 ? Math.sign(dx) * k.speed : 0;
-            n.x += n.vx * dt; n.y = n._home + 5 + Math.sin(Survival.time * 2 + n.x * 0.01) * 4;
-            if (go) { n.facing = Math.sign(dx) || 1; if (Math.abs(dx) < k.at && Math.abs(p.y - n.y) < 40 && n._cool <= 0) n.wind = 0.4; }
-            return true;
-        } else if (n.big && k.fly && p && dist < 900) return this.dive(n, k, p, dt);
-        return false;
-    },
-
-    // The great bat stays out of reach, and comes down on one. Who steps aside
-    // has it lying on the ground for a moment.
-    dive(n, k, p, dt) {
-        this.call(n, n.type, `The ${n.name} calls for help!`);
-        const ground = World.getSurfaceY(n.x) + 12, to = (x, y, v) => {
-            const dx = x - n.x, dy = y - n.y, d = Math.hypot(dx, dy) || 1, s = Math.min(d, v * dt);
-            n.vx = d > 6 ? dx / d * v : 0; n.x += dx / d * s; n.y = Math.max(World.getSurfaceY(n.x) + 12, n.y + dy / d * s);
-        };
-        n._kick = 0; n.wind = 0;
-        n._mood = (n._mood ?? 1.5) - dt;
-        if (n.mood === 'stun') {
-            n.vx = 0; n.y = Math.max(ground, n.y - 300 * dt);
-            if (n._mood <= 0) this.mood(n, '', n.hp < n.maxHp * 0.5 ? 1 : 1.7);
-        } else if (n.mood === 'aim') {
-            n.vx = 0; n.facing = Math.sign(p.x - n.x) || 1;
-            if (n._mood <= 0) {
-                // Past where one stands now
-                const dx = p.x - n.x, dy = p.y + 14 - n.y, d = Math.hypot(dx, dy) || 1;
-                n._to = [n.x + dx * 1.1, p.y + 14]; n._ran = false;
-                this.mood(n, 'run', d * 1.1 / 470 + 0.05);
-            }
-        } else if (n.mood === 'run') {
-            to(...n._to, 470);
-            if (!n._ran && Math.abs(p.x - n.x) < k.at && Math.abs(p.y + 14 - n.y) < 40) { n._ran = true; n.strike++; }
-            if (n._mood <= 0) { if (n._ran) this.mood(n, '', 1.7); else { this.mood(n, 'stun', 1.1); World.fx('snow', n.x, n.y); World.fx('slam', n.x, n.y); } }
-        } else {
-            n._side ??= Math.sign(n.x - p.x) || 1;
-            to(p.x + n._side * 170, p.y + 135, 260);
-            n.facing = -n._side;
-            if (n._mood <= 0 && Math.abs(n.x - p.x - n._side * 170) < 60) { n._side = -n._side; this.mood(n, 'aim', 0.5); World.fx('growl', n.x, n.y); }
-        }
-        return true;
     },
 
     // Light keeps them away. Under a moon only a blue fire or a moon lamp does.
@@ -383,7 +299,7 @@ const NPCs = {
     // The Frost King leaps, calls for help and shakes ice off the roof
     king(n, k, target, dist, dt) {
         n._leaps = (n._leaps ?? 4) - dt;
-        this.call(n, n.under ? 'frost_slime' : 'frozen_zombie', 'The Frost King calls for help!');
+        this.call(n, n.under ? 'frost_slime' : 'zombie', 'The Frost King calls for help!');
         if (n._leap) { n.vy -= Caves.GRAVITY * dt; const o = { x: n.x, y: n.y, vx: n._lvx, vy: n.vy, w: 30, h: k.h }, met = Caves.move(o, dt); n.x = o.x; n.y = o.y; n.vy = o.vy; if (met.ground) { n._leap = false; this.pound(n); } return true; }
         if (n.under && n._leaps <= 0 && dist < 260 && !n._air) {
             n._leaps = n.hp < n.maxHp * 0.5 ? 3 : 4.6;
@@ -420,13 +336,9 @@ const NPCs = {
         if (n.hp <= 0) return;
         // Dazed, it feels more
         if (n.mood === 'stun') { much *= 1.6; crit = true; }
-        const k = this.KINDS[n.type];
-        // Iron in front: go round it, or jump over. Stone only minds a pickaxe (see Actions.strike).
-        if (k.plate && dir && dir !== n.facing) { much = Math.max(1, much * k.plate); crit = false; World.fx('stone', n.x + n.facing * 12, n.y + k.h * 0.6); }
-        if (n.type === 'ore_golem') much = Math.max(1, much * 0.4);
         n.hp = n.hp - much;
         n.aggro = true;
-        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'ore_golem' ? 0 : n.type === 'mimic' ? 80 : n.type === 'polar_bear' || k.plate ? 120 : 260);
+        if (dir) n.push = dir * (this.KINDS[n.type].boss ? 40 : n.big ? 70 : n.type === 'polar_bear' ? 120 : 260);
         n._flash = Survival.time + 0.12;
         World.fx('blood', n.x, n.y + this.KINDS[n.type].h * 0.6, { n: Math.round(much), crit, color: this.KINDS[n.type].blood });
     },
@@ -447,21 +359,14 @@ const NPCs = {
     },
 
     die(n) {
-        const k = this.KINDS[n.type];
         const drop = (id, count = 1, dx = 0) => (count = Inventory.ITEMS[id].stackable ? Math.min(Inventory.ITEMS[id].maxStack, Difficulty.gain(count)) : count) && World.addGroundItem(n.x + dx, Inventory.createItem(id, count), n.under ? Caves.floorBelow(n.x + dx, n.y + 4, 400) ?? n.y : null), r = Math.random(), rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
         World.fx('poof', n.x, n.y + 10);
         if (n.big) { drop('moon_shard', 2 + Math.floor(Moons.stage() / 2)); drop('gem', 1 + Math.floor(Moons.stage() / 3), 14); Moons.slain(n); }
         else if (n.moon && Moons.now() && Math.random() < 0.26) drop('moon_shard', 1, -12);
-        if (n.type === 'frozen_zombie') World.fx('shatter', n.x, n.y + 20, { under: !!n.under });
-        if (n.type === 'ironclad' && r > 0.6) drop('iron');
-        if (n.type === 'zombie' || k.dead) { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
+        if (n.type === 'zombie') { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
         else if (n.type === 'zombie_bat') { if (r < 0.35) drop(r < 0.2 ? 'bait' : 'money', rnd(1, 5)); }
         else if (n.type === 'skeleton') { if (r < 0.5) drop(r < 0.3 ? 'money' : r < 0.42 ? 'iron' : 'bandage', r < 0.3 ? rnd(5, 15) : 1); }
         else if (n.type === 'frost_slime') { if (r < 0.35) drop(r < 0.28 ? 'bait' : 'gem', 1); }
-        else if (n.type === 'cave_spider') { if (r < 0.4) drop(r < 0.25 ? 'bait' : 'bandage', 1); }
-        else if (n.type === 'lost_miner') { drop('money', rnd(25, 60)); drop(r < 0.5 ? 'key' : 'gem', 1, 14); }
-        else if (n.type === 'ore_golem') { drop('iron', rnd(3, 5)); drop('gem', rnd(1, 2), 14); drop('rock', rnd(4, 8), -14); }
-        else if (n.type === 'mimic') { drop('money', rnd(40, 90)); drop('gem', rnd(1, 2), 14); drop('bandage', 1, -14); }
         else if (n.type === 'wolf') { if (r < 0.3) drop('hide'); }
         else if (n.type === 'polar_bear') {
             drop('hide');
@@ -470,7 +375,7 @@ const NPCs = {
             if (Difficulty.getDistance(x) > 90) World.polarBearEggs.push({ x, y: World.getSurfaceY(x) });
         }
         if (n.dun) Dungeons.slain(n);
-        Quests.note('kill', k.dead ? 'zombie' : n.type, 1);
+        Quests.note('kill', n.type, 1);
         if (this.KINDS[n.type].boss) Quests.note('kill', 'boss', 1);
     },
 
@@ -483,19 +388,8 @@ const NPCs = {
             if (sx < -100 || sx > view.width + 100 || sy < -60 || sy > view.height + 140) continue;
             const k = this.KINDS[n.type], [w, h] = k.pic.map(v => n.big ? v * (k.boss ? 1.2 : 1.6) : v), moving = Math.abs(n.vx) > 3 || k.fly;
             const frame = moving ? Math.floor(now / (n.type === 'wolf' ? 85 : k.fly ? 90 : 140) + (n._f ??= Math.random() * 6)) % 6 : 0;
-            // It looks like any other chest, or nearly
-            if (n.mood === 'chest') {
-                const c = now / 1000 + n._f * 3, twitch = c % 7 < 0.25 ? Math.sin(c * 50) * 1.2 : 0;
-                Assets.draw(ctx, 'item_chest', sx - 20 + twitch, sy - 27, 40, 28);
-                continue;
-            }
             ctx.save();
             ctx.translate(sx, sy);
-            if (n.mood === 'hang') {
-                ctx.strokeStyle = 'rgba(220,225,235,0.5)'; ctx.beginPath(); ctx.moveTo(0, -h); ctx.lineTo(0, -h - 12); ctx.stroke();
-                ctx.translate(0, -h); ctx.scale(1, -1);
-            }
-            if (n.type === 'lost_miner') { World.glow(ctx, 0, -32, 46, '130,220,255'); ctx.globalAlpha = 0.65 + Math.sin(now / 300 + n._f) * 0.2; }
             if (k.boss) World.glow(ctx, 0, -50, n.mood === 'aim' ? 120 : 90, n.mood === 'aim' ? '255,40,30' : k.glow);
             else if (n.moon && Moons.now()) World.glow(ctx, 0, -h * 0.6, n.big ? 80 : 34, Moons.now().glow);
             ctx.scale(n.facing || 1, 1);
