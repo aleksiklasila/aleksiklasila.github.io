@@ -55,7 +55,7 @@ const NPCs = {
                 if (d < dist) { dist = d; near = p; }
             }
             if (dist > 1800 && !n.raid) {
-                if (n.type === 'zombie' || n.type === 'wolf') { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
+                if (n.type === 'zombie' || n.type === 'wolf' || n.moon && !n.big) { n._lost = (n._lost || 0) + dt; if (n._lost > 20) this.entities.remove(n); }
                 continue;
             }
             n._lost = 0;

@@ -149,7 +149,7 @@ let Fishing = {
     },
     stopFishing() {
         this.active = this.hooked = false;
-        if (this.fish) { this.fish.dirTimer = 0; Lake.fish.push(this.fish); }
+        if (this.fish && (!this.fish.type.moon || Moons.now())) { this.fish.dirTimer = 0; Lake.fish.push(this.fish); }
         this.fish = null;
         if (Player.state === 'fishing') Player.state = 'idle';
     },
