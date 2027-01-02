@@ -302,6 +302,7 @@ const Dungeons = {
         World.chests.push({ x: npc.x, y: r.y, loot: true, dun: d.id, inventory: inv });
         World.tell(r.part.need ? `The deep of ${d.name} is cleared!` : `${d.name} is cleared!`, 5);
         Quests.note('clear', 'dungeon', 1);
+        if (r.part.need) Quests.note('clear', 'deep', 1);
     },
 
     // Takes out all that came with it
@@ -356,6 +357,8 @@ const Dungeons = {
         Game.showMessage('Something heavy moves. A way is open.', 2.5);
     },
 
+    // Where something behind a seal can be reached now, and has not been
+    deep() { return this.dungeons.filter(d => d.parts.some(p => p.need && p.need <= Moons.stage() && !this.state(d, p).cleared)); },
     // The rock around what is sealed can not be dug either
     sealed(x, y) { return this.dungeons.some(d => Math.abs(d.worldX - x) < 4000 && d.floors.some(fl => fl.seal && fl.part.need > Moons.stage() && y < fl.y + 105)); },
 

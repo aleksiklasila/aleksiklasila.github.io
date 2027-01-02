@@ -451,7 +451,6 @@ const Game = {
         for (const b of World.buildings.near(x0, x1)) if (b.state === 'done' && (b.under || Survival.isDark) && (b.kind !== 'beacon' || b.level)) put(b.x, b.y + (b.kind === 'beacon' ? b.under ? 110 : 175 : 50), b.kind === 'beacon' ? 700 : 190, ...(b.kind === 'beacon' ? [0.5, 0.85, 1, 1] : [1, 0.75, 0.4, 0.5]));
         for (const p of SpatialSyncDB.players) if (p.light && !p.dead) put(Smooth.x(p), Smooth.y(p) + 35, 300 * flicker, 1, 0.7, 0.3, 0.8);
         for (const v of World.vehicles) if (v.riders.length && v.fuel > 0 && v.x > x0 && v.x < x1) { const x = Smooth.x(v), y = Smooth.y(v); put(x + v.facing * 120, y + 40, 260, 1, 0.95, 0.8, 0.7); put(x + v.facing * 40, y + 30, 150, 1, 0.95, 0.8, 0.6); }
-        for (const n of NPCs.entities) if (n.bold && !Player.under && Math.abs(n.x - Player.x) < 1400) put(n.x, n.y + 40, 70, 1, 0.3, 0.1, 0.55);
         for (const n of NPCs.entities) if (NPCs.KINDS[n.type].boss && n.under) put(n.x, n.y + 50, 240, ...NPCs.KINDS[n.type].shine, 0.6);
         if (Player.under) { const d = Dungeons.at(Player.x, Player.y); if (d?.theme === 'ice') put(Player.x, Player.y + 30, 260, 0.35, 0.5, 0.7, 0.35); else put(Player.x, Player.y + 30, 130, 0.5, 0.45, 0.4, 0.35); }
     },

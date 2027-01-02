@@ -107,8 +107,11 @@ const Town = {
     },
 
     rumour() {
-        const way = x => `${Math.round(Math.abs(x - World.originX()) / World.TILE_SIZE)} m ${x < World.originX() ? 'west' : 'east'} of the town`;
+        const mine = Story.phase === 'mine', way = x => Math.abs(x - World.originX()) < 200 ? 'right below us' : `${Math.round(Math.abs(x - World.originX()) / World.TILE_SIZE)} m ${x < World.originX() ? 'west' : 'east'} of ${mine ? 'here' : 'the town'}`;
+        const deep = Dungeons.deep().sort((a, b) => Math.abs(a.worldX - World.originX()) - Math.abs(b.worldX - World.originX())).slice(0, 3);
         const l = [
+            ...deep.map(d => `"The seal in ${d.name} can be broken now. It lies ${way(d.worldX)}, and more is behind it."`),
+            ...(mine ? ['"Go up when it is quiet. Come down when they stir."', '"There is no water here. Drill a hole above, and bring fish for the hall."', '"Your fires above burn down while you sleep here."'] : []),
             ...Dungeons.dungeons.filter(d => !d.home && !Dungeons.state(d).cleared).sort((a, b) => a.level - b.level).slice(0, 4).map(d => `"${d.name} lies ${way(d.worldX)}. ${d.level < 1.5 ? 'Not too bad for a start.' : 'Take a sword with you.'}"`),
             ...World.buildings.filter(b => b.kind === 'trader').map(b => `"A trader camps ${way(b.x)}. Pays the full price."`),
             '"The Frost King leaps. Do not stand on the ground when he lands!"', '"The Pit Brute? Let it run into the wall, then strike."', '"The Bone Lord throws far. Up close it cannot."', '"Ore glitters below. A pickaxe digs through anything but the deepest rock."', '"Moon Shards and relics feed the Beacon. But each moon it breaks calls a worse one."', `"The ${Moons.at(Moons.stage()).name}? ${Moons.at(Moons.stage()).about}"`
@@ -140,6 +143,7 @@ const Town = {
     },
     dawn() {
         const s = Story.s;
+        Quests.tend();
         if (Story.phase === 'town') {
             const hall = this.get('town_hall'), lost = !Difficulty.safe && s.breach === Moons.evening();
             hall.cash = Math.max(0, Math.min(1800, hall.cash + (lost ? 0 : this.rent()) - (s.help ? this.fee() : 0)));
@@ -362,15 +366,36 @@ const Quests = {
         { kind: 'build', what: 'town', need: 1, pay: 150, text: () => 'Build something on a plot of the town', icon: 'hammer' },
         { kind: 'fetch', what: 'iron', need: 6, pay: 200, text: n => `Bring ${n} iron`, icon: 'iron' },
         { kind: 'fetch', what: 'smoked_fish', need: 4, pay: 200, text: n => `Bring ${n} smoked fish`, icon: 'smoked_fish', from: 1 },
-        { kind: 'fetch', what: 'gem', need: 2, pay: 420, text: n => `Bring ${n} ice gems`, icon: 'gem', from: 3 }
+        { kind: 'fetch', what: 'gem', need: 2, pay: 420, text: n => `Bring ${n} ice gems`, icon: 'gem', from: 3 },
+        // Only for those in the mine. New ones go at the end: a save knows them by number.
+        { kind: 'kill', what: 'zombie', need: 12, pay: 220, text: n => `Clear ${n} zombies from above`, icon: 'moon_blade', mine: true },
+        { kind: 'kill', what: 'skeleton', need: 8, pay: 240, text: n => `Beat ${n} skeletons`, icon: 'sword', mine: true },
+        { kind: 'fetch', what: 'firewood', need: 25, pay: 130, text: n => `Bring ${n} firewood from above`, icon: 'firewood', mine: true },
+        { kind: 'fetch', what: 'hide', need: 2, pay: 260, text: n => `Bring ${n} hides, it is cold here`, icon: 'hide', mine: true },
+        { kind: 'clear', what: 'deep', need: 1, pay: 500, text: () => 'Clear a place behind a seal', icon: 'relic', mine: true, gives: ['gem', 2] }
     ],
+
+    // Whether it can be done now, where the people live
+    possible(q) {
+        const mine = Story.phase === 'mine';
+        if (q.mine && !mine) return false;
+        if (q.what === 'town') return World.buildings.some(b => b.state === 'plot');
+        if (q.what === 'smoked_fish') return !mine;
+        if (q.what === 'deep') return Dungeons.deep().length > 0;
+        if (q.what === 'dungeon') return Dungeons.dungeons.some(d => !Dungeons.state(d).seen);
+        return true;
+    },
+    // On the host: work that can not be done any more makes room
+    tend() { for (const o of [...World.quests]) if (o.done < o.need && !this.possible(this.LIST[o.n])) { World.quests.remove(o); this.add(o.i, o.level + 0.5); } },
 
     generate() {
         const rng = World.random(World.seed + 5);
         for (let i = 0; i < 3; i++) this.add(i, 0, rng);
     },
     add(i, level, rng = Math.random) {
-        const l = this.LIST.map((q, n) => n).filter(n => (this.LIST[n].from || 0) <= level && !World.quests.some(q => q.n === n));
+        const l = this.LIST.map((q, n) => n).filter(n => (this.LIST[n].from || 0) <= level && this.possible(this.LIST[n]) && !World.quests.some(q => q.n === n));
+        // In the mine first what belongs there
+        if (Story.phase === 'mine') { const own = l.filter(n => this.LIST[n].mine); if (own.length && rng() < 0.6) l.splice(0, l.length, ...own); }
         const n = l[Math.floor(rng() * l.length)], q = this.LIST[n], more = q.need > 1 ? 1 + Math.min(1, level * 0.12) : 1;
         World.quests.push({ id: 'quest_' + i + '_' + level, i, level, n, need: Math.round(q.need * more), done: 0, pay: Math.round(q.pay * (more + level * 0.05) / 5) * 5 });
     },

@@ -17,7 +17,7 @@ function game(seed, guest = false) {
     ;Game.canvas = { width: 1280, height: 720, style: {} }; Game.resize = () => Seats.arrange(); Menu.open = null; Sound.play = Sound.hold = () => {}; Menu.write = () => {};
     Network.setStatus = t => { Network.status = t; };
     Network.isHost = ${!guest}; Network.isClient = ${guest}; Network.myId = 'solo';
-    this.api = { Story, Town, Moons, Shop, Difficulty, Dungeons, NPCs, Player_: null, Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
+    this.api = { Quests, Story, Town, Moons, Shop, Difficulty, Dungeons, NPCs, Player_: null, Game, World, Guard, Seats, Network, Room, Smooth, Save, Survival, SpatialSyncDB, Voxels, Touch, qr, get Player() { return Player; }, get Actions() { return Actions; }, get Inventory() { return Inventory; }, get ChestUI() { return ChestUI; } };`, ctx, { filename: 'game' });
     const g = ctx.api;
     if (!guest) { g.World.generate_ = g.World.generate; g.World.generate = s => g.World.generate_(s || seed); g.Network.room = { tell() { } }; g.Network.pids = new Map(); g.Game.startNewGame(); }
     return g;
@@ -232,17 +232,27 @@ test('light does not scare through the ground', () => {
     assert.equal(h.NPCs.fear({ ...n, y: y - 150, under: true }, false, null, 999), -1);
 });
 
-test('a bold one fears blue fire only, and the camp is on firm ground outside', () => {
-    const x = h.World.originX() + 12000, y = h.World.groundY(x), n = { x, y, type: 'zombie', under: false, bold: true };
-    for (const f of h.World.campfires.near(x - 300, x + 300)) h.World.campfires.remove(f);
-    h.World.campfires.push({ id: 'plain', x: x + 20, y, lit: true, fuel: 9 });
-    assert.equal(h.NPCs.fear({ ...n, bold: false }, false, null, 999), -1);
-    assert.equal(h.NPCs.fear(n, false, null, 999), 0);
-    h.World.campfires.byId('plain').isBlue = true;
-    assert.equal(h.NPCs.fear(n, false, null, 999), -1);
+test('only zombies walk above on a common night, and the camp is on firm ground outside', () => {
+    for (const m of h.Moons.LIST) assert.ok(!m.comes.includes('frost_slime'));
     for (const side of [1, -1]) {
         const c = Math.round(h.Story.spot(side) / 40);
         assert.equal(h.World.columns[c].type, 'ground');
         assert.ok(Math.abs(c * 40 - h.World.originX()) > (h.World.TOWN + 30) * 40);
     }
+});
+
+test('work that can not be done makes room, and the mine has work of its own', () => {
+    const Q = h.Quests, n = Q.LIST.findIndex(q => q.what === 'town'), m = Q.LIST.findIndex(q => q.what === 'smoked_fish');
+    assert.equal(h.Story.phase, 'mine');
+    for (const q of [...h.World.quests]) h.World.quests.remove(q);
+    h.World.quests.push({ id: 'qa', i: 0, level: 2, n, need: 1, done: 0, pay: 5 });
+    h.World.quests.push({ id: 'qb', i: 1, level: 2, n: m, need: 1, done: 0, pay: 5 });
+    h.World.quests.push({ id: 'qc', i: 2, level: 2, n: 0, need: 3, done: 1, pay: 5 });
+    for (const b of h.World.buildings) if (b.state === 'plot') b.state = 'done';
+    Q.tend(); beat(h, a, b);
+    assert.deepEqual([...a.World.quests].map(q => q.i).sort(), [0, 1, 2]);
+    assert.ok(![...a.World.quests].some(q => q.n === n || q.n === m));
+    assert.ok(a.World.quests.byId('qc'));
+    for (let i = 0; i < 40; i++) { h.World.quests.remove(h.World.quests.byId([...h.World.quests].find(q => q.i === 0).id)); Q.add(0, i); const q = [...h.World.quests].find(q => q.i === 0); assert.ok(Q.possible(Q.LIST[q.n])); }
+    for (let i = 0; i < 60; i++) h.Town.rumour();
 });

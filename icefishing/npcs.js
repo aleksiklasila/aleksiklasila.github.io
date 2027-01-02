@@ -77,12 +77,10 @@ const NPCs = {
         if (Story.phase === 'town' && Math.abs(x - mid) < gate) x = mid + (Math.abs(p.x - mid) > 300 ? Math.sign(p.x - mid) : side) * (gate + Math.random() * 300);
         const lull = Story.endless && !Survival.isNight, many = 0.5 + 0.5 * Difficulty.of('foe');
         const walkers = () => { let c = 0; for (const n of this.entities) if ((n.type === 'zombie' || n.moon) && !n.under && !n.raid) c++; return c; };
-        if (Survival.isDark && !World.isOpenWater(x) && walkers() < Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) * many * (moon ? 1.6 : lull ? 0.15 : 1)) {
-            // What came with a broken moon stays about on other nights
-            const l = moon ? moon.comes : stage && Math.random() < 0.3 ? Moons.at(Math.floor(Math.random() * Math.min(stage, 5))).comes : ['zombie'], type = l[Math.floor(Math.random() * l.length)];
-            this.spawn(type, x, World.getSurfaceY(x) + (this.KINDS[type].fly ? 90 : 0), { moon: type !== 'zombie' || !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount), aggro: type !== 'zombie', lull,
-                // In the waves of the endless night some walk through the light of a common fire. Blue fire stops most of them.
-                ...(Story.endless && !lull && !moon && Math.random() < Math.min(0.45, 0.2 + 0.05 * (stage - 3)) ? { bold: true } : {}) });
+        if (Survival.isDark && !World.isOpenWater(x) && walkers() < (moon ? 1.2 * Math.min(26 + Math.min(16, stage * 2), 2 + Survival.dayCount * 2) : lull ? 2 : Math.min(12, 2 + Survival.dayCount)) * many) {
+            // What lives below only comes up under its own moon
+            const l = moon ? moon.comes : ['zombie'], type = l[Math.floor(Math.random() * l.length)];
+            this.spawn(type, x, World.getSurfaceY(x) + (this.KINDS[type].fly ? 90 : 0), { moon: type !== 'zombie' || !!moon, immuneToBlue: Math.random() < Math.min(0.5, 0.1 + 0.01 * Survival.dayCount), aggro: type !== 'zombie', lull });
         }
         // Soon the big one comes, near someone who is up here. Without it dead the Beacon does not burn.
         if (moon && !World.isOpenWater(x) && Story.s.champ !== Moons.evening() && (Survival.timeOfDay > 0.84 || Survival.timeOfDay < 0.14)) {
@@ -170,7 +168,7 @@ const NPCs = {
     fear(n, blood, p, dist) {
         // Light does not shine through the ground
         let from = null, near = 300;
-        const shy = !blood && !n.bold && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200 && o.y < World.groundY(o.x) - 40 === !!n.under) { near = d; from = o; } };
+        const shy = !blood && (n.moon || !n.aggro), see = (o, ok) => { const d = Math.abs(o.x - n.x); if (ok && d < near && Math.abs((o.y ?? 0) - n.y) < 200 && o.y < World.groundY(o.x) - 40 === !!n.under) { near = d; from = o; } };
         for (const f of World.campfires.near(n.x - 300, n.x + 300)) see(f, f.lit && (shy || f.isBlue && !n.immuneToBlue));
         for (const s of World.structures.near(n.x - 300, n.x + 300)) see(s, s.kind === 'moon_lamp' && !n.immuneToBlue);
         if (shy) {
@@ -361,7 +359,7 @@ const NPCs = {
         const drop = (id, count = 1, dx = 0) => (count = Inventory.ITEMS[id].stackable ? Math.min(Inventory.ITEMS[id].maxStack, Difficulty.gain(count)) : count) && World.addGroundItem(n.x + dx, Inventory.createItem(id, count), n.under ? Caves.floorBelow(n.x + dx, n.y + 4, 400) ?? n.y : null), r = Math.random(), rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
         World.fx('poof', n.x, n.y + 10);
         if (n.big) { drop('moon_shard', 2 + Math.floor(Moons.stage() / 2)); drop('gem', 1 + Math.floor(Moons.stage() / 3), 14); Moons.slain(n); }
-        else if (n.moon && Moons.now() && Math.random() < 0.2) drop('moon_shard', 1, -12);
+        else if (n.moon && Moons.now() && Math.random() < 0.26) drop('moon_shard', 1, -12);
         if (n.type === 'zombie') { if (r < 0.45) { const q = Math.random(); if (q < 0.3) drop('firewood', rnd(1, 2)); else if (q < 0.5) drop('rock', rnd(1, 3)); else if (q < 0.8) drop('money', rnd(4, 14)); else if (q < 0.9) drop('bait', 2); else drop('raw_fish'); } }
         else if (n.type === 'zombie_bat') { if (r < 0.35) drop(r < 0.2 ? 'bait' : 'money', rnd(1, 5)); }
         else if (n.type === 'skeleton') { if (r < 0.5) drop(r < 0.3 ? 'money' : r < 0.42 ? 'iron' : 'bandage', r < 0.3 ? rnd(5, 15) : 1); }
@@ -391,7 +389,6 @@ const NPCs = {
             ctx.translate(sx, sy);
             if (k.boss) World.glow(ctx, 0, -50, n.mood === 'aim' ? 120 : 90, n.mood === 'aim' ? '255,40,30' : k.glow);
             else if (n.moon && Moons.now()) World.glow(ctx, 0, -h * 0.6, n.big ? 80 : 34, Moons.now().glow);
-            else if (n.bold) World.glow(ctx, 0, -h * 0.8, 30 + Math.sin(now / 260 + sx * 0.01) * 4, '255,70,20');
             ctx.scale(n.facing || 1, 1);
             // Leans back before a blow, then forward
             if (n.mood === 'aim') { ctx.rotate(-0.2); ctx.translate(Math.sin(now / 25) * 1.5, 0); }
@@ -403,7 +400,6 @@ const NPCs = {
             if (k.hop) { const s = n._air || n.vy > 20 ? 1.15 : 1 + Math.sin(now / 200 + n._f) * 0.06; ctx.scale(2 - s, s); }
             const bob = moving && !k.fly && !k.hop ? Math.abs(Math.sin(now / 150)) * 2.5 : 0;
             Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame);
-            if (n.bold) { ctx.fillStyle = '#ff5a20'; const [ex, ey] = { zombie: [-3, 0.88], skeleton: [-2, 0.88], wolf: [w * 0.27, 0.74], zombie_bat: [0, 0.55], frost_slime: [2, 0.48] }[n.type] || [w * 0.3, 0.7]; for (const o of [0, 4]) ctx.fillRect(ex + o, -h * ey - bob, 2.5, 2.5); }
             if (n._flash > Survival.time) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7; Assets.draw(ctx, n.type, -w / 2, -h - bob, w, h + 1, frame); }
             ctx.restore();
             if (n.mood === 'stun') { ctx.fillStyle = '#ffe070'; for (let i = 0; i < 3; i++) { const a = now / 220 + i * 2.1; ctx.fillRect(sx + Math.cos(a) * 20 - 2, sy - h - 4 + Math.sin(a) * 5, 4, 4); } }

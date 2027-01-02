@@ -134,6 +134,7 @@ const Story = {
         s.mineX = fire; s.mineY = f.y;
         s.food = 2;
         s.phase = 'mine';
+        Quests.tend();
         World.tell('"You... you came back." Those who are left hide here. The mine is your home now. Nothing from above comes down.', 12);
     }
 };
